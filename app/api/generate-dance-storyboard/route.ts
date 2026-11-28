@@ -5,6 +5,8 @@ import {
   parseSafeJson,
   buildNicheHashtags,
   fitCaptionWithHashtags,
+  POPULAR_SHOPEE_HASHTAGS,
+  POPULAR_UNIVERSAL_HASHTAGS,
   REFERENCE_ROLE_OPTIONS,
   getReferenceRoleLabel,
   selectSceneReferenceIndexes,
@@ -62,6 +64,7 @@ function buildDanceFallback(params: {
   targetSceneCount: number;
   targetPlatform: string;
   physicsConsistencyCheck: boolean;
+  antiAiRealism?: boolean;
   refCount: number;
   normalizedRoles: ReferenceRole[];
   visualBible?: Partial<VisualContinuityBible> | null;
@@ -79,6 +82,7 @@ function buildDanceFallback(params: {
     targetSceneCount,
     targetPlatform,
     physicsConsistencyCheck,
+    antiAiRealism = true,
     refCount,
     normalizedRoles,
     visualBible,
@@ -95,11 +99,19 @@ function buildDanceFallback(params: {
     ? 'strict physical laws, realistic mass inertia, natural human joint biomechanics, solid ground contact and weight transfer, consistent directional lighting with cast shadows, zero morphing'
     : 'natural dancer motion, crisp focus, consistent lighting';
 
+  const organicRealismToken = antiAiRealism
+    ? 'shot on raw iPhone 15 Pro 24mm front/rear camera at 30fps, authentic lived-in room lighting (practical ceiling lamp plus window daylight), visible natural skin pores and hair flyaways, slight natural fabric creases, crisp shutter speed with zero motion ghosting'
+    : 'crisp 30fps smartphone video';
+
   const pureVisualToken =
     'no floating text, no on-screen text overlay, no subtitles, no voiceover dialogue, pure visual choreography and camera motion';
+  const antiAiNegTokens = antiAiRealism
+    ? ', no porcelain airbrushed skin, no golden hour diffusion haze, no volumetric sunbeam glow, no frame ghosting, no double-exposure blur, no plastic doll face, no hyper-symmetrical CGI room'
+    : '';
   const defaultNegPrompt =
-    visualBible?.negativePromptGlobal ||
-    'no altered brand text, no gibberish label, no extra fingers, no clipping limbs, no floating zero-G motion, no floating text overlay, no subtitles';
+    (visualBible?.negativePromptGlobal
+      ? `${visualBible.negativePromptGlobal}${antiAiNegTokens}`
+      : `no altered brand text, no gibberish label, no extra fingers, no clipping limbs, no floating zero-G motion, no floating text overlay, no subtitles${antiAiNegTokens}`);
 
   const baseSegments: Array<{
     beatLabel: string;
@@ -267,7 +279,7 @@ function buildDanceFallback(params: {
           : isProductMode
           ? 'Pastikan Produk & Outfit sesuai Gambar referensi yang sudah di attached'
           : 'Pastikan karakter & outfit penari konsisten dengan referensi visual',
-      googleFlowPrompt: `${refTag} [TikTok Dance: ${danceStyle}] Scene ${idx + 1} (${seg.beatLabel}) - ${seg.cameraAngle}, ${seg.cam} - Dancer Action: ${seg.choreo}. ${seg.visual} - Tempo: ${beatTempo}, Intensity: ${intensity}, ${pureVisualToken}, ${physicsSnippet}, 9:16 vertical 60fps crisp smartphone video.`,
+      googleFlowPrompt: `${refTag} [TikTok Dance: ${danceStyle}] Scene ${idx + 1} (${seg.beatLabel}) - ${seg.cameraAngle}, ${seg.cam} - Dancer Action: ${seg.choreo}. ${seg.visual} - Tempo: ${beatTempo}, Intensity: ${intensity}, ${pureVisualToken}, ${physicsSnippet}, ${organicRealismToken}, 9:16 vertical.`,
       motionControl: {
         danceStyle,
         cameraMovement: seg.cam,
@@ -285,7 +297,9 @@ function buildDanceFallback(params: {
     `TikTok Dance ${danceStyle}`,
     outfitWardrobe,
     targetPlatform,
-    ['TikTokDance', 'DanceChallenge', 'KoreoViral']
+    isShopee
+      ? [...POPULAR_SHOPEE_HASHTAGS, 'DanceChallenge', 'KoreoViral']
+      : ['TikTokDance', 'DanceChallenge', 'KoreoViral', ...POPULAR_UNIVERSAL_HASHTAGS]
   );
 
   const captionBody = isProductMode
@@ -338,6 +352,7 @@ export async function POST(req: NextRequest) {
     targetSceneCount = 6,
     targetPlatform = 'TikTok Shop',
     physicsConsistencyCheck = true,
+    antiAiRealism = true,
     referenceImages: rawReferenceImages = [],
     referenceRoles: rawReferenceRoles = [],
     visualBible: rawVisualBible = null,
@@ -401,9 +416,9 @@ ATURAN MUTLAK TIKTOK DANCE STORYBOARD (TANPA FLOATING TEXT & TANPA VOICE OVER):
    - \`transitionBridge\`: Start Pose -> End Pose untuk menyambung mulus antar segmen (terutama Outro -> Intro loop).
    - \`referencedImageIndexes\`: Indeks 1-based dari foto referensi yang relevan${refTotal > 0 ? ` (1..${refTotal})` : ' (default [1])'}.
    - \`negativePrompt\`: Larangan visual bahasa Inggris (termasuk no floating text, no subtitles, no extra fingers, no altered label).
-   - \`googleFlowPrompt\`: Prompt siap video AI yang memuat tag referensi [Image X (Peran): ...] jika relevan, WAJIB menyertakan "no floating text, no on-screen text overlay, no subtitles, no voiceover dialogue".
-5. ${physicsConsistencyCheck ? 'PHYSICS & ANATOMY MANDATE: Semua gerakan tari wajib mematuhi batas biomekanika sendi manusia, kontak kaki dengan lantai yang solid, inersia tubuh realistis, genggaman 5 jari normal bila memegang barang, tanpa clipping/melayang.' : ''}
-6. \`caption\`: Buatkan 1 caption TikTok Dance lengkap dengan 3-4 hashtag relevan (WAJIB <= 150 karakter total!).
+   - \`googleFlowPrompt\`: Prompt siap video AI yang memuat tag referensi [Image X (Peran): ...] jika relevan, WAJIB menyertakan "no floating text, no on-screen text overlay, no subtitles, no voiceover dialogue" dan deskripsi kamera HP nyata ("raw handheld smartphone 30fps, practical indoor lighting, visible skin pores, crisp shutter without ghosting").
+5. ${physicsConsistencyCheck ? 'PHYSICS & ANATOMY MANDATE: Semua gerakan tari wajib mematuhi batas biomekanika sendi manusia, kontak kaki dengan lantai yang solid, inersia tubuh realistis, genggaman 5 jari normal bila memegang barang, tanpa clipping/melayang. HINDARI lompatan ekstrem atau putaran cepat 360° yang memicu morphing tangan/wajah di AI video.' : ''}
+${antiAiRealism ? '6. ANTI-AI ORGANIC REALISM LOCK (WAJIB): Jangan pernah menulis lighting sinematik "Golden Hour sunbeams / volumetric bloom / studio glow / porcelain flawless skin / 60fps CGI"! Wajib gunakan pencahayaan kamar/ruangan nyata (lampu plafon + cahaya jendela biasa), detail kulit natural (pori-pori halus & helai rambut acak wajar), kerutan kain alami, transisi segmen >= 3 detik yang stabil (hindari jump-cut patah setiap 1 detik), serta masukkan larangan ke `negativePrompt`: "no porcelain airbrushed skin, no golden hour diffusion haze, no frame ghosting, no double-exposure blur, no limb morphing".\n7.' : '6.'} \`caption\`: Buatkan 1 caption ${targetPlatform.toLowerCase().includes('shopee') ? 'Shopee Video Dance' : 'TikTok Dance'} lengkap dengan 3-4 hashtag relevan (${targetPlatform.toLowerCase().includes('shopee') ? POPULAR_SHOPEE_HASHTAGS.join(' ') : '#TikTokDance #fyp #gaknyeselbeliini'}) (WAJIB <= 150 karakter total!).
 
 Kembalikan JSON sesuai skema.`;
 
@@ -506,20 +521,35 @@ Kembalikan JSON sesuai skema.`;
 
         const baseFlow =
           sc.googleFlowPrompt ||
-          `${refTag} Scene ${idx + 1} (${sc.beatCue || ''}) - ${sc.visualAction || sc.choreographyMove} - Camera: ${sc.cameraChoreo || cameraDynamic} - natural human biomechanics, realistic inertia, 9:16 vertical 60fps.`;
+          `${refTag} Scene ${idx + 1} (${sc.beatCue || ''}) - ${sc.visualAction || sc.choreographyMove} - Camera: ${sc.cameraChoreo || cameraDynamic} - natural human biomechanics, realistic inertia, shot on raw handheld smartphone 30fps, practical room lighting, visible skin pores.`;
         let cleanedFlow = baseFlow
           .replace(/\s*-?\s*On-Screen Pop-up Text Overlay:\s*["']?[^"'\-]+["']?/gi, '')
+          .replace(/\b60fps\b/gi, '30fps')
           .trim();
         if (refTotal > 0 && !/\[Image\s+\d+/i.test(cleanedFlow)) {
           cleanedFlow = `${refTag} ${cleanedFlow}`;
         }
-        const finalFlow = /no floating text|no on-screen text/i.test(cleanedFlow)
+        const antiAiFlowSuffix = antiAiRealism && !/skin pores|handheld smartphone|raw iPhone/i.test(cleanedFlow)
+          ? ', shot on raw handheld smartphone 30fps, natural skin texture & fabric creases, practical room light'
+          : '';
+        const finalFlow = (/no floating text|no on-screen text/i.test(cleanedFlow)
           ? cleanedFlow
-          : `${cleanedFlow} - no floating text, no on-screen text overlay, no subtitles, no voiceover dialogue, pure visual dance & camera motion`;
+          : `${cleanedFlow} - no floating text, no on-screen text overlay, no subtitles, no voiceover dialogue, pure visual dance & camera motion`) + antiAiFlowSuffix;
 
         const refDesc = referencedImageIndexes
           .map((n: number) => `#${n} (${getReferenceRoleLabel(normalizedRoles[n - 1], true)})`)
           .join(', ');
+
+        const antiAiNegBase = antiAiRealism
+          ? ', no porcelain airbrushed skin, no golden hour diffusion haze, no frame ghosting, no double-exposure blur'
+          : '';
+        const rawNeg =
+          sc.negativePrompt ||
+          visualBible?.negativePromptGlobal ||
+          'no floating text, no subtitles, no altered brand text, no extra fingers, no clipping';
+        const finalNeg = /frame ghosting|porcelain airbrushed skin/i.test(rawNeg)
+          ? rawNeg
+          : `${rawNeg}${antiAiNegBase}`;
 
         return {
           id: `dance_sc_${Date.now()}_${idx + 1}`,
@@ -533,17 +563,14 @@ Kembalikan JSON sesuai skema.`;
           soundEffect: sc.soundEffect || 'Sub-bass beat drop hit',
           dialogVO: '',
           notesMood: sc.notesMood || 'Pure visual beat-synced choreography.',
-          duration: Math.max(1, Number(sc.duration) || 3),
+          duration: Math.max(2, Number(sc.duration) || 3),
           referencedImageIndexes,
           transitionBridge:
             sc.transitionBridge ||
             (idx === totalSegs - 1
               ? 'Outro End Pose kembali identik dengan Intro Start Pose (Seamless Loop Lock).'
               : `Sambung pose dari segmen ${idx + 1} → siapkan transisi ketukan ke segmen ${idx + 2}.`),
-          negativePrompt:
-            sc.negativePrompt ||
-            visualBible?.negativePromptGlobal ||
-            'no floating text, no subtitles, no altered brand text, no extra fingers, no clipping',
+          negativePrompt: finalNeg,
           googleFlowPrompt: finalFlow,
           imageReferenceNote:
             refTotal > 1
@@ -563,12 +590,15 @@ Kembalikan JSON sesuai skema.`;
         };
       });
 
+      const isShopeeTarget = targetPlatform.toLowerCase().includes('shopee');
       const fallbackTags = buildNicheHashtags(
         isProductMode ? productName : danceStyle,
         `TikTok Dance ${danceStyle}`,
         outfitWardrobe,
         targetPlatform,
-        ['TikTokDance', 'DanceChallenge', 'KoreoViral']
+        isShopeeTarget
+          ? [...POPULAR_SHOPEE_HASHTAGS, 'DanceChallenge', 'KoreoViral']
+          : ['TikTokDance', 'DanceChallenge', 'KoreoViral', ...POPULAR_UNIVERSAL_HASHTAGS]
       );
       const rawCap = typeof parsed.caption === 'string' ? parsed.caption.trim() : '';
       let finalCaption = rawCap;
@@ -588,6 +618,16 @@ Kembalikan JSON sesuai skema.`;
         );
       }
 
+      const combinedHashtags = Array.from(
+        new Set([
+          ...(Array.isArray(parsed.hashtags)
+            ? parsed.hashtags.map((t: string) => (t.startsWith('#') ? t : `#${t.replace(/^#+/, '')}`))
+            : []),
+          ...fallbackTags,
+          ...(isShopeeTarget ? [...POPULAR_SHOPEE_HASHTAGS] : [...POPULAR_UNIVERSAL_HASHTAGS]),
+        ])
+      ).slice(0, isShopeeTarget ? 8 : 6);
+
       const result: DanceStoryboardResult = {
         title: parsed.title || `TikTok Dance (${danceStyle})`,
         danceStyle,
@@ -599,7 +639,7 @@ Kembalikan JSON sesuai skema.`;
           parsed.loopAnchorNote ||
           'Outro End Pose kembali ke posisi awal Intro Start Pose untuk seamless infinite loop.',
         caption: finalCaption,
-        hashtags: Array.isArray(parsed.hashtags) && parsed.hashtags.length > 0 ? parsed.hashtags : fallbackTags,
+        hashtags: combinedHashtags,
         scenes: normalizedScenes,
       };
 
@@ -619,6 +659,7 @@ Kembalikan JSON sesuai skema.`;
       targetSceneCount: sceneTarget,
       targetPlatform,
       physicsConsistencyCheck: physicsConsistencyCheck !== false,
+      antiAiRealism: antiAiRealism !== false,
       refCount: refTotal,
       normalizedRoles,
       visualBible,
@@ -639,6 +680,7 @@ Kembalikan JSON sesuai skema.`;
       targetSceneCount: sceneTarget,
       targetPlatform,
       physicsConsistencyCheck: physicsConsistencyCheck !== false,
+      antiAiRealism: antiAiRealism !== false,
       refCount: refTotal,
       normalizedRoles,
       visualBible,

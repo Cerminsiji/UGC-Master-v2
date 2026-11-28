@@ -7,6 +7,8 @@ import {
   buildNicheHashtags,
   fitCaptionWithHashtags,
   getVoiceToneDirective,
+  POPULAR_SHOPEE_HASHTAGS,
+  POPULAR_UNIVERSAL_HASHTAGS,
 } from '@/lib/gemini-ugc';
 import { UGC_CATEGORIES } from '@/data/categories';
 
@@ -80,6 +82,7 @@ async function handleGenerateCaptionRequest(body: any = {}) {
     );
     const categoryTags = catMatch?.categoryHashtags || [];
     const extraTags = [
+      ...(isShopee ? [...POPULAR_SHOPEE_HASHTAGS] : [...POPULAR_UNIVERSAL_HASHTAGS]),
       ...categoryTags,
       ...(Array.isArray(detectedTags) ? detectedTags : []),
     ];
@@ -99,6 +102,10 @@ async function handleGenerateCaptionRequest(body: any = {}) {
     const altAngles = shuffledAngles.filter((a) => a.name !== chosenAngle.name).slice(0, 2);
     const toneDirective = getVoiceToneDirective(tone);
 
+    const shopeeTagDirective = isShopee
+      ? `WAJIB prioritaskan hashtag populer Shopee berikut (pilih 2-4 tag yang pas per variasi, jangan dipotong): ${POPULAR_SHOPEE_HASHTAGS.join(' ')}`
+      : `Campurkan hashtag platform (${isTikTok ? '#TikTokShop #fyp #gaknyeselbeliini' : '#ReelsViral #fyp #gaknyeselbeliini'}) dan hashtag niche spesifik produk/kategori (DILARANG menyebut Shopee di TikTok agar aman dari shadowban).`;
+
     const prompt = `Buatkan 1 caption utama + 2 variasi alternatif (total 3 variasi sudut copywriting berbeda) untuk media sosial (${platform}) yang super menjual, natural, non-monoton, ada CTA ke ${ctaCart}, dan 3-4 hashtag campuran platform + niche (${nicheAndPlatformTags.join(' ')}):
 
 DATA PRODUK:
@@ -116,7 +123,7 @@ ANGLE VARIASI TAMBAHAN:
 
 ATURAN PALING KRUSIAL:
 1. TOTAL PANJANG KARAKTER MASING-MASING CAPTION TERMASUK HASHTAG DAN SPASI WAJIB MAKSIMAL 150 KARAKTER (<= 150 karakter)!
-2. JANGAN memotong kata atau hashtag di tengah. Campurkan hashtag platform (${isShopee ? '#ShopeeVideo #ShopeeHaul' : isTikTok ? '#TikTokShop #fyp' : '#ReelsViral #fyp'}) dan hashtag niche spesifik produk/kategori.
+2. JANGAN memotong kata atau hashtag di tengah. ${shopeeTagDirective}
 3. ${isShopee ? 'WAJIB gunakan "keranjang oren" atau "klik keranjang di bawah". DILARANG KERAS menulis "keranjang kuning"!' : 'Gunakan call-to-action yang relevan dengan platform.'}
 4. Pastikan setiap variasi terdengar seperti manusia/kreator asli Indonesia, tidak kaku dan tidak berulang polanya.`;
 
@@ -191,8 +198,9 @@ ATURAN PALING KRUSIAL:
           ? parsed.hashtags.map((t: string) => (t.startsWith('#') ? t : `#${t.replace(/^#+/, '')}`))
           : []),
         ...nicheAndPlatformTags,
+        ...(isShopee ? [...POPULAR_SHOPEE_HASHTAGS] : [...POPULAR_UNIVERSAL_HASHTAGS]),
       ])
-    ).slice(0, 5);
+    ).slice(0, isShopee ? 8 : 6);
 
     return NextResponse.json({
       success: true,
@@ -204,6 +212,7 @@ ATURAN PALING KRUSIAL:
     });
   } catch (error: any) {
     const rawPlatform = body?.targetPlatform || body?.platform || 'TikTok Shop';
+    const isShopeeFallback = String(rawPlatform).toLowerCase().includes('shopee');
     const fallback1 = formatShortCaption(
       body?.productName || 'Produk',
       body?.category || '',
@@ -225,12 +234,17 @@ ATURAN PALING KRUSIAL:
       rawPlatform,
       'Edukatif'
     );
-    const fallbackTags = buildNicheHashtags(
-      body?.productName || 'Produk',
-      body?.category || '',
-      body?.keySellingPoints || '',
-      rawPlatform
-    );
+    const fallbackTags = Array.from(
+      new Set([
+        ...buildNicheHashtags(
+          body?.productName || 'Produk',
+          body?.category || '',
+          body?.keySellingPoints || '',
+          rawPlatform
+        ),
+        ...(isShopeeFallback ? [...POPULAR_SHOPEE_HASHTAGS] : [...POPULAR_UNIVERSAL_HASHTAGS]),
+      ])
+    ).slice(0, isShopeeFallback ? 8 : 6);
     return NextResponse.json({
       success: true,
       caption: fallback1,

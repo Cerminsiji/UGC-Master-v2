@@ -1243,6 +1243,17 @@ export function ensureVariedStoryboardScenes(
   });
 }
 
+export const POPULAR_SHOPEE_HASHTAGS = [
+  '#RacunShopee',
+  '#gaknyeselbeliini',
+  '#DiskonRacunShopee',
+  '#TermurahDiShopee',
+  '#ViralDiShopeeVideo',
+  '#ShopeeCOD',
+] as const;
+
+export const POPULAR_UNIVERSAL_HASHTAGS = ['#gaknyeselbeliini'] as const;
+
 /**
  * Generates relevant niche + trending platform hashtags based on product & category.
  */
@@ -1260,16 +1271,29 @@ export function buildNicheHashtags(
   const isShorts = (platform || '').toLowerCase().includes('youtube') || (platform || '').toLowerCase().includes('shorts');
 
   const platformPool = isShopee
-    ? ['#ShopeeVideo', '#ShopeeHaul', '#SpillRacunShopee', '#RacunShopee']
+    ? [
+        '#RacunShopee',
+        '#ViralDiShopeeVideo',
+        '#DiskonRacunShopee',
+        '#TermurahDiShopee',
+        '#ShopeeCOD',
+        '#gaknyeselbeliini',
+        '#ShopeeVideo',
+        '#ShopeeHaul',
+        '#SpillRacunShopee',
+      ]
     : isTikTok
-    ? ['#TikTokShop', '#RacunTikTok', '#fyp', '#FYPIndonesia']
+    ? ['#TikTokShop', '#RacunTikTok', '#fyp', '#FYPIndonesia', '#gaknyeselbeliini']
     : isReels
-    ? ['#ReelsViral', '#RacunBelanja', '#RekomendasiProduk', '#UGCCreator']
+    ? ['#ReelsViral', '#RacunBelanja', '#RekomendasiProduk', '#UGCCreator', '#gaknyeselbeliini']
     : isShorts
-    ? ['#ShortsViral', '#ReviewJujur', '#RekomendasiProduk', '#BelanjaHemat']
-    : ['#fyp', '#RacunBelanja', '#ReviewJujur', '#ViralIndonesia'];
+    ? ['#ShortsViral', '#ReviewJujur', '#RekomendasiProduk', '#BelanjaHemat', '#gaknyeselbeliini']
+    : ['#fyp', '#RacunBelanja', '#ReviewJujur', '#ViralIndonesia', '#gaknyeselbeliini'];
 
   const nicheTags: string[] = [];
+  if (!isShopee) {
+    nicheTags.push('#gaknyeselbeliini');
+  }
   if (/serum|skincare|moisturizer|sunscreen|jerawat|acne|lip|glowing|ceramide|toner/.test(lowerAll)) {
     nicheTags.push('#SkincareViral', '#TipsGlowing', '#ReviewSkincare');
   } else if (/setelan|gamis|hijab|kaos|hoodie|sepatu|outfit|ootd|fashion|dress|baju|celana/.test(lowerAll)) {
@@ -1304,6 +1328,17 @@ export function buildNicheHashtags(
     }
   }
 
+  if (isShopee) {
+    // Rotate across the 6 core popular Shopee hashtags + ShopeeVideo tags while keeping niche relevance
+    const coreShopeeRotated = [...POPULAR_SHOPEE_HASHTAGS].sort(() => Math.random() - 0.5);
+    const pickedPlatform = Array.from(
+      new Set(['#RacunShopee', ...coreShopeeRotated.slice(0, 3), platformPool[6]])
+    ).slice(0, 4);
+    const uniqueNiche = Array.from(new Set(nicheTags)).filter((t) => !pickedPlatform.includes(t));
+    const pickedNiche = uniqueNiche.sort(() => Math.random() - 0.5).slice(0, 2);
+    return Array.from(new Set([...pickedPlatform, ...pickedNiche])).slice(0, 6);
+  }
+
   // Pick 2 random platform tags + 2 niche tags for freshness & relevance
   const pickedPlatform = [
     platformPool[0],
@@ -1312,7 +1347,7 @@ export function buildNicheHashtags(
   const uniqueNiche = Array.from(new Set(nicheTags)).filter((t) => !pickedPlatform.includes(t));
   const pickedNiche = uniqueNiche.sort(() => Math.random() - 0.5).slice(0, 2);
 
-  return Array.from(new Set([...pickedNiche, ...pickedPlatform])).slice(0, 4);
+  return Array.from(new Set([...pickedNiche, ...pickedPlatform])).slice(0, 5);
 }
 
 /**
@@ -1361,6 +1396,34 @@ export function fitCaptionWithHashtags(
       ? cleanBody.slice(0, Math.max(10, maxBodyOnly - 3)).replace(/\s+\S*$/, '') + '...'
       : cleanBody;
   return `${shortened} ${fallbackTag}`.trim().slice(0, maxLen);
+}
+
+/**
+ * Toggles a specific hashtag in/out of a caption while safely preserving the <= maxLen character budget.
+ */
+export function toggleHashtagInCaption(
+  currentCaption: string,
+  rawTag: string,
+  maxLen: number = 150
+): string {
+  const normalizedTag = rawTag.startsWith('#') ? rawTag.trim() : `#${rawTag.trim()}`;
+  const cleanCurrent = (currentCaption || '').replace(/\s+/g, ' ').trim();
+  const existingTags = cleanCurrent.match(/#[a-zA-Z0-9_]+/g) || [];
+  const hasTag = existingTags.some((t) => t.toLowerCase() === normalizedTag.toLowerCase());
+
+  if (hasTag) {
+    const withoutTag = cleanCurrent
+      .replace(new RegExp(`(^|\\s)${normalizedTag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s|$)`, 'gi'), ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return withoutTag;
+  }
+
+  const bodyOnly = cleanCurrent.replace(/#[a-zA-Z0-9_]+/g, '').replace(/\s+/g, ' ').trim();
+  const nextTags = Array.from(new Set([...existingTags, normalizedTag]));
+  const direct = `${cleanCurrent} ${normalizedTag}`.trim();
+  if (direct.length <= maxLen) return direct;
+  return fitCaptionWithHashtags(bodyOnly || cleanCurrent, [normalizedTag, ...existingTags], maxLen);
 }
 
 // Varied viral caption generator with niche + platform hashtags (never cuts hashtags mid-word)
@@ -1481,7 +1544,7 @@ export function generateRichFallback(
   const full9Scenes = [
     {
       ...dynamicScene1,
-      googleFlowPrompt: `[Image 1 Reference: ${safeName}] ${dynamicScene1.cameraAngle}, ${dynamicScene1.visualAction}, strict packaging and label consistency with reference image, strict physical laws, realistic gravity and mass inertia, natural hand biomechanics without clipping, consistent directional lighting with matching cast shadows, authentic camera motion, zero morphing, photorealistic 9:16 vertical 4k 60fps.`,
+      googleFlowPrompt: `[Image 1 Reference: ${safeName}] ${dynamicScene1.cameraAngle}, ${dynamicScene1.visualAction}, strict packaging and label consistency with reference image, strict physical laws, realistic gravity and mass inertia, natural hand biomechanics without clipping, consistent indoor smartphone lighting with matching cast shadows, visible natural skin texture, shot on raw smartphone camera 9:16 vertical 30fps, zero morphing.`,
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     },
     {
@@ -1506,7 +1569,7 @@ export function generateRichFallback(
         'Gaya teks: Clean Modern Card. Pencahayaan directional konsisten dengan bayangan tajam natural.',
         'Gaya teks: Minimalist Editorial. Fokus makro tajam tanpa distorsi.',
       ]),
-      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Extreme macro close-up slow zoom-in on the surface, texture, and physical details of ${safeName}, realistic solid-body contact without clipping, unified directional light with matching cast shadows, zero morphing, vertical 9:16 UGC style, 4k 60fps.`,
+      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Extreme macro close-up slow zoom-in on the surface, texture, and physical details of ${safeName}, realistic solid-body contact without clipping, natural indoor lighting with matching cast shadows, zero morphing, shot on raw smartphone camera 9:16 vertical 30fps.`,
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     },
     {
@@ -1567,7 +1630,7 @@ export function generateRichFallback(
             `Lihat sendiri pas dites langsung: ringan, cepat, dan gak ninggalin rasa ganggu sama sekali.`,
           ]),
       notesMood: 'Gaya teks: Minimalist Subtitle. Lighting jernih searah.',
-      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Handheld POV demonstration of using ${safeName}, authentic physical contact and natural fluid mechanics, clean aesthetic setup, visual colors and consistency matching reference image, real camera inertia, 4k 60fps vertical 9:16.`,
+      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Handheld POV demonstration of using ${safeName}, authentic physical contact and natural fluid mechanics, sealed lid intact during powered operation, lived-in home setup matching reference image, real camera inertia, shot on raw smartphone camera 9:16 vertical 30fps.`,
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     },
     {
@@ -1645,7 +1708,7 @@ export function generateRichFallback(
   const handsOnly9Scenes = [
     {
       ...dynamicScene1,
-      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Faceless UGC ${dynamicScene1.cameraAngle}, neat hands on aesthetic desk, ${dynamicScene1.visualAction}, reference image packaging match, strict physical laws, realistic gravity and mass inertia, natural hand biomechanics without clipping, consistent directional lighting with matching cast shadows, 9:16 smartphone video, crisp soft shadows, 4k 60fps.`,
+      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Faceless UGC ${dynamicScene1.cameraAngle}, neat hands on lived-in desk, ${dynamicScene1.visualAction}, reference image packaging match, strict physical laws, realistic gravity and mass inertia, natural hand biomechanics without clipping, consistent natural indoor lighting with cast shadows, 9:16 raw smartphone camera 30fps.`,
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     },
     {
@@ -1671,7 +1734,7 @@ export function generateRichFallback(
         `Dari dekat kelihatan banget detail cetakan dan aplikatornya rapi tanpa cacat.`,
       ]),
       notesMood: 'Gaya teks: Gold Badge. Pencahayaan makro tajam dengan bayangan mikro konsisten.',
-      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Extreme macro slow 360-spin in hands, anatomically correct fingers turning ${safeName} to display official barcode and holographic seal, razor-sharp focus on brand font matching reference image, solid body contact, clean 4k 60fps.`,
+      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Extreme macro slow 360-spin in hands, anatomically correct fingers turning ${safeName} to display official barcode and holographic seal, crisp focus on brand font matching reference image, solid body contact, raw smartphone camera 30fps.`,
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     },
     {
@@ -1697,7 +1760,7 @@ export function generateRichFallback(
         `Gak perlu banyak-banyak, sekali pakai aja udah nunjukin efek ${uspLead.toLowerCase()}.`,
       ]),
       notesMood: 'Gaya teks: Bullet point checklist. Aksi tangan jelas tanpa glitch.',
-      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Hands demonstrating practical use of ${safeName}, elegant human hand movement with realistic mass inertia, steady camera angle, product front label always oriented towards camera matching reference image, 4k 60fps.`,
+      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Hands demonstrating practical use of ${safeName}, natural human hand movement with realistic mass inertia, steady handheld smartphone angle, product front label always oriented towards camera matching reference image, raw 30fps.`,
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     },
     {
@@ -1824,8 +1887,8 @@ export function generateRichFallback(
   let remainingTime = dur - (baseDur * selectedBase.length);
 
   const physicsTokens = physicsConsistencyCheck
-    ? 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, real gravity and solid-contact mechanics without clipping, consistent directional lighting with matching cast shadows, natural handheld camera motion, zero floaty artifacts, zero morphing, photorealistic 9:16 vertical 4k 60fps'
-    : 'natural product showcase, consistent lighting, photorealistic 9:16 vertical 4k 60fps';
+    ? 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, real gravity and solid-contact mechanics without clipping, sealed container intact during operation, natural indoor smartphone lighting with matching cast shadows, visible skin pores and natural texture, shot on raw smartphone camera 9:16 vertical 30fps, zero floaty artifacts, zero morphing'
+    : 'natural product showcase, consistent indoor smartphone lighting, visible natural skin texture, shot on raw smartphone camera 9:16 vertical 30fps';
 
   const mappedScenes = selectedBase.map((sc, i) => {
     let sceneDuration = baseDur;

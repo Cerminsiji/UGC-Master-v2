@@ -19,7 +19,12 @@ import {
 } from 'lucide-react';
 import { Scene, HookVariant, ReferenceRole, VisualContinuityBible } from '../types';
 import { copyToClipboard, formatDuration } from '../utils/helpers';
-import { formatReferenceTagsForScene, getReferenceRoleLabel } from '../lib/gemini-ugc';
+import {
+  formatReferenceTagsForScene,
+  getReferenceRoleLabel,
+  POPULAR_SHOPEE_HASHTAGS,
+  toggleHashtagInCaption,
+} from '../lib/gemini-ugc';
 
 interface ExportModalProps {
   isOpen: boolean;
@@ -69,6 +74,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
   const [caption, setCaption] = useState(initialCaption || '');
   const [captionVariations, setCaptionVariations] = useState<string[]>([]);
+  const [captionHashtags, setCaptionHashtags] = useState<string[]>([]);
   const [prevCap, setPrevCap] = useState(initialCaption);
   if (prevCap !== initialCaption) {
     setPrevCap(initialCaption);
@@ -244,8 +250,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           ? formatReferenceTagsForScene(sc.referencedImageIndexes || [1], referenceRoles, productName || title)
           : `[Image 1 Reference: ${title}]`;
         flowPrompt = pureVisual
-          ? `${refTag} Scene ${i + 1} (${sc.cameraAngle || 'Medium Shot'}): ${sc.visualAction} - no floating text, no on-screen text overlay, no voiceover dialogue, vertical 9:16 4k 60fps.`
-          : `${refTag} Scene ${i + 1} (${sc.cameraAngle || 'Medium Shot'}): ${sc.visualAction} - On-Screen Pop-up Text Overlay: "${popupText}" - Follow physical packaging in reference image, vertical 9:16 smartphone UGC video, photorealistic 4k 60fps.`;
+          ? `${refTag} Scene ${i + 1} (${sc.cameraAngle || 'Medium Shot'}): ${sc.visualAction} - no floating text, no on-screen text overlay, no voiceover dialogue, shot on raw smartphone camera 9:16 vertical 30fps.`
+          : `${refTag} Scene ${i + 1} (${sc.cameraAngle || 'Medium Shot'}): ${sc.visualAction} - On-Screen Pop-up Text Overlay: "${popupText}" - Follow physical packaging in reference image, shot on raw smartphone camera 9:16 vertical 30fps.`;
       } else if (!pureVisual && !/on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt)) {
         flowPrompt = `${flowPrompt} - On-Screen Pop-up Text Overlay: "${popupText}"`;
       }
@@ -298,8 +304,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           let flowPrompt = sc.googleFlowPrompt && sc.googleFlowPrompt.trim() ? sc.googleFlowPrompt.trim() : '';
           if (!flowPrompt) {
             flowPrompt = pureVisual
-              ? `[Image 1 Reference: ${title}] Scene ${i + 1} (${sc.cameraAngle || 'Medium Shot'}): ${sc.visualAction} - no floating text, no on-screen text overlay, no voiceover dialogue, vertical 9:16 4k 60fps.`
-              : `[Image 1 Reference: ${title}] Scene ${i + 1} (${sc.cameraAngle || 'Medium Shot'}): ${sc.visualAction} - On-Screen Pop-up Text Overlay: "${popupText}" - Follow reference image packaging, vertical 9:16 smartphone UGC video, 4k 60fps.`;
+              ? `[Image 1 Reference: ${title}] Scene ${i + 1} (${sc.cameraAngle || 'Medium Shot'}): ${sc.visualAction} - no floating text, no on-screen text overlay, no voiceover dialogue, shot on raw smartphone camera 9:16 vertical 30fps.`
+              : `[Image 1 Reference: ${title}] Scene ${i + 1} (${sc.cameraAngle || 'Medium Shot'}): ${sc.visualAction} - On-Screen Pop-up Text Overlay: "${popupText}" - Follow reference image packaging, shot on raw smartphone camera 9:16 vertical 30fps.`;
           } else if (!pureVisual && !/on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt)) {
             flowPrompt = `${flowPrompt} - On-Screen Pop-up Text Overlay: "${popupText}"`;
           }
@@ -375,8 +381,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           let flowPrompt = sc.googleFlowPrompt && sc.googleFlowPrompt.trim() ? sc.googleFlowPrompt.trim() : '';
           if (!flowPrompt) {
             flowPrompt = pureVisual
-              ? `[Image 1 Reference: ${title}] Scene ${i + 1} (${sc.cameraAngle || 'Medium Shot'}): ${sc.visualAction} - no floating text, no on-screen text overlay, no voiceover dialogue, vertical 9:16 4k 60fps.`
-              : `[Image 1 Reference: ${title}] Scene ${i + 1} (${sc.cameraAngle || 'Medium Shot'}): ${sc.visualAction} - On-Screen Pop-up Text Overlay: "${popupText}" - Follow physical packaging in reference image, vertical 9:16 smartphone UGC video, photorealistic 4k 60fps.`;
+              ? `[Image 1 Reference: ${title}] Scene ${i + 1} (${sc.cameraAngle || 'Medium Shot'}): ${sc.visualAction} - no floating text, no on-screen text overlay, no voiceover dialogue, shot on raw smartphone camera 9:16 vertical 30fps.`
+              : `[Image 1 Reference: ${title}] Scene ${i + 1} (${sc.cameraAngle || 'Medium Shot'}): ${sc.visualAction} - On-Screen Pop-up Text Overlay: "${popupText}" - Follow physical packaging in reference image, shot on raw smartphone camera 9:16 vertical 30fps.`;
           } else if (!pureVisual && !/on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt)) {
             flowPrompt = `${flowPrompt} - On-Screen Pop-up Text Overlay: "${popupText}"`;
           }
@@ -454,6 +460,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         setCaption(data.caption);
         if (Array.isArray(data.variations) && data.variations.length > 0) {
           setCaptionVariations(data.variations);
+        }
+        if (Array.isArray(data.hashtags) && data.hashtags.length > 0) {
+          setCaptionHashtags(data.hashtags);
         }
       }
     } catch (e) {
@@ -774,6 +783,36 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   </span>
                 </div>
 
+                {/* Quick-toggle Popular Hashtags */}
+                <div className="pt-2 space-y-1.5 border-t border-[#182238]">
+                  <span className="text-[10px] font-bold text-orange-300 uppercase tracking-wider block">
+                    Hashtag Populer Shopee &amp; Viral (Klik Tambah/Hapus):
+                  </span>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {Array.from(new Set([...POPULAR_SHOPEE_HASHTAGS, ...captionHashtags])).map((tag) => {
+                      const normalizedTag = tag.startsWith('#') ? tag : `#${tag}`;
+                      const isUsed = new RegExp(
+                        `(^|\\s)${normalizedTag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s|$)`,
+                        'i'
+                      ).test(caption || '');
+                      return (
+                        <button
+                          key={normalizedTag}
+                          type="button"
+                          onClick={() => setCaption((prev) => toggleHashtagInCaption(prev, normalizedTag, 150))}
+                          className={`text-[10px] font-mono px-2 py-0.5 rounded border transition-all cursor-pointer ${
+                            isUsed
+                              ? 'bg-orange-500/20 text-orange-200 border-orange-400/70 font-bold'
+                              : 'bg-[#0b101d] text-sky-300 border-[#21304d] hover:border-orange-400/60 hover:text-orange-200'
+                          }`}
+                        >
+                          {isUsed ? `✓ ${normalizedTag}` : `+ ${normalizedTag}`}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {captionVariations.length > 1 && (
                   <div className="pt-2 space-y-1.5">
                     <span className="text-[11px] font-bold text-amber-300 uppercase tracking-wider block">
@@ -925,7 +964,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   const effectiveNegative = (sc.negativePrompt || visualBible?.negativePromptGlobal || '').trim();
                   const effectiveFlowPrompt =
                     sc.googleFlowPrompt ||
-                    `[Image 1 Reference: ${title}] Scene ${i + 1} (${sc.cameraAngle}): ${sc.visualAction}. Follow reference image packaging, photorealistic 9:16 vertical smartphone camera video, 4k 60fps.`;
+                    `[Image 1 Reference: ${title}] Scene ${i + 1} (${sc.cameraAngle}): ${sc.visualAction}. Follow reference image packaging, shot on raw smartphone camera 9:16 vertical 30fps.`;
                   const copyBundle = effectiveNegative
                     ? `${effectiveFlowPrompt}\nNegative Prompt: ${effectiveNegative}`
                     : effectiveFlowPrompt;

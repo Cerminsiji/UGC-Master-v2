@@ -12,6 +12,8 @@ import {
   ensureVariedStoryboardScenes,
   buildNicheHashtags,
   fitCaptionWithHashtags,
+  POPULAR_SHOPEE_HASHTAGS,
+  POPULAR_UNIVERSAL_HASHTAGS,
   REFERENCE_ROLE_OPTIONS,
   getReferenceRoleLabel,
   selectSceneReferenceIndexes,
@@ -150,8 +152,10 @@ Semua deskripsi visualAction dan googleFlowPrompt WAJIB lolos "Physics Consisten
    - Tangan, pergelangan, siku, dan 5 jari talent WAJIB tunduk pada batas sendi anatomis nyata (biomechanical constraint adherence): sudut tekuk sendi wajar, genggaman dengan ketegangan otot & tekanan permukaan alami, tanpa jari berlebih atau sendi patah/melentur mustahil.
    - Solid Contact Mechanics (Anti-Clipping): Jari dan permukaan produk saling bersentuhan padat tanpa tembus/clipping atau ruang kosong mengambang.
    - Zero-Morphing: Bentuk fisik produk, label, dan anatomi tangan tetap kaku dan konsisten di setiap frame gerakan.
-3. PENCAHAYAAN KONSISTEN (CONSISTENT DIRECTIONAL LIGHTING & CAST SHADOWS):
-   - Sumber cahaya arah tunggal terpadu (misal: cahaya jendela 45° atau softbox utama) dengan bayangan kontak (cast shadows) dan ambient occlusion yang sejajar serta refleksi specular konsisten.
+3. PENCAHAYAAN KONSISTEN & REALISME KAMERA HP (ANTI-AI LOOK):
+   - Sumber cahaya arah tunggal terpadu (lampu ruangan rumah / cahaya jendela natural tanpa over-bloom sunset neon atau kabut difusi AI).
+   - Untuk produk elektronik/dapur/wadah (blender, mixer, botol, jar): tutup/lid WAJIB tertutup rapat selama mesin menyala atau bahan berputar (dilarang memblender/memutar isi dalam wadah terbuka tanpa tutup!).
+   - Tekstur kulit manusia wajib natural (visible skin pores, slight natural fabric creases, zero porcelain airbrushed glow, shot on raw iPhone/Android 30fps camera).
    - WAJIB sertakan frasa eksplisit "realistic mass inertia" dan "biomechanical constraint adherence" di dalam setiap googleFlowPrompt!`
       : `
 === PANDUAN VISUAL STANDAR ===
@@ -220,7 +224,7 @@ Syarat Wajib Format Storyboard:
 8. ANTI-MONOTON POP-UP TEXT (popupText): WAJIB SELALU TERISI di setiap adegan dengan gaya stiker yang bervariasi (misal: kutipan reaksi singkat, angka/fakta uji nyata, badge kualitas, perbandingan kontras, CTA urgensi)—DILARANG memakai format generik berulang seperti "KEUNGGULAN: ..." atau "SOLUSI: ...".
 9. Catatan Style & Mood (notesMood): Berikan variasi gaya teks overlay dan estetika visual modern (misal: TikTok Reply Comment Sticker, Kinetic Typography Fast-Cut, Y2K Flash Camcorder, Raw iPhone Handheld, Clean Editorial Softbox, Split-Screen Scoreboard).
 10. Durasi setiap adegan (dalam integer detik) jika dijumlahkan WAJIB bernilai total mendekati ${targetDuration} detik. Jika durasi pendek (${targetDuration}s) dan adegan banyak (hingga 9 adegan), gunakan durasi fast-cut 1-2 detik per adegan.
-11. BUATKAN AUTO CAPTION DENGAN HASHTAG: Tulis 1 caption postingan media sosial yang menarik dan menjual (sesuaikan CTA: ${isShopee ? 'keranjang oren / klik keranjang di bawah' : (isTikTok ? 'keranjang kuning / klik keranjang di bawah' : 'klik keranjang di bawah')}), LENGKAP dengan 2-4 hashtag trending (${isShopee ? '#ShopeeVideo #ShopeeHaul' : '#TikTokShop #fyp'}).
+11. BUATKAN AUTO CAPTION DENGAN HASHTAG: Tulis 1 caption postingan media sosial yang menarik dan menjual (sesuaikan CTA: ${isShopee ? 'keranjang oren / klik keranjang di bawah' : (isTikTok ? 'keranjang kuning / klik keranjang di bawah' : 'klik keranjang di bawah')}), LENGKAP dengan 2-4 hashtag trending (${isShopee ? `${POPULAR_SHOPEE_HASHTAGS.join(' ')} #ShopeeVideo` : '#TikTokShop #fyp #gaknyeselbeliini'}).
     PENTING: TOTAL PANJANG KARAKTER CAPTION TERMASUK HASHTAG HARUS MAKSIMAL 150 KARAKTER!
 12. SETIAP ADEGAN WAJIB menyertakan googleFlowPrompt (mengacu ketat ke referensi image [Image 1 Reference: ProductName]${enforcePhysicsCheck ? ', Physics Consistency Check: realistic mass inertia & biomechanical constraint adherence, serta pencahayaan konsisten' : ''}, dan On-Screen Pop-up Text Overlay) dan imageReferenceNote bernilai persis: "Pastikan Produk sesuai Gambar referensi yang sudah di attached"! Bebas dari segala typo.`;
 
@@ -361,7 +365,13 @@ Syarat Wajib Format Storyboard:
       } else if (parsedData.caption.length > 150) {
         const inlineTags = parsedData.caption.match(/#[a-zA-Z0-9_]+/g) || [];
         const bodyOnly = parsedData.caption.replace(/#[a-zA-Z0-9_]+/g, '').trim();
-        const nicheTags = buildNicheHashtags(productName, category, keySellingPoints, platform);
+        const nicheTags = buildNicheHashtags(
+          productName,
+          category,
+          keySellingPoints,
+          platform,
+          isShopee ? [...POPULAR_SHOPEE_HASHTAGS] : [...POPULAR_UNIVERSAL_HASHTAGS]
+        );
         parsedData.caption = fitCaptionWithHashtags(
           bodyOnly,
           inlineTags.length > 0 ? inlineTags : nicheTags,
@@ -470,8 +480,8 @@ Syarat Wajib Format Storyboard:
             : `Lanjutkan pose akhir adegan ${idx} dengan pencahayaan seragam → siapkan transisi menuju adegan ${idx + 2}.`;
 
         const physicsTokens = enforcePhysicsCheck
-          ? 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid-contact gravity without clipping, consistent directional lighting with matching cast shadows, authentic camera motion, zero floaty artifacts, zero morphing, photorealistic 9:16 vertical 4k 60fps'
-          : 'natural product showcase, consistent lighting, photorealistic 9:16 vertical 4k 60fps';
+          ? 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid-contact gravity without clipping, sealed lid/container intact during operation, consistent natural indoor smartphone lighting, visible natural skin pores and fabric texture, shot on raw smartphone 24mm camera 9:16 vertical 30fps, zero floaty artifacts, zero morphing, zero porcelain glow'
+          : 'natural product showcase, consistent indoor smartphone lighting, visible natural skin texture, shot on raw smartphone camera 9:16 vertical 30fps';
 
         let flowPrompt = sc.googleFlowPrompt && typeof sc.googleFlowPrompt === 'string' ? sc.googleFlowPrompt.trim() : '';
         if (!flowPrompt) {

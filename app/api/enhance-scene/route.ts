@@ -258,8 +258,8 @@ Tulis ulang adegan ini dalam format JSON yang ditingkatkan dan menyatu kuat deng
     const parsedScene = parseSafeJson<any>(rawText);
 
     const physicsTokens = enforcePhysics
-      ? 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid-contact gravity without clipping, consistent directional lighting with matching cast shadows, authentic camera motion, zero floaty artifacts, zero morphing, photorealistic 9:16 vertical 4k 60fps'
-      : 'natural product showcase, consistent lighting, photorealistic 9:16 vertical 4k 60fps';
+      ? 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid-contact gravity without clipping, sealed container intact during operation, consistent indoor smartphone lighting with matching cast shadows, visible natural skin pores and fabric texture, shot on raw smartphone camera 9:16 vertical 30fps, zero floaty artifacts, zero morphing'
+      : 'natural product showcase, consistent indoor smartphone lighting, visible natural skin texture, shot on raw smartphone camera 9:16 vertical 30fps';
 
     const resolveSceneRefIndexes = (rawArr: any, angleStr: string): number[] => {
       const cleaned = Array.isArray(rawArr)

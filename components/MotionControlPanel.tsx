@@ -62,14 +62,14 @@ export const CAMERA_MOVEMENT_OPTIONS = [
 ];
 
 export const AESTHETIC_EFFECT_OPTIONS = [
-  'Natural Daylight / Clean Commercial Studio',
   'Raw iPhone Handheld 2026 Aesthetic',
-  'Golden Hour Warm Glow',
-  'Neon Cyberpunk / RGB Rim Light',
+  'Natural Daylight / Clean Commercial Studio',
+  'Crisp High-Contrast Marketplace Ad',
   'Y2K Flash Camcorder & Retro Film Grain',
   'Editorial Softbox High-Fashion Clean',
   'Soft Bokeh Cinematic Depth',
-  'Crisp High-Contrast Marketplace Ad',
+  'Golden Hour Warm Glow',
+  'Neon Cyberpunk / RGB Rim Light',
   'Dreamy Pastel Soft Mist (Glow Skin)',
   'Beat-Synced Speed Ramp & Motion Blur',
   'Teal & Orange Cinematic Vlog Grade',
@@ -151,8 +151,9 @@ export function buildMotionControlPrompt(
     persona ? `Talent Persona: ${persona}` : '',
     mc.customMotionNotes ? `Notes: ${mc.customMotionNotes}` : '',
     `No floating text, no on-screen text overlay, no subtitles, no voiceover dialogue, pure visual choreography and camera motion.`,
+    `Camera & Skin Realism: raw smartphone 30fps crisp shutter, natural skin pores & subtle fabric creases, practical room lighting, zero frame ghosting.`,
     `Strict physics consistency: realistic mass inertia, biomechanical constraint adherence, solid contact, zero morphing.`,
-    negativeConstraint ? `Negative: ${negativeConstraint}` : '',
+    `Anti-AI Negative: ${negativeConstraint ? `${negativeConstraint}, ` : ''}no porcelain airbrushed skin, no double-exposure frame ghosting, no limb blur morphing`,
   ].filter(Boolean);
 
   return parts.join(' • ');

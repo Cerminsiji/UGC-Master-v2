@@ -70,7 +70,7 @@ function deterministicContinuityRepair(params: {
       : `Visual Lock: exact label "${prod}"`;
 
     if (!flowPrompt) {
-      flowPrompt = `${refTag} Scene ${idx + 1} (${angle}): ${visual} - ${lockSnippet}${popupText ? ` - On-Screen Pop-up Text Overlay: "${popupText}"` : ''} - strict physical laws, realistic mass inertia, biomechanical constraint adherence, photorealistic 9:16 vertical 4k 60fps.`;
+      flowPrompt = `${refTag} Scene ${idx + 1} (${angle}): ${visual} - ${lockSnippet}${popupText ? ` - On-Screen Pop-up Text Overlay: "${popupText}"` : ''} - strict physical laws, realistic mass inertia, biomechanical constraint adherence, natural indoor smartphone lighting, visible skin texture, shot on raw smartphone camera 9:16 vertical 30fps.`;
     } else {
       if (/\[Image\s+\d+[^\]]*\]/i.test(flowPrompt)) {
         flowPrompt = flowPrompt.replace(/(?:\[Image\s+\d+[^\]]*\]\s*)+/i, `${refTag} `);

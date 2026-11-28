@@ -520,7 +520,7 @@ function generateOrganicJobProfile(
     freq2: randFloat(2.43, 2.97, 2),
     freq3: randFloat(4.11, 4.89, 2),
     cropRatio: isAgg ? randFloat(0.918, 0.928, 3) : randFloat(0.926, 0.936, 3),
-    casStrength: randFloat(0.16, 0.22, 2),
+    casStrength: randFloat(0.09, 0.14, 2),
     noiseY,
     noiseC,
     postNoiseY,
@@ -562,6 +562,22 @@ function parseFpsString(rateStr: string): number {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
+function resolveCadencePlan(
+  srcFps = 0,
+  pulldownDetected = false,
+  effectiveFps = 0,
+  speedPts = 1.0,
+  isSafeMode = false
+): { outFps: number; effSpeedPts: number } {
+  const baseFps = pulldownDetected && effectiveFps >= 18.0 ? effectiveFps : srcFps > 0 ? srcFps : 30.0;
+  const rawSpeed = isSafeMode ? 1.0 : speedPts;
+  if (pulldownDetected || (baseFps >= 18.0 && baseFps < 28.5)) {
+    const effSpeedPts = Math.max(0.88, Math.min(1.08, Number(((baseFps / 25.0) * rawSpeed).toFixed(5))));
+    return { outFps: 25, effSpeedPts };
+  }
+  return { outFps: 30, effSpeedPts: rawSpeed };
+}
+
 function buildCadencePrep(pulldownDetected = false, effectiveFps = 0): string {
   if (pulldownDetected && effectiveFps >= 12.0) {
     return `mpdecimate=hi=64*6:lo=64*3:frac=0.33,setpts=N/(${effectiveFps.toFixed(4)}*TB)`;
@@ -569,11 +585,8 @@ function buildCadencePrep(pulldownDetected = false, effectiveFps = 0): string {
   return '';
 }
 
-function buildCadenceFinish(srcFps = 0, pulldownDetected = false): string {
-  if (pulldownDetected || (srcFps > 0 && srcFps < 28.5)) {
-    return 'framerate=fps=30:interp_start=15:interp_end=240:scene=8.2';
-  }
-  return 'fps=30';
+function buildCadenceFinish(outFps = 30): string {
+  return `fps=${outFps}`;
 }
 
 function buildSafeModeVideoFilter(
@@ -594,15 +607,14 @@ function buildSafeModeVideoFilter(
       : 'scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=bicubic+accurate_rnd:in_color_matrix=auto:out_color_matrix=bt709:out_range=tv';
 
   const prep = buildCadencePrep(pulldownDetected, effectiveFps);
-  const finish = buildCadenceFinish(srcFps, pulldownDetected);
+  const { outFps, effSpeedPts } = resolveCadencePlan(srcFps, pulldownDetected, effectiveFps, p.speedPts, true);
+  const finish = buildCadenceFinish(outFps);
 
   return [
     ...(prep ? [prep] : []),
-    'setpts=PTS-STARTPTS',
+    `setpts=${effSpeedPts}*(PTS-STARTPTS)`,
     finish,
     'format=yuv420p',
-    "tmix=frames=2:weights='0.86 0.14'",
-    'hqdn3d=1.0:0.8:1.5:1.1',
     `lenscorrection=cx=${p.lensCx}:cy=${p.lensCy}:k1=${(p.lensK1 * 0.85).toFixed(4)}:k2=${p.lensK2}`,
     `rotate=a='${(p.rotBias * 0.85).toFixed(4)}+${(p.rotA1 * 0.85).toFixed(4)}*sin(t*${p.freq1})+${(p.rotA2 * 0.85).toFixed(4)}*cos(t*${p.freq2})+${(p.rotA3 * 0.85).toFixed(4)}*sin(t*${p.freq3})':bilinear=1:ow=iw:oh=ih`,
     `crop=w=trunc(iw*${(p.cropRatio + 0.004).toFixed(3)}/2)*2:h=trunc(ih*${(p.cropRatio + 0.004).toFixed(3)}/2)*2:x='(iw-ow)/2+iw*(${(p.rotA1 * 0.65).toFixed(4)}*sin(t*${p.freq1})+${(p.rotA2 * 0.65).toFixed(4)}*cos(t*${p.freq2}))':y='(ih-oh)*0.54+ih*(${(p.rotA1 * 0.55).toFixed(4)}*cos(t*0.89)+${(p.rotA2 * 0.55).toFixed(4)}*sin(t*2.11))'`,
@@ -612,6 +624,7 @@ function buildSafeModeVideoFilter(
     `colorchannelmixer=rr=${p.wbR}:rg=-0.005:rb=-0.002:gr=-0.003:gg=${p.wbG}:gb=-0.002:br=-0.002:bg=-0.003:bb=${p.wbB}`,
     `eq=contrast=${p.contrast}:brightness='0.0014*sin(t*0.79)+0.0009*cos(t*1.81)':saturation=${p.saturation}:gamma=${p.gamma}:eval=frame`,
     `cas=strength=${p.casStrength}`,
+    'unsharp=3:3:0.20:3:3:0.0',
     ...(extraColorTail ? [extraColorTail] : []),
     `noise=c0s=${p.postNoiseY}:c1s=${p.postNoiseC}:c2s=${p.postNoiseC}:allf=t`,
     'setsar=1',
@@ -630,10 +643,11 @@ function buildUnifiedVideoFilter(
   extraColorTail = ''
 ): string {
   const p = jobProfile || generateOrganicJobProfile();
+  const { outFps, effSpeedPts } = resolveCadencePlan(srcFps, pulldownDetected, effectiveFps, p.speedPts, false);
   const trimPrefix =
     durationSec > 2.0
-      ? `trim=start=${p.trimStart},setpts=${p.speedPts}*(PTS-STARTPTS)`
-      : `setpts=${p.speedPts}*(PTS-STARTPTS)`;
+      ? `trim=start=${p.trimStart},setpts=${effSpeedPts}*(PTS-STARTPTS)`
+      : `setpts=${effSpeedPts}*(PTS-STARTPTS)`;
   const [targetW, targetH] = computeTargetDimensions(width, height, upscale1080p);
   const scaleStep =
     targetW >= 64 && targetH >= 64
@@ -641,25 +655,24 @@ function buildUnifiedVideoFilter(
       : 'scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=bicubic+accurate_rnd:in_color_matrix=auto:out_color_matrix=bt709:out_range=tv';
 
   const prep = buildCadencePrep(pulldownDetected, effectiveFps);
-  const finish = buildCadenceFinish(srcFps, pulldownDetected);
+  const finish = buildCadenceFinish(outFps);
 
   return [
     ...(prep ? [prep] : []),
     trimPrefix,
     finish,
     'format=yuv420p',
-    "tmix=frames=2:weights='0.83 0.17'",
-    'hqdn3d=1.3:1.0:1.9:1.3',
     `lenscorrection=cx=${p.lensCx}:cy=${p.lensCy}:k1=${p.lensK1}:k2=${p.lensK2}`,
     `rotate=a='${p.rotBias}+${p.rotA1}*sin(t*${p.freq1})+${p.rotA2}*cos(t*${p.freq2})+${p.rotA3}*sin(t*${p.freq3})':bilinear=1:ow=iw:oh=ih`,
     `crop=w=trunc(iw*${p.cropRatio}/2)*2:h=trunc(ih*${p.cropRatio}/2)*2:x='(iw-ow)/2+iw*(${(p.rotA1 * 0.75).toFixed(4)}*sin(t*${p.freq1})+${(p.rotA2 * 0.72).toFixed(4)}*cos(t*${p.freq2})+${(p.rotA3 * 0.72).toFixed(4)}*sin(t*${p.freq3}))':y='(ih-oh)*0.54+ih*(${(p.rotA1 * 0.62).toFixed(4)}*cos(t*0.93)+${(p.rotA2 * 0.62).toFixed(4)}*sin(t*2.41)+${(p.rotA3 * 0.62).toFixed(4)}*cos(t*3.97))'`,
-    'vignette=angle=0.14:eval=init',
+    'vignette=angle=0.06:eval=init',
     `noise=c0s=${p.noiseY}:c1s=${p.noiseC}:c2s=${p.noiseC}:allf=t`,
     scaleStep,
     'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv',
     `colorchannelmixer=rr=${p.wbR}:rg=-0.006:rb=-0.002:gr=-0.003:gg=${p.wbG}:gb=-0.002:br=-0.003:bg=-0.004:bb=${p.wbB}`,
     `eq=contrast=${p.contrast}:brightness='0.0020*sin(t*0.85)+0.0012*cos(t*2.01)':saturation=${p.saturation}:gamma=${p.gamma}:eval=frame`,
     `cas=strength=${p.casStrength}`,
+    'unsharp=3:3:0.20:3:3:0.0',
     ...(extraColorTail ? [extraColorTail] : []),
     `noise=c0s=${p.postNoiseY}:c1s=${p.postNoiseC}:c2s=${p.postNoiseC}:allf=t`,
     'setsar=1',
@@ -672,6 +685,16 @@ function buildUnifiedVideoFilter(
  * - Continuous smooth high-band thermal mic air bed (zero >17kHz vocoder cliff)
  * - Formant/pitch drift + early room reflection + 0.89 anti-clipping ceiling
  */
+function resolveAdaptiveAirParams(expectedVoiceDb = -22.0): { wAirAmp: number; airEqGain: number } {
+  if (expectedVoiceDb >= -18.5) {
+    return { wAirAmp: 0.0112, airEqGain: 7.6 };
+  }
+  if (expectedVoiceDb >= -21.0) {
+    return { wAirAmp: 0.0072, airEqGain: 7.5 };
+  }
+  return { wAirAmp: 0.0046, airEqGain: 7.4 };
+}
+
 function buildOrganicRoomAndVoiceChain(
   voicePrefix: string,
   outLabel: string,
@@ -679,23 +702,25 @@ function buildOrganicRoomAndVoiceChain(
   atempoVal: string,
   apadFilter: string,
   extrastereoM = 1.55,
-  speechGainDb = 0
+  speechGainDb = 0,
+  expectedVoiceDb = -22.0
 ): string {
   const gainStep = Math.abs(speechGainDb) >= 0.4 ? `volume=${speechGainDb.toFixed(2)}dB,` : '';
+  const { wAirAmp, airEqGain } = resolveAdaptiveAirParams(expectedVoiceDb);
   return [
-    `anoisesrc=color=pink:amplitude=0.00065:sample_rate=48000:seed=${p.seedL}[pL]`,
-    `anoisesrc=color=pink:amplitude=0.00065:sample_rate=48000:seed=${p.seedR}[pR]`,
-    `anoisesrc=color=brown:amplitude=0.00035:sample_rate=48000:seed=${p.seedB}[bRoom]`,
-    `anoisesrc=color=white:amplitude=0.0062:sample_rate=48000:seed=${p.seedAir}[wAirL]`,
-    `anoisesrc=color=white:amplitude=0.0062:sample_rate=48000:seed=${p.seedAir + 731}[wAirR]`,
+    `anoisesrc=color=pink:amplitude=0.00046:sample_rate=48000:seed=${p.seedL}[pL]`,
+    `anoisesrc=color=pink:amplitude=0.00046:sample_rate=48000:seed=${p.seedR}[pR]`,
+    `anoisesrc=color=brown:amplitude=0.00025:sample_rate=48000:seed=${p.seedB}[bRoom]`,
+    `anoisesrc=color=white:amplitude=${wAirAmp.toFixed(4)}:sample_rate=48000:seed=${p.seedAir}[wAirL]`,
+    `anoisesrc=color=white:amplitude=${wAirAmp.toFixed(4)}:sample_rate=48000:seed=${p.seedAir + 731}[wAirR]`,
     '[bRoom]lowpass=f=300,pan=stereo|c0=c0|c1=c0[bSt]',
-    '[wAirL][wAirR]amerge=inputs=2,highpass=f=9000:poles=1,lowpass=f=21600:poles=1,equalizer=f=15000:t=q:w=0.65:g=2.5,equalizer=f=18800:t=q:w=0.75:g=7.0,adelay=0|3[airSt]',
+    `[wAirL][wAirR]amerge=inputs=2,highpass=f=15600:poles=2,lowpass=f=21600:poles=1,equalizer=f=18800:t=q:w=0.90:g=${airEqGain},adelay=0|3[airSt]`,
     '[pL][pR]amerge=inputs=2,highpass=f=65,lowpass=f=19500,equalizer=f=450:t=q:w=0.8:g=-2.5[pinkSt]',
     '[pinkSt][bSt][airSt]amix=inputs=3:normalize=0,atrim=start=0.10,asetpts=PTS-STARTPTS,tremolo=f=0.27:d=0.12[room]',
-    `${voicePrefix}aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,${gainStep}asetrate=48000*${p.pitchRatio},aresample=48000,atempo=${atempoVal},highpass=f=75,equalizer=f=210:t=q:w=1.0:g=0.9,equalizer=f=3100:t=q:w=1.4:g=-0.7,aexciter=level_in=1:level_out=1:amount=1.35:drive=2.2:blend=0.8:freq=6800:ceil=19900,asplit=2[vDry][vRef]`,
-    '[vRef]highpass=f=260,lowpass=f=11500,equalizer=f=2200:t=q:w=1.1:g=1.4,pan=stereo|c0=0.45*c0|c1=-0.45*c1,adelay=0|5[vSide]',
-    `[vDry][vSide]amix=inputs=2:duration=first:normalize=0,aecho=0.94:0.90:8:0.055,extrastereo=m=${extrastereoM},acompressor=threshold=-14dB:ratio=1.35:attack=12:release=150:makeup=0dB,${apadFilter}[voice]`,
-    `[voice][room]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.89,atrim=start=0.02,asetpts=PTS-STARTPTS${outLabel}`,
+    `${voicePrefix}aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,${gainStep}asetrate=48000*${p.pitchRatio},aresample=48000,atempo=${atempoVal},highpass=f=75,equalizer=f=210:t=q:w=1.0:g=0.9,equalizer=f=3100:t=q:w=1.4:g=-0.7,aexciter=level_in=1:level_out=1:amount=0.38:drive=1.12:blend=0.30:freq=7200:ceil=19900,asplit=2[vDry][vRef]`,
+    '[vRef]highpass=f=260,lowpass=f=11500,equalizer=f=2200:t=q:w=1.1:g=1.4,pan=stereo|c0=0.26*c0|c1=-0.26*c1,adelay=0|5[vSide]',
+    `[vDry][vSide]amix=inputs=2:duration=first:normalize=0,aecho=0.94:0.90:8:0.032,extrastereo=m=${extrastereoM},acompressor=threshold=-10dB:ratio=1.20:attack=15:release=160:makeup=0dB,${apadFilter}[voice]`,
+    `[voice][room]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.89:level=0,atrim=start=0.02,asetpts=PTS-STARTPTS${outLabel}`,
   ].join(';');
 }
 
@@ -704,10 +729,13 @@ function buildSafeModeAudioFilterComplex(
   outLabel = '[aout]',
   jobProfile?: OrganicJobProfile,
   padTargetDur = 0,
-  speechGainDb = 0
+  speechGainDb = 0,
+  effectiveSpeedPts?: number,
+  expectedVoiceDb = -22.0
 ): string {
   const p = jobProfile || generateOrganicJobProfile();
-  const atempoVal = (1.0 / p.pitchRatio).toFixed(5);
+  const spd = effectiveSpeedPts || 1.0;
+  const atempoVal = Math.max(0.5, Math.min(2.0, (1.0 / spd) / p.pitchRatio)).toFixed(5);
   const apadFilter =
     padTargetDur > 0.2 ? `apad=whole_dur=${Math.max(padTargetDur + 0.35, 1.0).toFixed(3)}` : 'apad=pad_dur=0.35';
   return buildOrganicRoomAndVoiceChain(
@@ -716,8 +744,9 @@ function buildSafeModeAudioFilterComplex(
     p,
     atempoVal,
     apadFilter,
-    1.26,
-    speechGainDb
+    1.15,
+    speechGainDb,
+    expectedVoiceDb
   );
 }
 
@@ -728,14 +757,17 @@ function buildUnifiedAudioFilterComplex(
   jobProfile?: OrganicJobProfile,
   audioDurationSec = 0,
   padTargetDur = 0,
-  speechGainDb = 0
+  speechGainDb = 0,
+  effectiveSpeedPts?: number,
+  expectedVoiceDb = -22.0
 ): string {
   const p = jobProfile || generateOrganicJobProfile();
+  const spd = effectiveSpeedPts || p.speedPts;
   const preTrim = Math.max(0, Number((p.trimStart - 0.02).toFixed(3)));
   const canTrimAudio =
     durationSec > 2.0 && preTrim > 0 && (audioDurationSec <= 0 || audioDurationSec > preTrim + 0.15);
   const atrimPrefix = canTrimAudio ? `atrim=start=${preTrim},asetpts=PTS-STARTPTS,` : 'asetpts=PTS-STARTPTS,';
-  const atempoVal = ((1.0 / p.speedPts) / p.pitchRatio).toFixed(5);
+  const atempoVal = Math.max(0.5, Math.min(2.0, (1.0 / spd) / p.pitchRatio)).toFixed(5);
   const apadFilter =
     padTargetDur > 0.2 ? `apad=whole_dur=${Math.max(padTargetDur + 0.35, 1.0).toFixed(3)}` : 'apad=pad_dur=0.35';
   return buildOrganicRoomAndVoiceChain(
@@ -744,8 +776,9 @@ function buildUnifiedAudioFilterComplex(
     p,
     atempoVal,
     apadFilter,
-    1.55,
-    speechGainDb
+    1.18,
+    speechGainDb,
+    expectedVoiceDb
   );
 }
 
@@ -1506,6 +1539,7 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
     } catch {}
 
     let speechGainDb = 0;
+    let audioMeanDb = -22.0;
     if (!hasAudio) {
       try {
         const binFfmpeg = resolveBinary('ffmpeg');
@@ -1525,12 +1559,18 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
         const vm = String(vdRes.stderr || '').match(/mean_volume:\s*([-\d.]+)\s*dB/);
         if (vm) {
           const meanDb = Number(vm[1]);
-          if (Number.isFinite(meanDb) && meanDb >= -45.0 && meanDb <= -3.0) {
-            speechGainDb = Number(Math.max(-8.0, Math.min(18.0, -20.5 - meanDb)).toFixed(2));
+          if (Number.isFinite(meanDb)) {
+            audioMeanDb = meanDb;
+            if (meanDb >= -45.0 && meanDb < -25.0) {
+              speechGainDb = Number(Math.min(18.0, -21.5 - meanDb).toFixed(2));
+            } else if (meanDb > -14.0 && meanDb <= -3.0) {
+              speechGainDb = Number(Math.max(-8.0, -16.0 - meanDb).toFixed(2));
+            }
           }
         }
       } catch {}
     }
+    const expectedVoiceDb = audioMeanDb + speechGainDb;
 
     const keyframeInsertionFlags = [
       '-g',
@@ -1553,7 +1593,7 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
       'tv',
     ];
 
-    const bAdaptMode = '1';
+    const bAdaptMode = '2';
     const x264ParamString =
       `ref=${jobProfile.refs}:bframes=${jobProfile.bframes}:b-adapt=${bAdaptMode}:b-pyramid=normal:weightp=1:psy-rd=${jobProfile.psyRd}:aq-mode=${jobProfile.aqMode}:aq-strength=${jobProfile.aqStrength}:deblock=${jobProfile.deblock}:no-dct-decimate=1:no-fast-pskip=1:deadzone-inter=10:deadzone-intra=8:pbratio=1.20:nal-hrd=none:force-cfr=1:open-gop=0:scenecut=40:keyint=${jobProfile.keyint}:min-keyint=${jobProfile.minKeyint}`;
 
@@ -1581,6 +1621,13 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
       }
       const extraColorTail = extraColorParts.join(',');
 
+      const { outFps, effSpeedPts } = resolveCadencePlan(
+        srcFps,
+        pulldownDetected,
+        effectiveFps,
+        jobProfile.speedPts,
+        isSafeMode
+      );
       const dynamicSynthIdVideoFilter = isAllInOne
         ? buildUnifiedVideoFilter(vidW, vidH, probedDurationSec, shouldUpscale, srcFps, pulldownDetected, effectiveFps, jobProfile, extraColorTail)
         : buildSafeModeVideoFilter(vidW, vidH, shouldUpscale, srcFps, pulldownDetected, effectiveFps, jobProfile, extraColorTail);
@@ -1588,13 +1635,13 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
       const expectedOutDur =
         probedDurationSec > 0
           ? isAllInOne
-            ? Math.max(0.2, (probedDurationSec - (probedDurationSec > 2.0 ? jobProfile.trimStart : 0)) * jobProfile.speedPts)
-            : Math.max(0.2, probedDurationSec)
+            ? Math.max(0.2, (probedDurationSec - (probedDurationSec > 2.0 ? jobProfile.trimStart : 0)) * effSpeedPts)
+            : Math.max(0.2, probedDurationSec * effSpeedPts)
           : 0;
 
       if (isAllInOne) {
         serverLogs.push(
-          `[ALL-IN-ONE SINGLE PIPELINE V 2.4] ${pulldownDetected ? `Pulldown Repair (${effectiveFps}fps->30fps)` : srcFps > 0 && srcFps < 28.5 ? `Zero-Dup Motion Interp (${srcFps}fps->30fps)` : `Native ${srcFps || 30}fps`} + 180° Shutter Blend + Warp + Calibrated CMOS Grain + AAC 192k 21.8kHz (CRF ${jobProfile.crf}, max ${maxrateK}, refs=${jobProfile.refs})...`
+          `[ALL-IN-ONE SINGLE PIPELINE V 2.6] ${pulldownDetected ? `Zero-Dup Pulldown (${effectiveFps}fps->${outFps}fps)` : `Crisp ${outFps}fps Zero-Ghosting (${srcFps || outFps}fps)`} + Warp + Calibrated CMOS Grain + AAC 192k 21.8kHz (CRF ${jobProfile.crf}, max ${maxrateK}, refs=${jobProfile.refs})...`
         );
 
         const langTag = cameraProfileField === 'neutral' ? 'und' : 'eng';
@@ -1605,13 +1652,15 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
           jobProfile,
           probedAudioDurationSec,
           expectedOutDur,
-          speechGainDb
+          speechGainDb,
+          effSpeedPts,
+          expectedVoiceDb
         )}`;
         const aioCommonTail = [
           '-dn',
           '-sn',
           '-r',
-          '30',
+          String(outFps),
           '-fps_mode',
           'cfr',
           '-video_track_timescale',
@@ -1677,7 +1726,7 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
           '-c:a',
           'aac',
           '-b:a',
-          '192k',
+          '224k',
           '-ar',
           '48000',
           '-cutoff',
@@ -1796,7 +1845,7 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
           '-vf',
           dynamicSynthIdVideoFilter,
           '-r',
-          '30',
+          String(outFps),
           '-fps_mode',
           'cfr',
           '-c:v',
@@ -1841,7 +1890,9 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
           '[aout]',
           jobProfile,
           expectedOutDur,
-          speechGainDb
+          speechGainDb,
+          effSpeedPts,
+          expectedVoiceDb
         )}`;
 
         const pass1WithAudioArgs = [
@@ -1859,7 +1910,7 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
           '-map',
           '[aout]',
           '-r',
-          '30',
+          String(outFps),
           '-fps_mode',
           'cfr',
           '-c:v',
@@ -1890,11 +1941,11 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
           '-c:a',
           'aac',
           '-b:a',
-          '192k',
+          '224k',
           '-ar',
           '48000',
           '-cutoff',
-          '21800',
+          '22050',
           ...cameraMetadataArgs,
           '-metadata:s:v:0',
           `handler_name=${videoHandlerName}`,
@@ -2369,8 +2420,8 @@ function resolveCameraProfileSettings(profile: string): {
   if (profile === 'apple') {
     return {
       cameraBrand: 'mp42',
-      videoHandlerName: 'Core Media Video',
-      audioHandlerName: 'Core Media Audio',
+      videoHandlerName: 'VideoHandler',
+      audioHandlerName: 'SoundHandler',
     };
   }
   if (profile === 'xiaomi') {

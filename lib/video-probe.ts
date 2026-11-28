@@ -1075,8 +1075,12 @@ async function analyzeAudioVisualForensics(
   const startTimeSec = Number(Number(rawVideo?.start_time || 0).toFixed(4));
   const refsCount = Number(rawVideo?.refs ?? 1);
   const compatBrands = String(fmtTags?.compatible_brands || '').toLowerCase();
+  const majorBrand = String(fmtTags?.major_brand || '').toLowerCase();
   const minorVer = String(fmtTags?.minor_version || '');
+  const vHandlerName = String(rawVideo?.tags?.handler_name || '').toLowerCase();
   const hasFfmpegMuxerBrand = compatBrands.includes('iso2') && minorVer === '512';
+  const hasAppleMp4HandlerMismatch =
+    vHandlerName.includes('core media') && majorBrand !== 'qt' && majorBrand !== 'qt  ';
 
   const hasColorMatrixMismatch = Boolean(
     colorTransfer === 'iec61966-2-1' ||
@@ -1327,6 +1331,9 @@ async function analyzeAudioVisualForensics(
   if (hasSpoofedMdtaBox) {
     visualAiFlags.push('Struktur udta/meta/mdta Anomali (Signature FFmpeg Spoofing di MP4)');
   }
+  if (hasAppleMp4HandlerMismatch) {
+    visualAiFlags.push(`Handler Apple QuickTime ("Core Media") di Container ${majorBrand.toUpperCase() || 'MP4'} (Anomali Spoofing)`);
+  }
   if (hasEmptyMetaTombstone) {
     visualAiFlags.push('Kerangka Kosong udta/meta(mdirappl)/ilst (Ciri Stripping Metadata FFmpeg)');
   }
@@ -1370,6 +1377,7 @@ async function analyzeAudioVisualForensics(
   if (hasZeroCreationTime) riskScore += 16;
   if (hasFfmpegMuxerBrand) riskScore += 15;
   if (hasSpoofedMdtaBox) riskScore += 14;
+  if (hasAppleMp4HandlerMismatch) riskScore += 14;
   if (hasEmptyMetaTombstone) riskScore += 14;
   if (startTimeSec > 0.04) riskScore += 10;
   if (hasAudio && (channels === 1 || stereoSideGapDb >= 27.5)) riskScore += 16;
@@ -1787,8 +1795,10 @@ export async function probeVideoFile(filePath: string): Promise<ExternalProbeRep
   const isZeroUuid = bmff.uuidClaims.length === 0;
   const isZeroJumbf = bmff.jumbfManifests.length === 0;
   const isZeroAiVendor = flaggedVendorEntries.length === 0 && combinedAsciiTraces.length === 0;
+  const isVisualAiClean = avForensics.visual.visualClean;
+  const isAudioAiClean = avForensics.audio.audioClean;
 
-  if (isZeroSei && isZeroUuid && isZeroJumbf && isZeroAiVendor) {
+  if (isZeroSei && isZeroUuid && isZeroJumbf && isZeroAiVendor && isVisualAiClean && isAudioAiClean) {
     avForensics.aiRiskScore = 0;
     avForensics.aiVerdict = 'CLEAN_ORGANIC';
   } else {
@@ -1804,9 +1814,6 @@ export async function probeVideoFile(filePath: string): Promise<ExternalProbeRep
           ? 'SUSPICIOUS_SIGNALS'
           : 'CLEAN_ORGANIC';
   }
-
-  const isVisualAiClean = avForensics.visual.visualClean;
-  const isAudioAiClean = avForensics.audio.audioClean;
 
   return {
     probedAt: new Date().toISOString(),

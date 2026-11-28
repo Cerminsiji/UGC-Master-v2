@@ -253,6 +253,8 @@ import {
   getReferenceRoleLabel,
   selectSceneReferenceIndexes,
   formatReferenceTagsForScene,
+  POPULAR_SHOPEE_HASHTAGS,
+  toggleHashtagInCaption,
 } from '@/lib/gemini-ugc';
 import {
   Plus,
@@ -1686,12 +1688,12 @@ export default function HomePage() {
 
         let flowPrompt = sc.googleFlowPrompt && typeof sc.googleFlowPrompt === 'string' ? sc.googleFlowPrompt.trim() : '';
         const physicsTokens =
-          'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid hand-to-object contact without clipping, consistent directional lighting with matching cast shadows, authentic camera motion, zero floaty motion, zero morphing, photorealistic 9:16 vertical, 4k 60fps';
+          'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid hand-to-object contact without clipping, sealed container intact during operation, natural indoor smartphone lighting with matching cast shadows, visible skin pores and natural texture, shot on raw smartphone camera 9:16 vertical 30fps, zero floaty motion, zero morphing';
 
         if (!flowPrompt) {
           flowPrompt = enforcePhysicsCheck
             ? `${refTag} Scene ${i + 1} (${angle}): ${sc.visualAction || ''} - On-Screen Pop-up Text Overlay: "${popupText}" - ${physicsTokens}.`
-            : `${refTag} Scene ${i + 1} (${angle}): ${sc.visualAction || ''} - On-Screen Pop-up Text Overlay: "${popupText}" - photorealistic 9:16 vertical, 4k 60fps.`;
+            : `${refTag} Scene ${i + 1} (${angle}): ${sc.visualAction || ''} - On-Screen Pop-up Text Overlay: "${popupText}" - shot on raw smartphone camera 9:16 vertical 30fps.`;
         } else {
           if (/\[Image\s+\d+[^\]]*\]/i.test(flowPrompt)) {
             flowPrompt = flowPrompt.replace(/(?:\[Image\s+\d+[^\]]*\]\s*)+/i, `${refTag} `);
@@ -1999,7 +2001,7 @@ export default function HomePage() {
       const labelLock = p.visualBible?.exactLabelText
         ? ` - Visual Lock: exact label "${p.visualBible.exactLabelText}" (${p.visualBible.packagingColors || 'match reference'})`
         : '';
-      const updatedFlowPrompt = `${computedRefTag} Scene 1 (${firstScene.cameraAngle || 'POV / Close-up'}): ${hook.visualAction}${labelLock} - On-Screen Pop-up Text Overlay: "${hook.popupText}" - strict physical laws, realistic mass inertia, biomechanical constraint adherence, photorealistic 9:16 vertical, 4k 60fps.`;
+      const updatedFlowPrompt = `${computedRefTag} Scene 1 (${firstScene.cameraAngle || 'POV / Close-up'}): ${hook.visualAction}${labelLock} - On-Screen Pop-up Text Overlay: "${hook.popupText}" - strict physical laws, realistic mass inertia, biomechanical constraint adherence, natural indoor smartphone lighting, visible skin texture, shot on raw smartphone camera 9:16 vertical 30fps.`;
 
       newScenes[0] = {
         ...firstScene,
@@ -2170,7 +2172,7 @@ export default function HomePage() {
         dialogVO: 'Ternyata masih banyak yang belum tahu cara paling praktis buat hasil maksimal!',
         notesMood: 'Gaya teks: Bold Modern Tag. Pencahayaan natural realistis.',
         duration: 3,
-        googleFlowPrompt: '[Image 1 Reference: Produk Baru] POV close-up creator holding product with anatomically realistic hand grip, authentic mass inertia, strict physical laws, matching cast shadows, consistent directional lighting, zero morphing - On-Screen Pop-up Text Overlay: "PERNAH NGALAMIN INI JUGA? 🤔" - 9:16 vertical UGC video, 4k 60fps.',
+        googleFlowPrompt: '[Image 1 Reference: Produk Baru] POV close-up creator holding product with anatomically realistic hand grip, authentic mass inertia, strict physical laws, matching cast shadows, consistent indoor smartphone lighting, zero morphing - On-Screen Pop-up Text Overlay: "PERNAH NGALAMIN INI JUGA? 🤔" - shot on raw smartphone camera 9:16 vertical 30fps.',
         imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
       },
       {
@@ -2183,7 +2185,7 @@ export default function HomePage() {
         dialogVO: 'Ini dia produk yang bikin perubahan instan dan beneran terbukti efisien!',
         notesMood: 'Gaya teks: Clean Modern. Bayangan konsisten.',
         duration: 3,
-        googleFlowPrompt: '[Image 1 Reference: Produk Baru] Medium close-up creator demonstrating product to camera with genuine excitement, realistic physical interaction without clipping, matching cast shadows, zero glitch - On-Screen Pop-up Text Overlay: "HASIL NYATA BANGET ✨" - branding matching reference image, 9:16 vertical 4k 60fps.',
+        googleFlowPrompt: '[Image 1 Reference: Produk Baru] Medium close-up creator demonstrating product to camera with genuine excitement, realistic physical interaction without clipping, matching cast shadows, visible natural skin texture, zero glitch - On-Screen Pop-up Text Overlay: "HASIL NYATA BANGET ✨" - branding matching reference image, shot on raw smartphone camera 9:16 vertical 30fps.',
         imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
       },
     ];
@@ -2865,7 +2867,7 @@ export default function HomePage() {
                         <Sparkles className="w-3.5 h-3.5" />
                       </div>
                       <span className="text-xs font-bold text-white uppercase tracking-wider">
-                        Auto Caption & Hashtags TikTok (Maksimal 150 Karakter)
+                        Auto Caption &amp; Hashtags {currentProject.targetPlatform || 'Video'} (Maksimal 150 Karakter)
                       </span>
                       <span
                         className={`text-[10px] font-bold font-mono px-2 py-0.5 rounded-full border ${
@@ -2932,24 +2934,51 @@ export default function HomePage() {
                         </span>
                       </div>
 
+                      {/* Quick-Toggle Popular Hashtags (Shopee & Viral) */}
+                      <div className="pt-1 space-y-1 border-t border-[#151e32]">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-[10px] font-bold text-orange-300 uppercase tracking-wider">
+                            Hashtag Populer Shopee &amp; Viral (Klik Tambah/Hapus):
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {Array.from(
+                            new Set([...POPULAR_SHOPEE_HASHTAGS, ...captionHashtags])
+                          ).map((tag) => {
+                            const normalizedTag = tag.startsWith('#') ? tag : `#${tag}`;
+                            const isUsed = new RegExp(
+                              `(^|\\s)${normalizedTag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s|$)`,
+                              'i'
+                            ).test(currentProject.caption || '');
+                            return (
+                              <button
+                                key={normalizedTag}
+                                type="button"
+                                onClick={() =>
+                                  updateCurrentProject((p) => ({
+                                    ...p,
+                                    caption: toggleHashtagInCaption(p.caption || '', normalizedTag, 150),
+                                  }))
+                                }
+                                className={`text-[10px] font-mono px-2 py-0.5 rounded border transition-all cursor-pointer ${
+                                  isUsed
+                                    ? 'bg-orange-500/20 text-orange-200 border-orange-400/70 font-bold'
+                                    : 'bg-[#080c15] text-sky-300 border-[#21304d] hover:border-orange-400/60 hover:text-orange-200'
+                                }`}
+                              >
+                                {isUsed ? `✓ ${normalizedTag}` : `+ ${normalizedTag}`}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
                       {captionVariations.length > 1 && (
                         <div className="pt-1 space-y-1.5 border-t border-[#151e32]">
                           <div className="flex items-center justify-between gap-2 flex-wrap">
                             <span className="text-[10px] font-bold text-amber-300 uppercase tracking-wider">
                               Pilih Angle Viral Lain ({captionVariations.length} Variasi):
                             </span>
-                            {captionHashtags.length > 0 && (
-                              <div className="flex items-center gap-1 flex-wrap">
-                                {captionHashtags.map((tag) => (
-                                  <span
-                                    key={tag}
-                                    className="text-[10px] font-mono text-sky-300 bg-sky-950/60 border border-sky-800/50 px-1.5 py-0.5 rounded"
-                                  >
-                                    {tag}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
                           </div>
                           <div className="grid grid-cols-1 md:grid-cols-3 gap-1.5">
                             {captionVariations.map((variant, idx) => (

@@ -33,6 +33,7 @@ import type {
   VisualContinuityBible,
 } from '@/types';
 import { copyToClipboard, postJsonWithRetry } from '@/utils/helpers';
+import { POPULAR_SHOPEE_HASHTAGS, toggleHashtagInCaption } from '@/lib/gemini-ugc';
 
 interface TikTokDanceStudioProps {
   currentProjectTitle: string;
@@ -68,11 +69,13 @@ const DANCE_MODES = [
 ];
 
 const BACKGROUND_OPTIONS = [
-  'Kamar Estetik Lampu Sunset & RGB Neon',
+  'Kamar Tidur Lived-In Pencahayaan Lampu Kamar & Jendela Natural (Anti-AI Look)',
+  'Ruang Tamu Minimalis Pencahayaan Siang Natural',
+  'Kamar Mandi / Vanity Mirror TikTok Style',
   'Studio Minimalis Modern (White/Grey Clean)',
   'Panggung LED / Concert Stage Club Neon',
-  'Kamar Mandi / Vanity Mirror TikTok Style',
-  'Kafe / Outdoor Sunset Aesthetic',
+  'Kamar Estetik Lampu Sunset & RGB Neon',
+  'Kafe / Outdoor Daylight Candid',
 ];
 
 const TIKTOK_DANCE_PRESETS = [
@@ -195,6 +198,7 @@ export const TikTokDanceStudio: React.FC<TikTokDanceStudioProps> = ({
   const [targetDuration, setTargetDuration] = useState<number>(20);
   const [targetSceneCount, setTargetSceneCount] = useState<number>(6);
   const [physicsConsistencyCheck, setPhysicsConsistencyCheck] = useState<boolean>(true);
+  const [antiAiRealism, setAntiAiRealism] = useState<boolean>(true);
   const [includeProjectVisualLock, setIncludeProjectVisualLock] = useState<boolean>(
     referenceImages.length > 0 || Boolean(visualBible)
   );
@@ -334,6 +338,7 @@ export const TikTokDanceStudio: React.FC<TikTokDanceStudioProps> = ({
         targetDuration,
         targetSceneCount,
         physicsConsistencyCheck,
+        antiAiRealism,
         referenceImages: includeProjectVisualLock && referenceImages.length > 0 ? referenceImages : undefined,
         referenceRoles: includeProjectVisualLock && referenceRoles.length > 0 ? referenceRoles : undefined,
         visualBible: includeProjectVisualLock ? visualBible : undefined,
@@ -717,6 +722,16 @@ export const TikTokDanceStudio: React.FC<TikTokDanceStudioProps> = ({
                 <span>Physics &amp; Biomechanical Joint Check (Anti-Morphing AI Video)</span>
               </label>
 
+              <label className="flex items-center gap-2 text-xs text-emerald-200 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={antiAiRealism}
+                  onChange={(e) => setAntiAiRealism(e.target.checked)}
+                  className="accent-emerald-500 rounded"
+                />
+                <span>Anti-AI Realism Lock (Kamera HP Asli 30fps, Pori Kulit Alami, Tanpa Sunset Glow)</span>
+              </label>
+
               <label
                 className={`flex items-center gap-2 text-xs select-none ${
                   referenceImages.length > 0 || visualBible
@@ -917,7 +932,7 @@ export const TikTokDanceStudio: React.FC<TikTokDanceStudioProps> = ({
                 <p className="text-slate-300 leading-snug">{result.outfitNotes}</p>
               </div>
 
-              <div className="p-3 rounded-xl bg-[#0a0f1c] border border-[#1d273e] space-y-1">
+              <div className="p-3 rounded-xl bg-[#0a0f1c] border border-[#1d273e] space-y-1.5">
                 <div className="flex items-center justify-between">
                   <span className="flex items-center gap-1.5 font-bold text-emerald-300 text-[11px] uppercase tracking-wider">
                     <Zap className="w-3.5 h-3.5" />
@@ -933,6 +948,40 @@ export const TikTokDanceStudio: React.FC<TikTokDanceStudioProps> = ({
                   </button>
                 </div>
                 <p className="text-slate-200 leading-snug">{result.caption}</p>
+                <div className="flex items-center gap-1 flex-wrap pt-1 border-t border-[#182136]">
+                  {Array.from(
+                    new Set([...POPULAR_SHOPEE_HASHTAGS, ...(result.hashtags || [])])
+                  ).map((tag) => {
+                    const normalizedTag = tag.startsWith('#') ? tag : `#${tag}`;
+                    const isUsed = new RegExp(
+                      `(^|\\s)${normalizedTag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s|$)`,
+                      'i'
+                    ).test(result.caption || '');
+                    return (
+                      <button
+                        key={normalizedTag}
+                        type="button"
+                        onClick={() =>
+                          setResult((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  caption: toggleHashtagInCaption(prev.caption || '', normalizedTag, 150),
+                                }
+                              : prev
+                          )
+                        }
+                        className={`text-[9px] font-mono px-1.5 py-0.5 rounded border transition-all cursor-pointer ${
+                          isUsed
+                            ? 'bg-orange-500/20 text-orange-200 border-orange-400/70 font-bold'
+                            : 'bg-[#101626] text-sky-300 border-[#21304d] hover:border-orange-400/60'
+                        }`}
+                      >
+                        {isUsed ? `✓ ${normalizedTag}` : `+ ${normalizedTag}`}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 
