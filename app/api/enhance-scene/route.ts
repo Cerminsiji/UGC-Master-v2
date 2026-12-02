@@ -288,8 +288,8 @@ Tulis ulang adegan ini dalam format JSON yang ditingkatkan dan menyatu kuat deng
       const angle = parsedScene.cameraAngle || scene.cameraAngle || 'Medium Shot';
       const refIndexes = resolveSceneRefIndexes(parsedScene.referencedImageIndexes, angle);
       const refTag = formatReferenceTagsForScene(refIndexes, normalizedRoles, productName || 'Produk');
-      const lockSnippet = visualBible?.exactLabelText
-        ? ` - Visual Lock: exact label "${visualBible.exactLabelText}" (${visualBible.packagingColors || 'match reference'})`
+      const lockSnippet = visualBible
+        ? ` - Visual Lock: exact shape & details (${visualBible.productShapeMaterial || productName}), exact label "${visualBible.exactLabelText || productName}" (${visualBible.packagingColors || 'match reference'})`
         : '';
       const flowPrompt = `${refTag} Scene ${
         resolvedIndex >= 0 ? resolvedIndex + 1 : scene.order || 1

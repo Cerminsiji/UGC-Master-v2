@@ -30,7 +30,23 @@ import { heuristicAutoDetect, REFERENCE_ROLE_OPTIONS } from '@/lib/gemini-ugc';
 interface DirectLinkExtractorBarProps {
   onApplyToProject: (data: AutoDetectResult) => void;
   onGenerateWithData: (data: AutoDetectResult) => Promise<void>;
-  onOpenGeneratorModalWithInput: (input: string) => void;
+  onOpenGeneratorModalWithInput: (
+    input: string,
+    prefillProject?: {
+      productName?: string;
+      brandName?: string;
+      productUrl?: string;
+      referenceImage?: string;
+      referenceImages?: string[];
+      referenceRoles?: ReferenceRole[];
+      productDescription?: string;
+      keySellingPoints?: string;
+      targetAudience?: string;
+      exactLabelText?: string;
+      packagingColors?: string;
+      productShapeMaterial?: string;
+    }
+  ) => void;
   isGenerating?: boolean;
 }
 
@@ -168,6 +184,7 @@ export function DirectLinkExtractorBar({
         {
           input: raw,
           referenceImages: referenceImages.length > 0 ? referenceImages : undefined,
+          referenceRoles: referenceImages.length > 0 ? referenceRoles : undefined,
         }
       );
 
@@ -731,7 +748,29 @@ export function DirectLinkExtractorBar({
 
                 <button
                   type="button"
-                  onClick={() => onOpenGeneratorModalWithInput(inputValue)}
+                  onClick={() => {
+                    const combinedRefs =
+                      referenceImages.length > 0
+                        ? referenceImages
+                        : extractedResult.referenceImages ||
+                          (extractedResult.referenceImage ? [extractedResult.referenceImage] : []);
+                    const combinedRoles =
+                      referenceRoles.length > 0 ? referenceRoles : extractedResult.referenceRoles;
+                    onOpenGeneratorModalWithInput(inputValue, {
+                      productName: extractedResult.productName,
+                      brandName: extractedResult.brandName,
+                      productUrl: extractedResult.productUrl,
+                      referenceImage: combinedRefs[0] || extractedResult.referenceImage,
+                      referenceImages: combinedRefs.length > 0 ? combinedRefs : undefined,
+                      referenceRoles: combinedRoles,
+                      productDescription: extractedResult.productDescription,
+                      keySellingPoints: extractedResult.keySellingPoints,
+                      targetAudience: extractedResult.targetAudience,
+                      exactLabelText: extractedResult.exactLabelText,
+                      packagingColors: extractedResult.packagingColors,
+                      productShapeMaterial: extractedResult.productShapeMaterial,
+                    });
+                  }}
                   className="text-[11px] font-semibold text-purple-300 hover:text-white flex items-center gap-1 hover:underline"
                 >
                   <span>Edit Parameter Lengkap di Studio AI</span>

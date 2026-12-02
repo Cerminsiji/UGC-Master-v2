@@ -1,5 +1,5 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
-import type { ReferenceRole, VisualContinuityBible } from '../types';
+import type { CreativeDirection, ReferenceRole, VisualContinuityBible } from '../types';
 import {
   detectKnownBrand,
   isGenericMarketplaceFallback,
@@ -303,14 +303,42 @@ export async function generateWithFallback(
         if (typeof imgStr !== 'string') return null;
         const trimmed = imgStr.trim();
         if (trimmed.startsWith('data:image/')) {
-          const match = trimmed.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+          const match = trimmed.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,([\s\S]+)$/);
           if (match && match[1] && match[2]) {
-            return { mimeType: match[1], data: match[2] };
+            const cleanedData = match[2].replace(/\s+/g, '');
+            if (cleanedData.length > 32) {
+              return { mimeType: match[1], data: cleanedData };
+            }
           }
           return null;
         }
         if (/^https?:\/\//i.test(trimmed)) {
           return await fetchRemoteImageAsInlineData(trimmed);
+        }
+        // Support workspace-local /assets/... or /public/assets/... paths when running on server
+        if (typeof window === 'undefined' && (trimmed.startsWith('/assets/') || trimmed.startsWith('public/assets/') || trimmed.startsWith('/public/assets/'))) {
+          try {
+            const fs = await import('fs');
+            const path = await import('path');
+            const rel = trimmed.replace(/^\/?public\//, '').replace(/^\/+/, '');
+            const publicRoot = path.resolve(process.cwd(), 'public');
+            const fullPath = path.resolve(publicRoot, rel);
+            if (fullPath.startsWith(publicRoot + path.sep) && fs.existsSync(fullPath)) {
+              const buf = fs.readFileSync(fullPath);
+              if (buf.byteLength > 0 && buf.byteLength <= 6 * 1024 * 1024) {
+                const ext = path.extname(fullPath).toLowerCase();
+                const mimeType =
+                  ext === '.png'
+                    ? 'image/png'
+                    : ext === '.webp'
+                    ? 'image/webp'
+                    : 'image/jpeg';
+                return { mimeType, data: buf.toString('base64') };
+              }
+            }
+          } catch {
+            return null;
+          }
         }
         return null;
       })
@@ -321,7 +349,7 @@ export async function generateWithFallback(
       const role = referenceRoles?.[idx] || (idx === 0 ? 'product' : 'detail');
       const roleMeta = REFERENCE_ROLE_OPTIONS.find((r) => r.value === role) || REFERENCE_ROLE_OPTIONS[0];
       multimodalParts.push({
-        text: `[Reference Image #${idx + 1} | Role: ${roleMeta.label} (${roleMeta.promptHint})]`,
+        text: `[Reference Image #${idx + 1} | Role: ${roleMeta.label} (${roleMeta.promptHint}) — INSPECT EVERY PIXEL: exact body silhouette, color palette, metallic accents, buttons/screens, and printed logo/text MUST match this image strictly.]`,
       });
       multimodalParts.push({
         inlineData: {
@@ -330,11 +358,18 @@ export async function generateWithFallback(
         },
       });
     });
+
+    if (typeof window === 'undefined') {
+      const resolvedCount = resolvedImages.filter(Boolean).length;
+      console.info(
+        `[Gemini Multimodal] Incoming referenceImages=${sliced.length}, decodedInlineParts=${resolvedCount}, roles=${JSON.stringify(referenceRoles?.slice(0, sliced.length) || [])}`
+      );
+    }
   }
 
   const contentsPayload: any =
     multimodalParts.length > 0
-      ? { parts: [...multimodalParts, { text: prompt }] }
+      ? { role: 'user', parts: [...multimodalParts, { text: prompt }] }
       : prompt;
 
   for (const model of CANDIDATE_MODELS) {
@@ -435,7 +470,7 @@ export async function generateWithMultimodalParts(
         const response = await withTimeout(
           ai.models.generateContent({
             model,
-            contents: { parts },
+            contents: { role: 'user', parts },
             config: requestConfig,
           }),
           effectiveTimeoutMs,
@@ -601,7 +636,7 @@ export const UGC_RD_HOOK_ARCHETYPES: UgcHookArchetype[] = [
       popupText: 'LIHAT DETAIL & TEKSTURNYA! ✨',
       soundEffect: 'Crisp plastic peel & Sparkle magic ting',
       dialogVO: `Lihat sendiri deh detail dan kualitas fisik ${productName} dari dekat, pantesan review-nya rata-rata bintang lima.`,
-      notesMood: 'Gaya teks: Minimalist Clean. Fokus makro tajam 4K.',
+      notesMood: 'Gaya teks: Minimalist Clean. Fokus makro tajam 30fps smartphone natural.',
     }),
   },
   {
@@ -1162,10 +1197,14 @@ export function ensureVariedStoryboardScenes(
   const shortProd = (productName || 'Produk Ini').trim().slice(0, 22).toUpperCase();
   const uspChunk = (usp || '').split(/[,.;]/)[0]?.trim().slice(0, 26).toUpperCase();
 
+  const isGadgetProduct = /kipas|fan|turbo|angin|gadget|elektronik|blender|juicer|charger|powerbank|tws|headset|kamera|keyboard|mouse|speaker|vacuum|lampu|mesin|catokan|hairdryer/.test(
+    `${productName} ${usp}`.toLowerCase()
+  );
+
   const middlePopupPool = [
     `DETAIL ASLI ${shortProd} 🔍`,
     '10 DETIK LANGSUNG TERASA ⚡',
-    'TEKSTUR RINGAN & GAK RIBET ✨',
+    isGadgetProduct ? 'RINGKAS & PRAKTIS DIBAWA ✨' : 'TEKSTUR RINGAN & GAK RIBET ✨',
     'BUKTI NYATA TANPA FILTER 📈',
     uspChunk ? `${uspChunk} ✅` : 'KUALITAS JUARA DI KELASNYA 💎',
     'JUJUR INI WORTH IT BANGET 💯',
@@ -1191,15 +1230,25 @@ export function ensureVariedStoryboardScenes(
         'AMANKAN PROMO HARI INI 👇🔥',
       ];
 
-  const fallbackSfxPool = [
-    'Fast whip whoosh & Sparkle magic ting',
-    'Camera shutter click & Bubble pop sound',
-    'Sub-bass beat drop hit & Ting',
-    'Match-cut hand slap whoosh & Chime',
-    'Magnetic lid snap click & Soft pop',
-    'Level up victory chime & Swoosh',
-    'Crisp ASMR tapping & Bell counter ding',
-  ];
+  const fallbackSfxPool = isGadgetProduct
+    ? [
+        'Fast whip whoosh & Crisp click',
+        'Camera shutter click & Subtle electronic chime',
+        'Sub-bass beat drop hit & Ting',
+        'Match-cut hand slap whoosh & Chime',
+        'Crisp button click & Soft pop',
+        'Level up victory chime & Swoosh',
+        'Crisp ASMR tapping & Bell counter ding',
+      ]
+    : [
+        'Fast whip whoosh & Sparkle magic ting',
+        'Camera shutter click & Bubble pop sound',
+        'Sub-bass beat drop hit & Ting',
+        'Match-cut hand slap whoosh & Chime',
+        'Magnetic lid snap click & Soft pop',
+        'Level up victory chime & Swoosh',
+        'Crisp ASMR tapping & Bell counter ding',
+      ];
 
   const usedPopups = new Set<string>();
   const usedSfx = new Set<string>();
@@ -1478,6 +1527,112 @@ export function formatShortCaption(
   return fitCaptionWithHashtags(chosenBody, hashtags, 150);
 }
 
+export interface AdaptiveCreativeOptions {
+  videoGoal?: string;
+  creativeBrief?: string;
+  autoCreativeMode?: boolean;
+  persona?: string;
+  brandName?: string;
+  productDescription?: string;
+  exactLabelText?: string;
+  packagingColors?: string;
+  productShapeMaterial?: string;
+}
+
+export function resolveAdaptiveCreativeMetrics(params: {
+  category?: string;
+  videoGoal?: string;
+  creativeBrief?: string;
+  keySellingPoints?: string;
+  targetDuration?: number;
+  requestedSceneCount?: number;
+  tone?: string;
+}): {
+  duration: number;
+  sceneCount: number;
+  visualConcept: string;
+  storytellingArc: string;
+  pacingStrategy: string;
+  visualStyle: string;
+} {
+  const catLower = (params.category || '').toLowerCase();
+  const goalLower = (params.videoGoal || '').toLowerCase();
+  const briefLower = (params.creativeBrief || '').toLowerCase();
+  const toneLower = (params.tone || '').toLowerCase();
+  const combined = `${catLower} ${goalLower} ${briefLower} ${(params.keySellingPoints || '').toLowerCase()}`;
+
+  let duration = Number(params.targetDuration) || 0;
+  if (duration <= 0) {
+    if (
+      goalLower.includes('asmr') ||
+      goalLower.includes('demo cepat') ||
+      goalLower.includes('awareness') ||
+      goalLower.includes('fyp') ||
+      catLower.includes('asmr')
+    ) {
+      duration = 18;
+    } else if (
+      goalLower.includes('edukasi') ||
+      catLower.includes('tutorial') ||
+      catLower.includes('mitos') ||
+      combined.includes('cara pakai')
+    ) {
+      duration = 36;
+    } else if (
+      goalLower.includes('konversi') ||
+      goalLower.includes('checkout') ||
+      toneLower.includes('hard-selling')
+    ) {
+      duration = 24;
+    } else if (
+      goalLower.includes('storytelling') ||
+      goalLower.includes('soft') ||
+      catLower.includes('before')
+    ) {
+      duration = 32;
+    } else {
+      duration = 26;
+    }
+  }
+
+  let sceneCount = Number(params.requestedSceneCount) || 0;
+  if (sceneCount < 2 || sceneCount > 9) {
+    if (duration <= 15) sceneCount = 4;
+    else if (duration <= 22) sceneCount = 5;
+    else if (duration <= 34) sceneCount = 6;
+    else if (duration <= 48) sceneCount = 7;
+    else sceneCount = 8;
+  }
+
+  const visualConcept = goalLower.includes('asmr') || catLower.includes('asmr')
+    ? 'Eksplorasi Tekstur Sensorik & Foley Natural (First-Frame Tactile Hook)'
+    : goalLower.includes('edukasi') || catLower.includes('tutorial')
+    ? 'Demonstrasi Terstruktur & Pembuktian Fakta Produk Secara Transparan'
+    : goalLower.includes('storytelling') || goalLower.includes('soft')
+    ? 'Narasi Pengalaman Nyata Sehari-hari yang Empatik & Natural'
+    : goalLower.includes('konversi') || goalLower.includes('checkout')
+    ? 'Problem-Proof-Payoff Cepat Berbasis Urgensi Nilai & Trust'
+    : 'Visual Hybrid Review Organik: Hook Penghenti Scroll Alami → Bukti Pakai → CTA Halus';
+
+  const storytellingArc =
+    sceneCount <= 4
+      ? 'Hook Intrigue → Micro-Proof Fisik → Manfaat Inti → CTA Platform'
+      : sceneCount <= 6
+      ? 'Situasi/Pain Spesifik → Reveal Produk & Detail Fisik → Demo Nyata → Hasil/Validasi → CTA'
+      : 'Hook Empatik → Eskalasi Masalah → Unboxing/Inspeksi Detail → Demo Pemakaian → Bukti Hasil → Trust & Value → CTA';
+
+  const pacingStrategy =
+    duration <= 20
+      ? `Ritme fast-cut ${sceneCount} adegan padat (~${Math.max(2, Math.round(duration / sceneCount))}s/adegan) untuk retensi maksimal di 3 detik pertama.`
+      : `Ritme dinamis bertahap (${sceneCount} adegan dalam ${duration}s): pembukaan cepat 2-3s, pendalaman bukti 4-6s, penutup persuasif 3s.`;
+
+  const visualStyle = combined.includes('tangan') || combined.includes('faceless')
+    ? 'Faceless Hands-Only Tactile Aesthetic (cahaya jendela searah, meja rapi lived-in)'
+    : 'Raw Authentic Smartphone 9:16 (pencahayaan indoor tunggal natural, tekstur kulit nyata 30fps)';
+
+  return { duration, sceneCount, visualConcept, storytellingArc, pacingStrategy, visualStyle };
+}
+
 export function generateRichFallback(
   category: string,
   productName: string,
@@ -1492,7 +1647,8 @@ export function generateRichFallback(
   referenceImages: string[] = [],
   physicsConsistencyCheck: boolean = true,
   tone: string = 'Santai, Mengalir & Natural (Teman Curhat)',
-  referenceRoles: ReferenceRole[] = []
+  referenceRoles: ReferenceRole[] = [],
+  adaptiveOptions: AdaptiveCreativeOptions = {}
 ) {
   const normCat = (category || '').toLowerCase();
   const safeName = productName || 'Produk Pilihan';
@@ -1503,6 +1659,10 @@ export function generateRichFallback(
     : (referenceImage ? [referenceImage] : []);
   const refCount = Math.max(1, validRefs.length);
 
+  const combinedDomainText = `${safeName} ${normCat} ${adaptiveOptions.productDescription || ''} ${adaptiveOptions.creativeBrief || ''} ${safeUSP}`.toLowerCase();
+  const isHardwareOrGadget = /kipas|fan|turbo|angin|gadget|elektronik|blender|juicer|charger|powerbank|tws|headset|kamera|keyboard|mouse|speaker|vacuum|lampu|mesin|catokan|hairdryer/.test(combinedDomainText);
+  const isFanProduct = /kipas|fan|pendingin|angin|turbo/.test(combinedDomainText);
+
   const isShopee = (platform || '').toLowerCase().includes('shopee');
   const isTikTok = (platform || '').toLowerCase().includes('tiktok');
   const cartName = isShopee
@@ -1512,7 +1672,7 @@ export function generateRichFallback(
     ? 'orange shopping cart icon'
     : (isTikTok ? 'yellow shopping cart icon' : 'shopping cart icon below');
   const cartPopupText = isShopee
-    ? pickRandom(['KLIK KERANJANG OREN SEKARANG! 🛒👇', 'CEK PROMO KERANJANG OREN! 🛒🔥'])
+    ? pickRandom(['KLIK KERANJANG OREN SEKARANG! 🛒👇', 'CEK PROMO KERANJANG OREN! 🔥🛒'])
     : isTikTok
     ? pickRandom(['KLIK KERANJANG KUNING SEKARANG! 🛒👇', 'VOUCHER KERANJANG KUNING AKTIF! 🛒🏷️'])
     : pickRandom(['KLIK KERANJANG DI BAWAH SEKARANG! 🛒👇', 'AMANKAN DI KERANJANG BAWAH! 🛒🔥']);
@@ -1528,7 +1688,6 @@ export function generateRichFallback(
   const isHypeTone = toneLower.includes('enerjik') || toneLower.includes('hype') || toneLower.includes('live') || toneLower.includes('fomo');
   const isExpertTone = toneLower.includes('edukatif') || toneLower.includes('expert') || toneLower.includes('dokter');
 
-  // Pick a fresh R&D Hook Archetype for Scene 1 (Zero "Stop Scrolling"!)
   const chosenArchetype = pickDynamicHookArchetype(category, safeName);
   const dynamicScene1 = chosenArchetype.buildSceneOne({
     productName: safeName,
@@ -1539,42 +1698,75 @@ export function generateRichFallback(
   });
 
   const shortUpper = safeName.toUpperCase().slice(0, 22);
+  const lockColorsText =
+    adaptiveOptions.packagingColors?.trim() ||
+    `exact colors, metallic accents & surface finish of ${safeName} strictly matching attached reference image`;
+  const lockLabelText =
+    adaptiveOptions.exactLabelText?.trim() ||
+    (adaptiveOptions.brandName ? `${adaptiveOptions.brandName} ${safeName}` : safeName);
+  const lockShapeText =
+    adaptiveOptions.productShapeMaterial?.trim() ||
+    (adaptiveOptions.productDescription?.trim()
+      ? `${adaptiveOptions.productDescription.trim()} strictly matching attached reference image`
+      : `exact physical body silhouette, buttons/controls, display & proportions of ${safeName} from attached reference image`);
 
-  // Rich 9-step multi-variant pools so offline / fallback storyboards are NEVER monotonous
+  const detailActionLine = isFanProduct
+    ? `Sorotan makro memperlihatkan detail bodi, tombol kontrol, layar/gril kepala, dan logo persis pada ${safeName} sesuai gambar referensi tanpa mengubah bentuk atau warna, dengan genggaman tangan solid dan bayangan jatuh konsisten.`
+    : isHardwareOrGadget
+    ? `Sorotan makro memperlihatkan detail material bodi, tombol fungsi, port/indikator, dan logo resmi ${safeName} persis seperti gambar referensi, dengan pegangan mantap tanpa clipping.`
+    : `Sorotan makro memperlihatkan detail masalah yang sering dialami lalu beralih mulus ke detail fisik ${safeName} persis seperti gambar referensi, dengan interaksi tangan solid tanpa clipping dan bayangan jatuh konsisten di atas meja.`;
+
+  const demoActionLine = isFanProduct
+    ? `Demonstrasi langsung menekan tombol power dan menyalakan ${safeName} untuk menunjukkan embusan angin kencang ke arah rambut/kertas/wajah tanpa efek melayang, menjaga bentuk bodi, warna, dan tampilan layar persis seperti gambar referensi.`
+    : isHardwareOrGadget
+    ? `Demonstrasi langsung mengoperasikan ${safeName} dalam skenario harian nyata, memperlihatkan fitur utama bekerja stabil dengan kontak genggaman lima jari normal dan fisik sesuai referensi gambar.`
+    : `Demonstrasi langsung menggunakan atau mengaplikasikan ${safeName} secara rapi dengan viskositas/gesekan fisik nyata, warna konsisten terhadap referensi image, dan micro-jitter kamera handheld yang realistis.`;
+
+  const demoVoLine = isFanProduct
+    ? `Tinggal pencet tombolnya, embusan angin ${safeName} langsung kencang dan adem banget pas lagi gerah di luar.`
+    : isHardwareOrGadget
+    ? `Cara pakainya simpel banget—sekali aktifin, performa ${safeName} langsung kerasa stabil dan praktis.`
+    : `Cara pakainya praktis banget, nyaman digunakan, dan langsung kerasa bedanya sejak detik pertama.`;
+
+  const handsDetailAction = isFanProduct
+    ? `Tangan talent memutar perlahan bodi ${safeName} di atas meja untuk memamerkan lekukan bodi, tombol kontrol, indikator, dan logo persis seperti foto referensi.`
+    : isHardwareOrGadget
+    ? `Tangan talent menekan tombol & menunjukkan build quality ${safeName} secara dekat tanpa mengubah bentuk, warna, atau posisi logo dari foto referensi.`
+    : `Tangan talent mengaplikasikan ${safeName} langsung di punggung tangan dengan kontak kulit realistis dan viskositas alami.`;
+
   const full9Scenes = [
     {
       ...dynamicScene1,
-      googleFlowPrompt: `[Image 1 Reference: ${safeName}] ${dynamicScene1.cameraAngle}, ${dynamicScene1.visualAction}, strict packaging and label consistency with reference image, strict physical laws, realistic gravity and mass inertia, natural hand biomechanics without clipping, consistent indoor smartphone lighting with matching cast shadows, visible natural skin texture, shot on raw smartphone camera 9:16 vertical 30fps, zero morphing.`,
+      googleFlowPrompt: `[Image 1 Reference: ${safeName}] ${dynamicScene1.cameraAngle}, ${dynamicScene1.visualAction}, strict physical silhouette, colorway, and exact branding matching reference image (${lockShapeText}; colors: ${lockColorsText}; label/mark: "${lockLabelText}"), strict physical laws, realistic gravity and mass inertia, natural hand biomechanics without clipping, consistent indoor smartphone lighting with matching cast shadows, visible natural skin texture, shot on raw smartphone camera 9:16 vertical 30fps, zero morphing.`,
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     },
     {
       cameraAngle: 'Extreme Close-up / Macro (Tekstur & Detail)',
-      visualAction: `Sorotan makro memperlihatkan detail masalah yang sering dialami lalu beralih mulus ke detail fisik kemasan ${safeName} persis seperti gambar referensi, dengan interaksi tangan solid tanpa clipping dan bayangan jatuh konsisten di atas meja.`,
+      visualAction: detailActionLine,
       popupText: pickRandom([
-        'SOLUSI PRAKTIS TANPA RIBET ✨',
-        'DETAILNYA BUKAN KALENG-KALENG 🔍',
-        'LIHAT DEKET TEKSTUR ASLINYA! 👀',
+        'DETAIL FISIKNYA NIAT BANGET 🔍',
+        'CEK BUILD QUALITY ASLINYA ✨',
+        'PRESISI & KOKOH BANGET 👀',
       ]),
-      soundEffect: pickRandom(['Dramatic swoosh & Sparkle magic ting', 'Camera shutter click & Crisp pop', 'Magnetic lid snap click']),
+      soundEffect: isHardwareOrGadget
+        ? pickRandom(['Crisp mechanical button click & Soft swoosh', 'Camera shutter click & Subtle electronic chime'])
+        : pickRandom(['Dramatic swoosh & Sparkle magic ting', 'Camera shutter click & Crisp pop']),
       dialogVO: isAsmrTone
-        ? `(Bisik pelan) Coba perhatiin dari dekat... detail ${safeName} sehalus dan serapi ini.`
+        ? `(Bisik pelan) Coba perhatiin dari dekat... detail ${safeName} serapi dan sekokoh ini.`
         : isExpertTone
-        ? `Kalau dibedah dari detail komponennya, ${safeName} memang dirancang khusus buat mengatasi kendala itu.`
+        ? `Kalau dicek dari detail komponennya, ${safeName} memang dirancang presisi buat mengatasi kendala itu.`
         : pickRandom([
-            `Padahal kuncinya ada di detail ${safeName} yang memang dirancang buat hasil optimal.`,
-            `Nah, pas dicek dari dekat ternyata finishing ${safeName} ini niat banget buat pemakaian harian.`,
-            `Bedanya kerasa di sini: ${safeName} gak asal bikin, detail fisiknya beneran kepake.`,
+            `Padahal kuncinya ada di detail desain ${safeName} yang memang dibuat praktis buat dipakai seharian.`,
+            `Nah, pas dicek dari dekat ternyata finishing ${safeName} ini rapi dan kerasa kokoh banget.`,
+            `Bedanya kerasa di sini: ${safeName} gak asal bikin, detail bodinya beneran fungsional.`,
           ]),
-      notesMood: pickRandom([
-        'Gaya teks: Clean Modern Card. Pencahayaan directional konsisten dengan bayangan tajam natural.',
-        'Gaya teks: Minimalist Editorial. Fokus makro tajam tanpa distorsi.',
-      ]),
-      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Extreme macro close-up slow zoom-in on the surface, texture, and physical details of ${safeName}, realistic solid-body contact without clipping, natural indoor lighting with matching cast shadows, zero morphing, shot on raw smartphone camera 9:16 vertical 30fps.`,
+      notesMood: 'Gaya teks: Clean Modern Card. Pencahayaan directional konsisten dengan bayangan tajam natural.',
+      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Extreme macro close-up slow push-in on the exact physical body, buttons, indicator/display, and printed mark of ${safeName} matching reference image (${lockShapeText}; colors: ${lockColorsText}; label: "${lockLabelText}"), realistic solid-body contact without clipping, natural indoor lighting with matching cast shadows, zero morphing, shot on raw smartphone camera 9:16 vertical 30fps.`,
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     },
     {
       cameraAngle: 'Medium Shot (Setengah Badan)',
-      visualAction: `Kreator tersenyum puas sambil mengangkat kemasan asli ${safeName} sejajar bahu dengan akselerasi dan inersia massa wajar, proporsi produk sesuai gambar referensi dan pencahayaan studio terarah serasi.`,
+      visualAction: `Kreator tersenyum puas sambil mengangkat unit asli ${safeName} sejajar bahu dengan akselerasi dan inersia massa wajar, bentuk fisik, warna bodi, dan posisi tombol 100% sesuai gambar referensi di bawah pencahayaan ruangan serasi.`,
       popupText: pickRandom([
         `KENALIN: ${shortUpper} 🌟`,
         `ANDALAN BARU DI TAS! 💼`,
@@ -1582,125 +1774,122 @@ export function generateRichFallback(
       ]),
       soundEffect: pickRandom(['Sparkle chime & Ding', 'Match-cut hand slap whoosh', 'Bubble pop sound & Ting']),
       dialogVO: isHypeTone
-        ? `Ini dia ${safeName} yang bikin rutinitasku langsung berubah jadi jauh lebih sat-set!`
+        ? `Ini dia ${safeName} yang bikin aktivitas di luar ruangan tetap nyaman dan gak gerah lagi!`
         : pickRandom([
-            `Ini dia ${safeName}, salah satu barang yang beneran ngebantu aktivitasku jadi jauh lebih ringan.`,
-            `Kenalin ${safeName}—semenjak rutin ku-pake, urusan harian jadi gak makan waktu lagi.`,
+            `Ini dia ${safeName}, salah satu barang yang beneran ngebantu aktivitasku jadi jauh lebih nyaman.`,
+            `Kenalin ${safeName}—semenjak rutin kubawa ke mana-mana, urusan harian jadi jauh lebih aman.`,
             `Yang bikin beda, ${safeName} ini langsung kerasa praktis bahkan pas pertama kali dibawa beraktivitas.`,
           ]),
-      notesMood: pickRandom([
-        'Gaya teks: Bouncy Glow. Transisi cerah dengan bayangan natural.',
-        'Gaya teks: Kinetic Typography Fast-Cut. Cahaya studio hangat.',
-      ]),
-      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Medium shot of relatable creator holding up original ${safeName} product beside their face with authentic hand grip biomechanics, identical branding to reference image, consistent directional key light and ambient occlusion, vertical 9:16, crisp mobile video quality.`,
+      notesMood: 'Gaya teks: Bouncy Glow. Transisi cerah dengan bayangan natural.',
+      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Medium shot of relatable creator holding up the exact ${safeName} unit beside their shoulder with authentic 5-finger grip biomechanics, exact colorway and hardware shape matching reference image (${lockShapeText}; colors: ${lockColorsText}; label: "${lockLabelText}"), consistent directional key light, vertical 9:16 30fps.`,
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     },
     {
       cameraAngle: 'Close-up (Face / Ekspresi)',
-      visualAction: `Sorotan tajam kemasan, segel resmi, dan ciri visual khas ${safeName} dalam genggaman lima jari yang proporsional dan realistis, merefleksikan detail referensi image dengan pantulan cahaya specular alami.`,
+      visualAction: `Sorotan tajam bodi, detail finishing, dan ciri visual khas ${safeName} dalam genggaman lima jari proporsional, mempertahankan warna, aksen, dan logo persis seperti foto referensi.`,
       popupText: pickRandom([
         'BUILD QUALITY 10/10 NIAT POL 💎',
-        'KEMASAN ORI & SEGEL RAPI ✅',
-        'FINISHING HALUS TANPA CACAT ⭐',
+        'FINISHING HALUS & ELEGAN ⭐',
+        'DETAIL SESUAI FOTO ASLI ✅',
       ]),
-      soundEffect: pickRandom(['Camera shutter & Pop', 'Crisp plastic peel sound', 'Sachet tear crisp & Ting']),
+      soundEffect: isHardwareOrGadget
+        ? pickRandom(['Camera shutter & Crisp click', 'Smooth mechanical hum & Ting'])
+        : pickRandom(['Camera shutter & Pop', 'Crisp plastic peel sound']),
       dialogVO: pickRandom([
-        `Dari detail kemasan dan finishing ${safeName} aja udah kelihatan kalau produk ini digarap serius.`,
-        `Pegang langsung deh—bobotsolid dan detail segel ${safeName} nunjukin kualitas aslinya gak main-main.`,
-        `Satu hal yang langsung ku-notice: kemasan ${safeName} ini rapi, aman, dan gak gampang rusak.`,
+        `Dari desain bodi dan finishing ${safeName} aja udah kelihatan kalau produk ini digarap serius.`,
+        `Pegang langsung deh—bobot solid dan detail ${safeName} nunjukin kualitas aslinya gak main-main.`,
+        `Satu hal yang langsung ku-notice: material ${safeName} ini rapi, nyaman digenggam, dan gak ringkih.`,
       ]),
-      notesMood: 'Gaya teks: Gold Badge. Detail kemasan produk dengan tekstur tajam tanpa distorsi.',
-      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Close-up product hero shot in creator's hand rotating slowly 45 degrees, anatomically correct 5 fingers holding object with realistic mass inertia, official seal and typography matching reference image, cinematic depth of field, 9:16 TikTok UGC style.`,
+      notesMood: 'Gaya teks: Gold Badge. Detail produk tajam tanpa distorsi bentuk atau warna.',
+      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Close-up hero shot rotating ${safeName} slightly in creator's hand, anatomically correct 5 fingers with realistic mass inertia, exact silhouette, accents, and logo matching reference image (${lockShapeText}; colors: ${lockColorsText}; label: "${lockLabelText}"), 9:16 TikTok UGC style.`,
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     },
     {
       cameraAngle: 'POV / Handheld (First-Person)',
-      visualAction: `Demonstrasi langsung menggunakan atau mengaplikasikan ${safeName} secara rapi dengan viskositas/gesekan fisik nyata, warna konsisten terhadap referensi image, dan micro-jitter kamera handheld yang realistis.`,
+      visualAction: demoActionLine,
       popupText: pickRandom([
-        '10 DETIK LANGSUNG NYAMAN 🌿',
         'TES PEMAKAIAN REAL-TIME ⚡',
         'SAT-SET GAK PAKE LAMA! ⏱️',
+        'PERFORMA STABIL BANGET 🔥',
       ]),
-      soundEffect: pickRandom(['ASMR Crisp & Smooth Whoosh', 'Spray mist hiss crisp', 'Cream squeeze squish & Pop']),
+      soundEffect: isFanProduct
+        ? pickRandom(['Crisp button click & Steady airflow turbine whoosh', 'Soft click & Natural wind breeze hum'])
+        : pickRandom(['ASMR Crisp & Smooth Whoosh', 'Clean mechanical click & Pop']),
       dialogVO: isAsmrTone
-        ? `(Bisik halus) Tinggal diaplikasikan pelan... teksturnya langsung menyatu tanpa rasa risih.`
-        : pickRandom([
-            `Cara pakainya praktis banget, nyaman digunakan, dan langsung kerasa bedanya sejak detik pertama.`,
-            `Gak perlu teknik ribet—cukup pakai secukupnya, ${safeName} langsung bekerja sesuai ekspektasi.`,
-            `Lihat sendiri pas dites langsung: ringan, cepat, dan gak ninggalin rasa ganggu sama sekali.`,
-          ]),
+        ? `(Bisik halus) Tinggal dinyalakan pelan... performanya langsung kerasa mulus dan nyaman.`
+        : demoVoLine,
       notesMood: 'Gaya teks: Minimalist Subtitle. Lighting jernih searah.',
-      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Handheld POV demonstration of using ${safeName}, authentic physical contact and natural fluid mechanics, sealed lid intact during powered operation, lived-in home setup matching reference image, real camera inertia, shot on raw smartphone camera 9:16 vertical 30fps.`,
+      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Handheld POV real-time demonstration using exact ${safeName} from reference image (${lockShapeText}; colors: ${lockColorsText}; label: "${lockLabelText}"), authentic solid hand contact, zero morphing, natural lived-in setup, real camera micro-jitter, shot on raw smartphone camera 9:16 vertical 30fps.`,
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     },
     {
       cameraAngle: 'Side Profile 45° (Angle Samping)',
-      visualAction: `Aksi pemakaian ${safeName} dengan gestur santai dan ekspresi menikmati manfaatnya, memperlihatkan produk secara natural dengan bayangan jatuh realistis dari sumber cahaya jendela samping.`,
+      visualAction: `Aksi pemakaian ${safeName} dari sudut 45° dengan gestur santai, memperlihatkan ketebalan bodi, proporsi nyata, dan bayangan jatuh realistis dari sumber cahaya jendela samping.`,
       popupText: pickRandom([
         `${uspLead.toUpperCase().slice(0, 28)} ⚡`,
         'BUKAN GIMMICK: INI BUKTINYA ✅',
-        'TAHAN LAMA BUAT SEHARIAN 💯',
+        'AWET DIPAKAI SEHARIAN 💯',
       ]),
       soundEffect: pickRandom(['Ting sparkle', 'Level up victory chime', 'Gentle wind gust & Chime']),
       dialogVO: isExpertTone
-        ? `Poin unggul utamanya ada di ${uspLead.toLowerCase()}, makanya hasilnya tetap stabil dipakai berjam-jam.`
+        ? `Poin unggul utamanya ada di ${uspLead.toLowerCase()}, makanya performanya tetap stabil dipakai berjam-jam.`
         : pickRandom([
             `Keunggulan yang paling berasa itu ${uspLead.toLowerCase()}. Jadi beneran terbukti kerja nyata.`,
             `Jujur bagian terbaiknya ya ${uspLead.toLowerCase()}—itu yang bikin aku susah pindah ke lain hati.`,
-            `Yang bikin makin yakin, soal ${uspLead.toLowerCase()} beneran konsisten dari pagi sampai sore.`,
+            `Yang bikin makin yakin, soal ${uspLead.toLowerCase()} beneran konsisten dipakai dari pagi sampai sore.`,
           ]),
       notesMood: 'Gaya teks: Clean bullet points. Natural smile & directional light.',
-      googleFlowPrompt: `[Image 1 Reference: ${safeName}] 45-degree side profile angle, creator actively using ${safeName} with effortless human biomechanics and realistic deceleration, reference image product clearly visible, natural directional daylight, photorealistic UGC video.`,
+      googleFlowPrompt: `[Image 1 Reference: ${safeName}] 45-degree side profile angle, creator actively using exact ${safeName} (${lockShapeText}; colors: ${lockColorsText}; label: "${lockLabelText}") with effortless biomechanics and realistic deceleration, natural directional daylight, photorealistic 30fps UGC video.`,
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     },
     {
       cameraAngle: 'Front Camera / Selfie Mode (Curhat Langsung)',
-      visualAction: `Reaksi wajah puas melihat hasil nyata dari ${safeName}, sambil menunjukkan produk ke arah kamera dengan kontak fisik telapak tangan mantap dan pencahayaan wajah searah yang lembut.`,
+      visualAction: `Reaksi wajah puas setelah memakai ${safeName}, memegang unit produk tetap terlihat jelas di dekat kamera dengan kontak telapak tangan mantap dan pencahayaan searah alami.`,
       popupText: pickRandom([
         'HASILNYA DILUAR EKSPEKTASI! 😍',
-        'REAL RESULT SETELAH RUTIN ✨',
-        'AUTO JADI LANGGANAN TIAP BULAN 🔁',
+        'NYAMAN DIBAWA KE MANA-MANA ✨',
+        'AUTO JADI BARANG WAJIB DI TAS 🔁',
       ]),
-      soundEffect: pickRandom(['Cheer & Success chime', 'Anime gasp & Sparkle', 'iPhone notification ping']),
+      soundEffect: pickRandom(['Cheer & Success chime', 'Subtle positive chime', 'iPhone notification ping']),
       dialogVO: pickRandom([
-        `Setelah rutin pakai, hasilnya bener-bener memuaskan dan bikin aktivitas sehari-hari makin pede.`,
-        `Pantesan temen-temen pada repeat order, efek nyatanya emang konsisten dan gak mengecewakan.`,
-        `Sekarang udah gak pernah skip lagi karena hasilnya beneran sejelas ini di pemakaian rutin.`,
+        `Sejak rutin bawa ${safeName}, aktivitas harian rasanya jauh lebih nyaman dan bebas gerah.`,
+        `Pantesan banyak yang rekomendasiin, fungsi nyatanya emang konsisten dan gak mengecewakan.`,
+        `Sekarang udah gak pernah ketinggalan di tas karena bentuknya ringkas tapi tenaganya kerasa banget.`,
       ]),
       notesMood: 'Gaya teks: Heart pop emoji. Warm studio tone dengan bayangan realistis.',
-      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Front selfie camera perspective, creator smiling broadly admiring noticeable real results from ${safeName}, holding product close to camera with solid hand contact, packaging details match reference image, unified warm key lighting, zero morphing.`,
+      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Front selfie camera perspective, creator smiling admiringly while holding the exact ${safeName} unit (${lockShapeText}; colors: ${lockColorsText}; label: "${lockLabelText}") close to camera with solid hand contact, unified warm key lighting, zero morphing.`,
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     },
     {
       cameraAngle: 'Over the Shoulder (OTS)',
-      visualAction: `Kreator memegang ${safeName} dengan gestur jempol mantap dan produk tampak jelas menghadap kamera, menapak stabil di tangan tanpa efek melayang atau tembus jari.`,
+      visualAction: `Kreator memegang ${safeName} dengan gestur jempol mantap dan bodi produk tampak jelas menghadap kamera sesuai gambar referensi, menapak stabil tanpa efek melayang.`,
       popupText: pickRandom([
         'RATING JUJUR: 9.7 / 10 ⭐',
-        'MODAL RECEH RASA BUTIK 💸',
+        'RINGKAS & BENERAN KEPAKE 💸',
         'WORTH IT BUAT DICOBA 💯',
       ]),
       soundEffect: pickRandom(['Cha-ching cash register', 'Bell counter ding', 'Heroic fanfare / Tadaa']),
       dialogVO: pickRandom([
         `Buat kalian yang lagi cari ${safeName} berkualitas, menurutku ini pilihan yang paling layak dicoba.`,
-        `Daripada coba-coba yang belum jelas, mending langsung pilih ${safeName} yang udah kebukti aman dan awet.`,
+        `Daripada coba-coba yang belum jelas, mending langsung pilih ${safeName} yang udah kebukti awet.`,
         `Kalau dihitung sama manfaat yang didapat, ${safeName} ini jelas menang telak di kelas harganya.`,
       ]),
       notesMood: 'Gaya teks: Green verified badge. Pencahayaan konsisten.',
-      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Over-the-shoulder perspective, creator giving an enthusiastic thumbs-up while displaying ${safeName} bottle/package to camera, anatomically accurate fingers, accurate label colors adhering to reference image, consistent directional lighting.`,
+      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Over-the-shoulder perspective, creator giving thumbs-up while clearly presenting exact ${safeName} (${lockShapeText}; colors: ${lockColorsText}; label: "${lockLabelText}") to camera, anatomically accurate fingers, consistent directional lighting.`,
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     },
     {
       cameraAngle: 'Low Angle (Hero / Powerful)',
-      visualAction: `Kreator tersenyum antusias menunjuk ke pojok kiri bawah layar ke arah ${cartName} sambil memegang kemasan ${safeName} secara stabil melawan gravitasi dengan bayangan jatuh serasi.`,
+      visualAction: `Kreator tersenyum antusias menunjuk ke pojok kiri bawah layar ke arah ${cartName} sambil memegang ${safeName} secara stabil melawan gravitasi dengan bentuk & warna persis gambar referensi.`,
       popupText: cartPopupText,
       soundEffect: pickRandom(['Bell ring & Cha-ching', 'Cashier barcode beep & Sparkle', 'Applause & Cha-ching cash register']),
       dialogVO: pickRandom([
         `Mumpung ${safeName} lagi ada voucher promo dan gratis ongkir, langsung cek di ${cartName} sekarang ya!`,
-        `Sebelum stok variannya habis lagi kayak kemarin, langsung amankan ${safeName} lewat ${cartName}!`,
+        `Sebelum stok warnanya habis lagi kayak kemarin, langsung amankan ${safeName} lewat ${cartName}!`,
         `Link produk aslinya udah ku-sematin di ${cartName}, tinggal klik mumpung diskon masih nyala!`,
       ]),
       notesMood: `Gaya teks: Pulsing CTA Button. Urgent offer menunjuk ${cartName}.`,
-      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Low-angle dynamic hero shot, creator smiling invitingly and pointing down toward ${cartIconPrompt} while holding ${safeName}, natural arm biomechanics, packaging prominently featured, directional key light with matching cast shadows, vertical 9:16 UGC video.`,
+      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Low-angle dynamic hero shot, creator smiling invitingly and pointing down toward ${cartIconPrompt} while holding exact ${safeName} (${lockShapeText}; colors: ${lockColorsText}; label: "${lockLabelText}"), natural arm biomechanics, directional key light with matching cast shadows, vertical 9:16 30fps UGC video.`,
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     },
   ];
@@ -1708,111 +1897,112 @@ export function generateRichFallback(
   const handsOnly9Scenes = [
     {
       ...dynamicScene1,
-      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Faceless UGC ${dynamicScene1.cameraAngle}, neat hands on lived-in desk, ${dynamicScene1.visualAction}, reference image packaging match, strict physical laws, realistic gravity and mass inertia, natural hand biomechanics without clipping, consistent natural indoor lighting with cast shadows, 9:16 raw smartphone camera 30fps.`,
+      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Faceless UGC ${dynamicScene1.cameraAngle}, neat hands on lived-in desk, ${dynamicScene1.visualAction}, exact visual fidelity (${lockShapeText}; colors: ${lockColorsText}; label: "${lockLabelText}"), strict physical laws, realistic gravity and mass inertia, natural hand biomechanics without clipping, consistent natural indoor lighting with cast shadows, 9:16 raw smartphone camera 30fps.`,
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     },
     {
       cameraAngle: 'Top-Down Hands-Only (Tangan di Atas Meja)',
-      visualAction: `Sudut kamera 90° tegak lurus ke meja. Dua tangan talent dengan 5 jari proporsional membuka segel box dan mengeluarkan kemasan fisik ${safeName} dengan gesekan fisik dan inersia nyata di atas permukaan kayu, bayangan jatuh konsisten ke arah bawah.`,
-      popupText: pickRandom([`FIRST LOOK: ${shortUpper} ✨`, 'UNBOXING RAPI & ESTETIK 📦', 'KEMASAN NIAT BANGET! 👌']),
-      soundEffect: pickRandom(['ASMR Paper unwrap & Chime', 'Tape slicing crisp & Soft pop']),
+      visualAction: `Sudut kamera 90° tegak lurus ke meja. Dua tangan talent dengan 5 jari proporsional mengeluarkan ${safeName} dan meletakkannya mantap di permukaan kayu dengan bentuk, warna, dan aksen persis seperti gambar referensi.`,
+      popupText: pickRandom([`FIRST LOOK: ${shortUpper} ✨`, 'UNBOXING RAPI & ESTETIK 📦', 'DESAINNYA ELEGAN BANGET! 👌']),
+      soundEffect: pickRandom(['ASMR Paper unwrap & Chime', 'Box slide crisp & Soft tap']),
       dialogVO: pickRandom([
-        `Begitu dikeluarkan dari box, detail kemasan ${safeName} kelihatan rapi dan berkelas banget.`,
-        `Pas segelnya dibuka di meja, langsung kerasa kalau kualitas material ${safeName} ini serius.`,
+        `Begitu ditaruh di meja, detail bodi ${safeName} langsung kelihatan rapi dan berkelas banget.`,
+        `Pas baru dibuka aja udah kerasa kalau kualitas material ${safeName} ini serius.`,
       ]),
       notesMood: 'Gaya teks: Clean Bouncy. Flat lay meja bersih dengan pencahayaan overhead terarah.',
-      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Flat lay 90-degree overhead top-down shot, realistic human hands smoothly sliding ${safeName} physical product out of retail box, authentic tactile friction and gravity, aesthetic minimal backdrop, lighting highlights pristine finish matching reference image, vertical 9:16.`,
+      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Flat lay 90-degree overhead top-down shot, realistic human hands gently placing exact ${safeName} (${lockShapeText}; colors: ${lockColorsText}; label: "${lockLabelText}") on wooden desk, authentic tactile friction and gravity, matching cast shadows, vertical 9:16 30fps.`,
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     },
     {
       cameraAngle: 'Extreme Close-up / Macro (Tekstur & Detail)',
-      visualAction: `Close-up super makro. Jari-jemari tangan memutar kemasan ${safeName} dengan kontak fisik padat tanpa tembus/clipping, memperlihatkan segel resmi, detail aplikator, dan label original sesuai gambar referensi di bawah pencahayaan directional tajam.`,
-      popupText: pickRandom(['DETAIL KEMASAN 100% ORI 🔍', 'CEK SEGEL & LABEL RESMI ✅', 'PRESISI & KOKOH BANGET 💎']),
-      soundEffect: pickRandom(['Camera shutter click', 'Magnetic lid snap click']),
+      visualAction: `Close-up super makro. Jari-jemari tangan memutar perlahan ${safeName} dengan kontak fisik padat tanpa tembus/clipping, memperlihatkan detail finishing, tombol, indikator/layar, dan tulisan logo persis sesuai gambar referensi.`,
+      popupText: pickRandom(['DETAIL FISIK 100% SESUAI 🔍', 'CEK FINISHING & LOGO ASLI ✅', 'PRESISI & KOKOH BANGET 💎']),
+      soundEffect: pickRandom(['Camera shutter click', 'Crisp mechanical click']),
       dialogVO: pickRandom([
-        `Perhatikan detail segel dan ciri kemasannya, presisi dan kualitas bahannya kokoh.`,
-        `Dari dekat kelihatan banget detail cetakan dan aplikatornya rapi tanpa cacat.`,
+        `Perhatikan detail bodi, tombol, dan finishingnya—presisi dan kualitas bahannya kokoh.`,
+        `Dari dekat kelihatan banget detail cetakan logo dan bagian bodinya rapi tanpa cacat.`,
       ]),
       notesMood: 'Gaya teks: Gold Badge. Pencahayaan makro tajam dengan bayangan mikro konsisten.',
-      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Extreme macro slow 360-spin in hands, anatomically correct fingers turning ${safeName} to display official barcode and holographic seal, crisp focus on brand font matching reference image, solid body contact, raw smartphone camera 30fps.`,
-      imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
-    },
-    {
-      cameraAngle: 'Hand Swatch & Application (Tangan Mengoles Produk)',
-      visualAction: `Tangan talent mengaplikasikan tekstur ${safeName} langsung di punggung tangan dengan kontak kulit realistis, viskositas cairan/krim alami yang mematuhi hukum fisika tanpa distorsi tekstur.`,
-      popupText: pickRandom(['TEKSTUR HALUS & CEPAT MERESAP 🌿', 'TEST LANGSUNG DI KULIT ✨', 'RINGAN GAK LENGKET! 👌']),
-      soundEffect: pickRandom(['ASMR Crisp Glide & Swirl', 'Cream squeeze squish & Ting']),
-      dialogVO: pickRandom([
-        `Pas dicoba langsung di tangan, teksturnya nyaman, mudah merata, dan tidak lengket sama sekali.`,
-        `Lihat sendiri secepat apa dia menyatu pas diratakan pelan di punggung tangan.`,
-      ]),
-      notesMood: 'Gaya teks: Glassmorphism Tag. Fokus gerakan jari alami & pencahayaan lembut.',
-      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Close-up hands-only application, finger smoothly demonstrating ${safeName} across back of hand, realistic fluid dynamics and skin friction, satisfying ASMR motion, lighting reveals true product finish, 9:16 vertical.`,
+      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Extreme macro slow turn in hands, anatomically correct fingers holding exact ${safeName} (${lockShapeText}; colors: ${lockColorsText}; label: "${lockLabelText}"), crisp focus on hardware controls and brand typography, solid body contact, raw smartphone camera 30fps.`,
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     },
     {
       cameraAngle: 'Hands-Only / Tangan Saja (Faceless / Tanpa Wajah)',
-      visualAction: `Kedua tangan memperagakan cara pemakaian praktis ${safeName} dengan biomekanik alami dan inersia massa nyata, mendemonstrasikan keunggulan ${safeUSP}.`,
-      popupText: pickRandom([`${uspLead.toUpperCase().slice(0, 28)} ⚡`, 'PAKAI SEDIKIT UDAH BERASA 💡']),
+      visualAction: handsDetailAction,
+      popupText: pickRandom(['DETAIL NYATA TANPA FILTER ✨', 'TEST FUNGSI REAL-TIME ⚡', 'FINISHING RAPI & SOLID 👌']),
+      soundEffect: isFanProduct
+        ? pickRandom(['Crisp button click & Turbine wind hum', 'Soft click & Natural breeze ASMR'])
+        : pickRandom(['ASMR Crisp Tap & Ting', 'Subtle mechanical click']),
+      dialogVO: isFanProduct
+        ? `Pas dinyalain langsung di tangan, embusan anginnya fokus, kencang, dan bodinya tetap anteng digenggam.`
+        : `Pas dicoba langsung di tangan, feel pemakaiannya nyaman dan responsif banget.`,
+      notesMood: 'Gaya teks: Glassmorphism Tag. Fokus gerakan jari alami & pencahayaan lembut.',
+      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Close-up hands-only demonstration of exact ${safeName} (${lockShapeText}; colors: ${lockColorsText}; label: "${lockLabelText}"), natural solid 5-finger grip and realistic physical interaction, 9:16 vertical 30fps.`,
+      imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
+    },
+    {
+      cameraAngle: 'Hands-Only / Tangan Saja (Faceless / Tanpa Wajah)',
+      visualAction: `Kedua tangan memperagakan cara pemakaian praktis ${safeName} dengan biomekanik alami dan inersia massa nyata, mendemonstrasikan keunggulan ${safeUSP} sambil menjaga orientasi produk tetap sesuai foto referensi.`,
+      popupText: pickRandom([`${uspLead.toUpperCase().slice(0, 28)} ⚡`, 'PRAKTIS BANGET DIPAKAI 💡']),
       soundEffect: pickRandom(['Sparkle Ding', 'Finger snap click & Chime']),
       dialogVO: pickRandom([
-        `Tinggal digunakan secukupnya, keunggulannya langsung terasa sejak percobaan pertama.`,
-        `Gak perlu banyak-banyak, sekali pakai aja udah nunjukin efek ${uspLead.toLowerCase()}.`,
+        `Cara pakainya gampang banget, keunggulannya langsung terasa sejak percobaan pertama.`,
+        `Sekali pakai aja udah langsung kerasa nilai lebihnya: ${uspLead.toLowerCase()}.`,
       ]),
       notesMood: 'Gaya teks: Bullet point checklist. Aksi tangan jelas tanpa glitch.',
-      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Hands demonstrating practical use of ${safeName}, natural human hand movement with realistic mass inertia, steady handheld smartphone angle, product front label always oriented towards camera matching reference image, raw 30fps.`,
+      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Hands demonstrating practical operation of exact ${safeName} (${lockShapeText}; colors: ${lockColorsText}; label: "${lockLabelText}"), natural human hand movement with realistic mass inertia, steady handheld smartphone angle, raw 30fps.`,
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     },
     {
       cameraAngle: 'POV Hands-Only (Hanya Tangan & Produk)',
-      visualAction: `Tangan kanan memegang produk ${safeName} dengan grip kokoh alami, tangan kiri memberikan gestur jempol puas di depan meja estetik dengan bayangan objek jatuh serasi ke sisi kanan.`,
+      visualAction: `Tangan kanan memegang ${safeName} dengan grip kokoh alami, tangan kiri memberikan gestur jempol puas di depan meja estetik dengan bayangan objek jatuh serasi.`,
       popupText: pickRandom(['RATING: 9.8/10 RECOMMENDED! ⭐', 'BUKTI REAL BUKAN ENDORSE 💯']),
       soundEffect: pickRandom(['Success bell & Cha-ching', 'Level up victory chime']),
       dialogVO: pickRandom([
         `Dari segi performa dan kualitas fisik, ini beneran melebihi ekspektasi di kelas harganya.`,
-        `Worth it banget buat masuk daftar belanja bulanan karena kualitasnya konsisten.`,
+        `Worth it banget buat dimiliki karena kualitas dan fungsinya konsisten.`,
       ]),
       notesMood: 'Gaya teks: Star Rating Badge. Gestur tangan puas dan bayangan realistis.',
-      googleFlowPrompt: `[Image 1 Reference: ${safeName}] POV shot with right hand presenting ${safeName} bottle and left hand giving satisfied thumbs-up gesture, clean cozy aesthetic desk, packaging color accuracy locked to reference image, natural directional lighting with cast shadows, 9:16 vertical.`,
+      googleFlowPrompt: `[Image 1 Reference: ${safeName}] POV shot with right hand presenting exact ${safeName} (${lockShapeText}; colors: ${lockColorsText}; label: "${lockLabelText}") and left hand giving satisfied thumbs-up gesture, clean cozy desk, natural directional lighting with cast shadows, 9:16 vertical 30fps.`,
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     },
     {
       cameraAngle: 'Top-Down Hands-Only (Tangan di Atas Meja)',
-      visualAction: `Tangan talent menaruh produk ${safeName} secara presisi di atas meja linen dengan sentuhan fisik nyata dan suara kontak pelan, di sebelah properti minimalis dengan bayangan lembut yang seragam.`,
-      popupText: pickRandom(['PRAKTIS & TRAVEL-FRIENDLY ✈️', 'RINGKAS MUAT DI POUCH 💯']),
-      soundEffect: pickRandom(['Soft pop & Chime', 'Gentle box tapping ASMR']),
+      visualAction: `Tangan talent memasukkan dan mengeluarkan ${safeName} ke dalam tas selempang atau meletakkannya di samping properti meja minimalis untuk menunjukkan ukuran ringkas dan portabilitasnya.`,
+      popupText: pickRandom(['PRAKTIS & TRAVEL-FRIENDLY ✈️', 'RINGKAS MUAT DI TAS HARIAN 💯']),
+      soundEffect: pickRandom(['Soft pop & Chime', 'Gentle desk placement ASMR']),
       dialogVO: pickRandom([
         `Bentuknya juga ringkas, gampang disimpan atau dibawa bepergian ke mana saja.`,
-        `Ukurannya pas buat diselipin di tas harian tanpa bikin penuh.`,
+        `Ukurannya pas buat diselipin di tas harian tanpa makan tempat.`,
       ]),
       notesMood: 'Gaya teks: Verified badge. Pencahayaan softbox terarah.',
-      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Top-down flat lay view, hands placing ${safeName} gently next to aesthetic props on linen table, solid object contact with table surface, studio grade softbox lighting with matching cast shadows, brand label facing up matching reference image.`,
+      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Top-down flat lay view, hands placing exact ${safeName} (${lockShapeText}; colors: ${lockColorsText}; label: "${lockLabelText}") neatly beside daily carry bag on linen desk, solid object contact, studio softbox lighting with matching cast shadows, 9:16 30fps.`,
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     },
     {
-      cameraAngle: 'Hand Swatch & Application (Tangan Mengoles Produk)',
-      visualAction: `Tangan mengetuk ringan kemasan produk (ASMR Tapping) dengan kontak ujung kuku yang tegas lalu memperlihatkan kondisi produk yang bersih dan higienis tanpa goresan tekstur aneh.`,
-      popupText: pickRandom(['HIGIENIS & AWET BERBULAN-BULAN 🎧', 'ANTI TUMPAH & AMAN ✅']),
-      soundEffect: pickRandom(['Crisp ASMR Tapping', 'Whisper mic brush & Ting']),
+      cameraAngle: 'Extreme Close-up / Macro (Tekstur & Detail)',
+      visualAction: `Tangan mengetuk ringan bodi ${safeName} dengan kontak ujung jari yang tegas lalu memutar perlahan sudut bodi untuk menegaskan kualitas material yang kokoh tanpa goresan.`,
+      popupText: pickRandom(['MATERIAL KOKOH & AWET 🎧', 'NYAMAN DIGENGGAM SEHARIAN ✅']),
+      soundEffect: pickRandom(['Crisp ASMR Tapping', 'Subtle soft tap & Ting']),
       dialogVO: pickRandom([
-        `Kemasannya aman, anti tumpah, dan isinya awet untuk pemakaian rutin.`,
-        `Tutupnya rapat banget, jadi aman dibawa jalan dan gak gampang bocor.`,
+        `Material bodinya solid, nyaman digenggam, dan awet untuk pemakaian rutin.`,
+        `Dibawa aktivitas padat seharian pun tetap ringan dan aman di tangan.`,
       ]),
       notesMood: 'Gaya teks: Floating glow text. Gerakan stabil.',
-      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Close-up hands gently finger-tapping on ${safeName} packaging with crisp satisfying realistic physics, pristine product condition adhering to reference image, consistent studio light, hyperrealistic 4k.`,
+      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Close-up hands gently tapping and holding exact ${safeName} (${lockShapeText}; colors: ${lockColorsText}; label: "${lockLabelText}") with realistic physics, pristine condition, consistent indoor light, shot on raw smartphone camera 9:16 vertical 30fps.`,
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     },
     {
       cameraAngle: 'Hands-Only / Tangan Saja (Faceless / Tanpa Wajah)',
-      visualAction: `Tangan talent memegang produk ${safeName} dengan stabil melawan gravitasi dan jari telunjuk menunjuk langsung ke pojok kiri bawah layar ke arah ikon ${cartName} dengan gerakan tangan yang mantap dan bayangan jatuh realistis.`,
+      visualAction: `Tangan talent memegang ${safeName} dengan stabil melawan gravitasi dan jari telunjuk menunjuk langsung ke pojok kiri bawah layar ke arah ikon ${cartName} dengan bayangan jatuh realistis.`,
       popupText: cartPopupText,
       soundEffect: pickRandom(['Cash register cha-ching & Bell', 'Cashier barcode beep & Chime']),
       dialogVO: pickRandom([
         `Mumpung lagi ada diskon dan gratis ongkir, langsung checkout di ${cartName} sekarang ya!`,
-        `Stok lagi ready di ${cartName}, klik sekarang sebelum warna atau variannya habis!`,
+        `Stok lagi ready di ${cartName}, klik sekarang sebelum warna favoritnya habis!`,
       ]),
       notesMood: `Gaya teks: Pulsing CTA Button. Tangan menunjuk ${cartName}.`,
-      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Dynamic closing shot, hands holding ${safeName} with index finger pointing directly towards bottom-left corner where ${cartIconPrompt} is located, realistic arm biomechanics, product branding in crystal clear focus matching reference image, 9:16 vertical UGC video.`,
+      googleFlowPrompt: `[Image 1 Reference: ${safeName}] Dynamic closing shot, hands holding exact ${safeName} (${lockShapeText}; colors: ${lockColorsText}; label: "${lockLabelText}") with index finger pointing towards bottom-left corner where ${cartIconPrompt} is located, realistic arm biomechanics, 9:16 vertical 30fps UGC video.`,
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     },
   ];
@@ -1851,14 +2041,21 @@ export function generateRichFallback(
     ? ['0.5x Ultra-Wide Gen-Z Selfie (Ekspresif & Dekat)', 'Match-Cut Hand Transition (Tutup Lensa & Reveal)', 'Snap-Zoom Product Punch (Zoom Cepat Beat Drop)', 'Whip-Pan Outfit / Result Reveal (Transisi Putar)']
     : ['POV / Handheld (First-Person)', 'Extreme Close-up / Macro (Tekstur & Detail)', 'Over the Shoulder (OTS)', 'Medium Shot (Setengah Badan)', 'Front Camera / Selfie Mode (Curhat Langsung)'];
 
-  // Determine scene count (user can specify up to 9 scenes even for 10s)
-  let desiredCount = requestedSceneCount && requestedSceneCount >= 2 && requestedSceneCount <= 9
-    ? requestedSceneCount
-    : (normCat.includes('before') ? 6 : 5);
+  const adaptiveMetrics = resolveAdaptiveCreativeMetrics({
+    category,
+    videoGoal: adaptiveOptions.videoGoal,
+    creativeBrief: adaptiveOptions.creativeBrief,
+    keySellingPoints: safeUSP,
+    targetDuration,
+    requestedSceneCount,
+    tone,
+  });
 
-  if (requestedSceneCount >= 2 && requestedSceneCount <= 9) {
-    desiredCount = requestedSceneCount;
-  }
+  // Determine scene count (AI resolves adaptively when Auto = 0)
+  const desiredCount =
+    requestedSceneCount && requestedSceneCount >= 2 && requestedSceneCount <= 9
+      ? requestedSceneCount
+      : adaptiveMetrics.sceneCount;
 
   const source9Scenes = isHandsOnly ? handsOnly9Scenes : full9Scenes;
 
@@ -1882,13 +2079,35 @@ export function generateRichFallback(
     selectedBase = [source9Scenes[0], source9Scenes[8]];
   }
 
-  const dur = Math.max(5, Number(targetDuration) || 30);
+  const dur = targetDuration > 0 ? Math.max(5, Number(targetDuration)) : adaptiveMetrics.duration;
   const baseDur = Math.max(1, Math.floor(dur / selectedBase.length));
   let remainingTime = dur - (baseDur * selectedBase.length);
 
   const physicsTokens = physicsConsistencyCheck
-    ? 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, real gravity and solid-contact mechanics without clipping, sealed container intact during operation, natural indoor smartphone lighting with matching cast shadows, visible skin pores and natural texture, shot on raw smartphone camera 9:16 vertical 30fps, zero floaty artifacts, zero morphing'
+    ? isHardwareOrGadget
+      ? 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, real gravity and solid-contact 5-finger grip without clipping, natural indoor smartphone lighting with matching cast shadows, visible skin pores and natural texture, shot on raw smartphone camera 9:16 vertical 30fps, zero floaty artifacts, zero morphing'
+      : 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, real gravity and solid-contact mechanics without clipping, sealed container intact during operation, natural indoor smartphone lighting with matching cast shadows, visible skin pores and natural texture, shot on raw smartphone camera 9:16 vertical 30fps, zero floaty artifacts, zero morphing'
     : 'natural product showcase, consistent indoor smartphone lighting, visible natural skin texture, shot on raw smartphone camera 9:16 vertical 30fps';
+
+  const getFramingForAngle = (angleName: string, idx: number, total: number): string => {
+    const a = angleName.toLowerCase();
+    if (a.includes('macro') || a.includes('extreme') || a.includes('detail')) {
+      return 'Centered Macro Framing 9:16 — objek memenuhi 65% tengah layar, latar blur tipis, ruang aman overlay di 20% atas';
+    }
+    if (a.includes('top-down') || a.includes('flat') || a.includes('bird')) {
+      return 'Overhead 90° Symmetrical Flat-Lay — produk berada di sepertiga tengah-bawah meja, negative space bersih di atas untuk pop-up';
+    }
+    if (a.includes('low')) {
+      return 'Low-Angle Hero Rule-of-Thirds — produk menonjol di sisi tengah-kanan, ruang aman UI platform di 25% terbawah';
+    }
+    if (idx === total - 1) {
+      return 'Action-Safe Closing Framing — produk sejajar dada/tangan kanan, ruang kiri-bawah terbuka menunjuk keranjang CTA';
+    }
+    if (idx === 0) {
+      return 'Eye-Level Rule-of-Thirds (Safe Zone TikTok/Reels) — wajah/tangan di 55% tengah, zona bawah bersih dari caption UI';
+    }
+    return 'Dynamic 9:16 Balanced Framing — komposisi diagonal alami menjaga label produk menghadap kamera dan bebas halangan stiker';
+  };
 
   const mappedScenes = selectedBase.map((sc, i) => {
     let sceneDuration = baseDur;
@@ -1904,6 +2123,8 @@ export function generateRichFallback(
     if (availableAngles.length > 0) {
       angle = availableAngles[i % availableAngles.length];
     }
+
+    const compositionFraming = getFramingForAngle(angle, i, selectedBase.length);
 
     const popupText =
       sc.popupText && typeof sc.popupText === 'string' && sc.popupText.trim() && sc.popupText.trim() !== '-'
@@ -1924,14 +2145,15 @@ export function generateRichFallback(
     let flowPrompt = sc.googleFlowPrompt || '';
     const defaultNegPrompt =
       'no altered brand text, no distorted logo or label typography, no extra fingers, no clipping hands, no floating object, no sudden lighting shift, no morphing';
+    const visualLockBlock = `Visual Lock: exact shape & details (${lockShapeText}), exact colors & accents (${lockColorsText}), exact printed label/mark "${lockLabelText}"`;
 
     if (!flowPrompt) {
-      flowPrompt = `${refTag} Scene ${i + 1} (${angle}): ${sc.visualAction} - On-Screen Pop-up Text Overlay: "${popupText}" - ${physicsTokens}, ${defaultNegPrompt}.`;
+      flowPrompt = `${refTag} Scene ${i + 1} (${angle}, ${compositionFraming}): ${sc.visualAction} - ${visualLockBlock} - On-Screen Pop-up Text Overlay: "${popupText}" - ${physicsTokens}, ${defaultNegPrompt}.`;
     } else {
-      if (/\[Image 1 Reference:[^\]]*\]/i.test(flowPrompt)) {
-        flowPrompt = flowPrompt.replace(/\[Image 1 Reference:[^\]]*\]/i, refTag);
-      } else if (!/\[Image\s+\d+/i.test(flowPrompt)) {
-        flowPrompt = `${refTag} ${flowPrompt}`;
+      const withoutExistingTags = flowPrompt.replace(/\[Image\s+\d+[^\]]*\]\s*/gi, '').trim();
+      flowPrompt = `${refTag} ${withoutExistingTags}`;
+      if (!/visual lock\s*:/i.test(flowPrompt)) {
+        flowPrompt = `${flowPrompt} - ${visualLockBlock}`;
       }
       if (!/on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt)) {
         flowPrompt = `${flowPrompt} - On-Screen Pop-up Text Overlay: "${popupText}"`;
@@ -1962,6 +2184,7 @@ export function generateRichFallback(
     return {
       ...sc,
       cameraAngle: angle,
+      compositionFraming,
       duration: sceneDuration,
       popupText,
       googleFlowPrompt: flowPrompt,
@@ -1975,15 +2198,29 @@ export function generateRichFallback(
   const scenes = ensureVariedStoryboardScenes(mappedScenes, safeName, safeUSP, platform);
 
   const visualBible: VisualContinuityBible = {
-    packagingColors: `Warna & aksen kemasan asli ${safeName} sesuai foto referensi terlampir`,
-    exactLabelText: safeName,
-    productShapeMaterial: `Bentuk fisik, tutup, dan material kemasan asli ${safeName} tanpa distorsi`,
+    packagingColors: lockColorsText,
+    exactLabelText: lockLabelText,
+    productShapeMaterial: lockShapeText,
     talentAppearance: isHandsOnly
       ? 'Faceless (hanya tangan rapi dengan 5 jari anatomis proporsional)'
-      : 'Talent konsisten wajah, gaya rambut/hijab, dan outfit dari awal hingga akhir',
+      : `Talent persona ${adaptiveOptions.persona || 'kreator'} konsisten wajah, gaya rambut/hijab, dan outfit dari awal hingga akhir`,
     environmentLighting: 'Single unified 45° directional window/softbox light, warm natural ambient occlusion, matching cast shadows',
     negativePromptGlobal:
-      'no altered brand text, no gibberish label, no packaging distortion, no extra fingers, no clipping, no floating zero-G motion, no lighting jump',
+      'no altered brand text, no gibberish label, no different product color or silhouette, no missing buttons or display, no extra fingers, no clipping, no floating zero-G motion, no lighting jump',
+  };
+
+  const creativeDirection: CreativeDirection = {
+    contentNeedsAnalysis: `Produk ${safeName} ditujukan untuk ${targetAudience || 'audiens sosial media aktif'} di ${platform}${adaptiveOptions.videoGoal ? ` dengan fokus tujuan "${adaptiveOptions.videoGoal}"` : ''}.`,
+    visualConcept: adaptiveMetrics.visualConcept,
+    storytellingArc: adaptiveMetrics.storytellingArc,
+    pacingStrategy: adaptiveMetrics.pacingStrategy,
+    visualStyle: adaptiveMetrics.visualStyle,
+    ctaStrategy: `Penutupan diarahkan spesifik ke ${cartName} dengan dorongan nilai & bukti pemakaian nyata.`,
+    recommendedDuration: dur,
+    recommendedSceneCount: desiredCount,
+    rationale: adaptiveOptions.creativeBrief
+      ? `Disesuaikan dengan brief pengguna ("${adaptiveOptions.creativeBrief.slice(0, 90)}") serta karakter audiens ${platform}.`
+      : `Komposisi ${desiredCount} adegan berdurasi total ${dur}s dipilih agar pesan ${uspLead.toLowerCase()} tersampaikan tuntas tanpa terasa bertele-tele.`,
   };
 
   return {
@@ -1991,6 +2228,7 @@ export function generateRichFallback(
     targetAudienceSummary: targetAudience || 'Pengguna aktif TikTok & Reels yang mencari produk viral berkualitas',
     hookTip: `Strategi R&D Hook [${chosenArchetype.name}]: ${chosenArchetype.psychology}`,
     caption: formatShortCaption(safeName, category, safeUSP, platform, tone),
+    creativeDirection,
     visualBible,
     scenes,
   };

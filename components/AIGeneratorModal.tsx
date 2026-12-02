@@ -47,6 +47,21 @@ import { postJsonWithRetry, filesToReferenceImages } from '../utils/helpers';
 import { heuristicAutoDetect, REFERENCE_ROLE_OPTIONS } from '../lib/gemini-ugc';
 import { loadTalentKits, saveTalentKit, deleteTalentKit } from '../utils/talentKitStorage';
 
+export interface AIGeneratorInitialProject {
+  productName?: string;
+  brandName?: string;
+  productUrl?: string;
+  referenceImage?: string;
+  referenceImages?: string[];
+  referenceRoles?: ReferenceRole[];
+  productDescription?: string;
+  keySellingPoints?: string;
+  targetAudience?: string;
+  exactLabelText?: string;
+  packagingColors?: string;
+  productShapeMaterial?: string;
+}
+
 interface AIGeneratorModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -54,6 +69,7 @@ interface AIGeneratorModalProps {
   onGenerate: (params: AIGenerateParams) => Promise<void>;
   isGenerating: boolean;
   initialSmartInput?: string;
+  initialProject?: AIGeneratorInitialProject;
 }
 
 export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
@@ -63,20 +79,32 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
   onGenerate,
   isGenerating,
   initialSmartInput,
+  initialProject,
 }) => {
+  const initialRefs =
+    initialProject?.referenceImages && initialProject.referenceImages.length > 0
+      ? initialProject.referenceImages.filter(Boolean)
+      : initialProject?.referenceImage
+      ? [initialProject.referenceImage]
+      : [];
+  const initialRoles: ReferenceRole[] =
+    initialRefs.length > 0
+      ? initialRefs.map((_, idx) => initialProject?.referenceRoles?.[idx] || (idx === 0 ? 'product' : 'detail'))
+      : [];
+
   // Input states
   const [category, setCategory] = useState(currentCategoryName || 'Before & After');
-  const [productName, setProductName] = useState('');
-  const [brandName, setBrandName] = useState('');
-  const [productUrl, setProductUrl] = useState('');
-  const [referenceImage, setReferenceImage] = useState('');
-  const [referenceImages, setReferenceImages] = useState<string[]>([]);
-  const [referenceRoles, setReferenceRoles] = useState<ReferenceRole[]>([]);
+  const [productName, setProductName] = useState(initialProject?.productName || '');
+  const [brandName, setBrandName] = useState(initialProject?.brandName || '');
+  const [productUrl, setProductUrl] = useState(initialProject?.productUrl || '');
+  const [referenceImage, setReferenceImage] = useState(initialRefs[0] || '');
+  const [referenceImages, setReferenceImages] = useState<string[]>(initialRefs);
+  const [referenceRoles, setReferenceRoles] = useState<ReferenceRole[]>(initialRoles);
   const [isUploadingRefs, setIsUploadingRefs] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [productDescription, setProductDescription] = useState('');
-  const [targetAudience, setTargetAudience] = useState('');
-  const [keySellingPoints, setKeySellingPoints] = useState('');
+  const [productDescription, setProductDescription] = useState(initialProject?.productDescription || '');
+  const [targetAudience, setTargetAudience] = useState(initialProject?.targetAudience || '');
+  const [keySellingPoints, setKeySellingPoints] = useState(initialProject?.keySellingPoints || '');
   const [detectedPrice, setDetectedPrice] = useState<string | null>(null);
   const [detectedPlatformName, setDetectedPlatformName] = useState<string | null>(null);
   
@@ -101,7 +129,10 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
   const [angleFilter, setAngleFilter] = useState<'Semua' | 'Hanya Tangan / Faceless' | 'Close-up' | 'POV / Wide' | 'Gerak / Dinamis'>('Semua');
 
   const [tone, setTone] = useState('Santai, Mengalir & Natural (Teman Curhat)');
-  const [targetDuration, setTargetDuration] = useState(30);
+  const [videoGoal, setVideoGoal] = useState<string>('Auto (AI Tentukan)');
+  const [creativeBrief, setCreativeBrief] = useState<string>('');
+  const [autoCreativeMode, setAutoCreativeMode] = useState<boolean>(true);
+  const [targetDuration, setTargetDuration] = useState<number>(0); // 0 = Auto (AI Tentukan)
   const [targetSceneCount, setTargetSceneCount] = useState<number>(0); // 0 = Auto, or 3-9
   const [targetPlatform, setTargetPlatform] = useState('TikTok Shop');
   const [language, setLanguage] = useState<'id' | 'en'>('id');
@@ -110,7 +141,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
   const [prevCategoryName, setPrevCategoryName] = useState(currentCategoryName);
   if (prevCategoryName !== currentCategoryName) {
     setPrevCategoryName(currentCategoryName);
-    if (currentCategoryName) {
+    if (currentCategoryName && !autoCreativeMode) {
       setCategory(currentCategoryName);
     }
   }
@@ -128,7 +159,9 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
   const [detectTags, setDetectTags] = useState<string[]>([]);
   const [detectError, setDetectError] = useState<string | null>(null);
   const [highlightFields, setHighlightFields] = useState(false);
-  const [detectedExactLabel, setDetectedExactLabel] = useState<string | null>(null);
+  const [detectedExactLabel, setDetectedExactLabel] = useState<string | null>(initialProject?.exactLabelText || null);
+  const [detectedPackagingColors, setDetectedPackagingColors] = useState<string | null>(initialProject?.packagingColors || null);
+  const [detectedShapeMaterial, setDetectedShapeMaterial] = useState<string | null>(initialProject?.productShapeMaterial || null);
   const [detectedPainPoints, setDetectedPainPoints] = useState<string[]>([]);
 
   // Reusable Talent & Location Kit Presets
@@ -365,6 +398,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
         {
           input: trimmedInput || productName,
           referenceImages: referenceImages.length > 0 ? referenceImages : undefined,
+          referenceRoles: referenceImages.length > 0 ? referenceRoles : undefined,
         }
       );
 
@@ -416,7 +450,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
         setPreferredCameraAngles((detected as any).preferredCameraAngles);
       }
       if (detected.targetPlatform) setTargetPlatform(detected.targetPlatform);
-      if (detected.targetDuration) setTargetDuration(detected.targetDuration);
+      if (detected.targetDuration && !autoCreativeMode) setTargetDuration(detected.targetDuration);
       if (detected.detectedTags && Array.isArray(detected.detectedTags)) {
         setDetectTags(detected.detectedTags);
       }
@@ -435,6 +469,8 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
       if (detected.price) setDetectedPrice(detected.price);
       if (detected.platform) setDetectedPlatformName(detected.platform);
       setDetectedExactLabel(detected.exactLabelText || null);
+      setDetectedPackagingColors(detected.packagingColors || null);
+      setDetectedShapeMaterial(detected.productShapeMaterial || null);
       setDetectedPainPoints(
         Array.isArray(detected.extractedPainPoints) ? detected.extractedPainPoints : []
       );
@@ -474,22 +510,28 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
           : undefined;
 
         await onGenerate({
-          category: resolvedCategory,
+          category: autoCreativeMode ? 'Auto (AI Tentukan)' : resolvedCategory,
           productName: detected.productName.trim(),
           brandName: (detected.brandName || brandName).trim(),
           productUrl: extractedUrl,
           referenceImage: primaryRef,
           referenceImages: allRefs,
           referenceRoles: alignedRoles,
+          exactLabelText: (detected.exactLabelText || detectedExactLabel || '').trim() || undefined,
+          packagingColors: (detected.packagingColors || detectedPackagingColors || '').trim() || undefined,
+          productShapeMaterial: (detected.productShapeMaterial || detectedShapeMaterial || '').trim() || undefined,
           productDescription: (detected.productDescription || '').trim(),
           targetAudience: (detected.targetAudience || '').trim(),
           keySellingPoints: (detected.keySellingPoints || '').trim(),
+          videoGoal,
+          creativeBrief: creativeBrief.trim() || undefined,
+          autoCreativeMode,
           persona: detected.persona || persona,
           tone: detected.tone || tone,
           cameraAngleStyle: detected.cameraAngleStyle || cameraAngleStyle,
           preferredCameraAngles,
-          targetDuration: detected.targetDuration || targetDuration,
-          targetSceneCount: targetSceneCount > 0 ? targetSceneCount : undefined,
+          targetDuration: autoCreativeMode && targetDuration === 0 ? 0 : (targetDuration || detected.targetDuration || 0),
+          targetSceneCount: targetSceneCount > 0 ? targetSceneCount : 0,
           targetPlatform: detected.targetPlatform || targetPlatform,
           language,
           physicsConsistencyCheck,
@@ -539,9 +581,15 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
       referenceImage: mergedRefs?.[0] || referenceImage.trim() || undefined,
       referenceImages: mergedRefs,
       referenceRoles: alignedRoles,
+      exactLabelText: detectedExactLabel?.trim() || undefined,
+      packagingColors: detectedPackagingColors?.trim() || undefined,
+      productShapeMaterial: detectedShapeMaterial?.trim() || undefined,
       productDescription: productDescription.trim(),
       targetAudience: targetAudience.trim(),
       keySellingPoints: keySellingPoints.trim(),
+      videoGoal,
+      creativeBrief: creativeBrief.trim() || undefined,
+      autoCreativeMode,
       persona: finalPersona,
       personaExplanation: detectedPersonaExplanation || undefined,
       tone,
@@ -549,7 +597,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
       cameraStyleExplanation: detectedCameraExplanation || undefined,
       preferredCameraAngles,
       targetDuration,
-      targetSceneCount: targetSceneCount > 0 ? targetSceneCount : undefined,
+      targetSceneCount: targetSceneCount > 0 ? targetSceneCount : 0,
       targetPlatform,
       language,
       physicsConsistencyCheck,
@@ -843,23 +891,38 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                       <ImageIcon className="w-3.5 h-3.5 text-cyan-400" />
                       <span>Upload Gambar Referensi Produk (Multi-Image untuk Storyboard & Google Flow)</span>
                     </label>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="text-[9px] bg-cyan-950 text-cyan-300 border border-cyan-800/80 px-2 py-0.5 rounded font-mono font-bold">
                         {referenceImages.length > 0 ? `${referenceImages.length} Foto Referensi Aktif` : 'Multi-Upload Ready'}
                       </span>
                       {referenceImages.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setReferenceImages([]);
-                            setReferenceRoles([]);
-                            setReferenceImage('');
-                          }}
-                          className="text-[10px] text-red-300 hover:text-red-200 bg-red-950/50 border border-red-800/50 px-2 py-0.5 rounded flex items-center gap-1 transition-colors"
-                        >
-                          <Trash2 className="w-2.5 h-2.5" />
-                          <span>Reset</span>
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleAutoDetect(false)}
+                            disabled={isDetecting}
+                            className="text-[10px] font-bold text-indigo-200 hover:text-white bg-indigo-950/80 hover:bg-indigo-800 border border-indigo-600/60 px-2 py-0.5 rounded flex items-center gap-1 transition-colors cursor-pointer"
+                            title="Baca warna, bentuk, tombol & logo dari foto referensi dengan Vision AI"
+                          >
+                            <Sparkles className="w-2.5 h-2.5 text-indigo-300" />
+                            <span>{isDetecting ? 'Menganalisis...' : 'Analisis Foto (Vision AI)'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReferenceImages([]);
+                              setReferenceRoles([]);
+                              setReferenceImage('');
+                              setDetectedExactLabel(null);
+                              setDetectedPackagingColors(null);
+                              setDetectedShapeMaterial(null);
+                            }}
+                            className="text-[10px] text-red-300 hover:text-red-200 bg-red-950/50 border border-red-800/50 px-2 py-0.5 rounded flex items-center gap-1 transition-colors"
+                          >
+                            <Trash2 className="w-2.5 h-2.5" />
+                            <span>Reset</span>
+                          </button>
+                        </>
                       )}
                     </div>
                   </div>
@@ -970,8 +1033,49 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                     </div>
                   )}
 
+                  {referenceImages.length > 0 && (
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2 pt-2 border-t border-cyan-900/40">
+                      <div>
+                        <label className="block text-[9px] font-bold text-cyan-300 uppercase mb-0.5">
+                          Kunci Warna &amp; Aksen Foto
+                        </label>
+                        <input
+                          type="text"
+                          value={detectedPackagingColors || ''}
+                          onChange={(e) => setDetectedPackagingColors(e.target.value)}
+                          placeholder="mis. bodi navy doff, 2 tombol & ring rose-gold"
+                          className="w-full bg-[#080d17] border border-cyan-900/60 focus:border-cyan-400 rounded-lg px-2 py-1 text-[11px] text-cyan-100 placeholder-slate-500 outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[9px] font-bold text-cyan-300 uppercase mb-0.5">
+                          Kunci Bentuk, Tombol &amp; Layar
+                        </label>
+                        <input
+                          type="text"
+                          value={detectedShapeMaterial || ''}
+                          onChange={(e) => setDetectedShapeMaterial(e.target.value)}
+                          placeholder="mis. kipas genggam silinder, layar LED bulat 100"
+                          className="w-full bg-[#080d17] border border-cyan-900/60 focus:border-cyan-400 rounded-lg px-2 py-1 text-[11px] text-cyan-100 placeholder-slate-500 outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[9px] font-bold text-cyan-300 uppercase mb-0.5">
+                          Kunci Teks / Logo Persis
+                        </label>
+                        <input
+                          type="text"
+                          value={detectedExactLabel || ''}
+                          onChange={(e) => setDetectedExactLabel(e.target.value)}
+                          placeholder="mis. VND / AIR VOLUME 100 POWER"
+                          className="w-full bg-[#080d17] border border-cyan-900/60 focus:border-cyan-400 rounded-lg px-2 py-1 text-[11px] text-cyan-100 placeholder-slate-500 outline-none"
+                        />
+                      </div>
+                    </div>
+                  )}
+
                   <p className="text-[11px] text-cyan-200/80 italic">
-                    ✨ Pilih peran tiap foto (Produk Utama, Detail/Label, Talent, Lokasi, atau Gaya) agar AI mengunci Visual Continuity Bible &amp; memetakan `[Image X (Peran)]` secara cerdas ke adegan yang relevan!
+                    ✨ Klik <strong>Analisis Foto (Vision AI)</strong> untuk membaca warna, bentuk, tombol &amp; logo otomatis dari foto, atau isi manual di atas agar tiap adegan &amp; prompt Google Flow 100% identik dengan foto Anda!
                   </p>
                 </div>
 
@@ -1005,6 +1109,67 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                         highlightFields ? 'border-purple-400 bg-purple-950/30' : 'border-[#23304d] focus:border-purple-500'
                       }`}
                     />
+                  </div>
+                </div>
+
+                {/* Adaptive Creative Strategy & Freeform Brief */}
+                <div className="pt-2 border-t border-[#1c273e] space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <span className="text-xs font-bold text-white tracking-tight flex items-center gap-1.5">
+                        <Target className="w-3.5 h-3.5 text-purple-400" />
+                        <span>Tujuan Video &amp; Arahan Kreatif Adaptif</span>
+                      </span>
+                      <p className="text-[11px] text-slate-400">
+                        AI menganalisis konteks produk, audiens &amp; foto referensi untuk menentukan konsep terbaik tanpa terpaku template statis.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={autoCreativeMode}
+                      onClick={() => setAutoCreativeMode((prev) => !prev)}
+                      className={`shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                        autoCreativeMode
+                          ? 'bg-purple-600/25 border-purple-400/60 text-purple-200'
+                          : 'bg-[#141b2b] border-[#23304d] text-slate-400'
+                      }`}
+                    >
+                      {autoCreativeMode ? 'Mode Adaptif AI: Aktif' : 'Mode Adaptif AI: Manual'}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1">
+                        Tujuan Video (Video Goal)
+                      </label>
+                      <select
+                        value={videoGoal}
+                        onChange={(e) => setVideoGoal(e.target.value)}
+                        className="w-full bg-[#141b2b] border border-[#23304d] focus:border-purple-500 rounded-xl px-3 py-2 text-xs text-slate-100 outline-none transition-all"
+                      >
+                        <option value="Auto (AI Tentukan)">Auto — Biarkan AI Tentukan Strategi Terbaik</option>
+                        <option value="Konversi Checkout Cepat">Konversi Checkout Cepat (Hard/Urgent Proof)</option>
+                        <option value="Edukasi & Bangun Kepercayaan">Edukasi &amp; Bangun Kepercayaan (Problem-Proof)</option>
+                        <option value="Soft Selling Storytelling">Soft Selling Storytelling (Curhat / Daily Life)</option>
+                        <option value="Demo Tekstur / ASMR">Demo Tekstur &amp; Detail Sensorik (ASMR / Visual)</option>
+                        <option value="FYP Viral / Awareness">FYP Viral / Awareness (Hook Penasaran &amp; Shareable)</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1">
+                        Brief Bebas / Konsep Khusus (Opsional)
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={creativeBrief}
+                        onChange={(e) => setCreativeBrief(e.target.value)}
+                        placeholder="Contoh: Fokus ke ibu kerja yang buru-buru pagi, tone hangat jujur, hindari gaya jualan keras, sorot detail label..."
+                        className="w-full bg-[#141b2b] border border-[#23304d] focus:border-purple-500 rounded-xl px-3 py-2 text-xs text-slate-100 placeholder-slate-500 outline-none transition-all"
+                      />
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1386,6 +1551,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                     highlightFields ? 'border-purple-400 bg-purple-950/30' : 'border-[#23304d] focus:border-purple-500'
                   }`}
                 >
+                  <option value="Auto (AI Tentukan)">Auto (AI Tentukan Format Terbaik)</option>
                   {UGC_CATEGORIES.map((cat) => (
                     <option key={cat.id} value={cat.name}>
                       {cat.name} ({cat.recommendedDuration}s)
@@ -1478,10 +1644,21 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                     Target Durasi Video
                   </label>
                   <span className="text-[11px] font-bold text-purple-400 font-mono">
-                    {targetDuration} Detik
+                    {targetDuration === 0 ? 'Otomatis (AI Tentukan)' : `${targetDuration} Detik`}
                   </span>
                 </div>
-                <div className="grid grid-cols-5 gap-1.5">
+                <div className="grid grid-cols-6 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setTargetDuration(0)}
+                    className={`py-2 rounded-xl text-xs font-bold transition-all border ${
+                      targetDuration === 0
+                        ? 'bg-purple-600 text-white border-purple-400 shadow-md shadow-purple-900/40'
+                        : 'bg-[#141b2b] text-slate-400 border-[#23304d] hover:bg-[#1a2338]'
+                    }`}
+                  >
+                    Auto
+                  </button>
                   {[10, 15, 30, 45, 60].map((d) => (
                     <button
                       key={d}

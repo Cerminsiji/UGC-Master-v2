@@ -37,8 +37,8 @@ export function copyToClipboard(text: string): Promise<boolean> {
  */
 export function compressImageFileToDataUrl(
   file: File,
-  maxDim = 640,
-  quality = 0.72
+  maxDim = 960,
+  quality = 0.86
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -72,6 +72,9 @@ export function compressImageFileToDataUrl(
             resolve(dataUrl);
             return;
           }
+          // Paint crisp white canvas before drawing so RGBA transparent PNG cutouts do NOT flatten to pitch-black
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, width, height);
           ctx.drawImage(img, 0, 0, width, height);
           const compressed = canvas.toDataURL('image/jpeg', quality);
           resolve(compressed || dataUrl);
@@ -107,16 +110,23 @@ export async function filesToReferenceImages(
 
 export function sanitizePayloadForJson<T extends Record<string, any>>(payload: T): T {
   const clone: Record<string, any> = { ...payload };
+  let stripped = false;
   if (typeof clone.referenceImage === 'string' && clone.referenceImage.startsWith('data:')) {
     clone.referenceImage = 'Gambar Referensi Produk Terlampir';
+    stripped = true;
   }
   if (Array.isArray(clone.referenceImages)) {
     clone.referenceImageCount = clone.referenceImages.length;
-    clone.referenceImages = clone.referenceImages.map((img: string, idx: number) =>
-      typeof img === 'string' && img.startsWith('data:')
-        ? `Gambar Referensi #${idx + 1} Terlampir`
-        : img
-    );
+    clone.referenceImages = clone.referenceImages.map((img: string, idx: number) => {
+      if (typeof img === 'string' && img.startsWith('data:')) {
+        stripped = true;
+        return `Gambar Referensi #${idx + 1} Terlampir`;
+      }
+      return img;
+    });
+  }
+  if (stripped) {
+    clone._imagesStrippedInTransport = true;
   }
   return clone as T;
 }
@@ -156,9 +166,9 @@ export async function postJsonWithRetry<T = any>(
       body: postBodyStr,
       credentials: 'include',
     });
-    if (res1.ok && !res1.redirected) {
-      const parsed1 = await tryParseJson(res1);
-      if (parsed1) return parsed1;
+    const parsed1 = await tryParseJson(res1);
+    if (parsed1 && (res1.ok || (parsed1 as any).error)) {
+      return parsed1;
     }
   } catch {}
 
@@ -179,9 +189,9 @@ export async function postJsonWithRetry<T = any>(
       body: postBodyStr,
       credentials: 'include',
     });
-    if (res2.ok) {
-      const parsed2 = await tryParseJson(res2);
-      if (parsed2) return parsed2;
+    const parsed2 = await tryParseJson(res2);
+    if (parsed2 && (res2.ok || (parsed2 as any).error)) {
+      return parsed2;
     }
   } catch {}
 
@@ -194,9 +204,9 @@ export async function postJsonWithRetry<T = any>(
       cache: 'no-store',
       credentials: 'include',
     });
-    if (res3.ok) {
-      const parsed3 = await tryParseJson(res3);
-      if (parsed3) return parsed3;
+    const parsed3 = await tryParseJson(res3);
+    if (parsed3 && (res3.ok || (parsed3 as any).error)) {
+      return parsed3;
     }
   } catch {}
 

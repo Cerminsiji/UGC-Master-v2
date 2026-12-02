@@ -278,6 +278,9 @@ import {
   Clock,
   Lock,
   Link2,
+  Wand2,
+  Compass,
+  AlertCircle,
 } from 'lucide-react';
 
 // Initial project matching UGC Before & After format with 6 rich scenes
@@ -339,7 +342,7 @@ const INITIAL_BEFORE_AFTER_PROJECT: StoryboardProject = {
       dialogVO: 'Diet gagal mulu, kancing kemeja pada lepas, pusing!',
       notesMood: 'Gaya teks: Chat Bubble. Pencahayaan redup dramatis.',
       duration: 2,
-      googleFlowPrompt: '[Image 1 Reference: Sago Green Coffee] Medium shot of middle-aged creator scratching head in front of mirror with tight shirt, holding Sago Green Coffee sachet with natural hand grip biomechanics, realistic mass inertia, consistent directional bathroom mirror lighting with matching cast shadows, zero morphing - On-Screen Pop-up Text Overlay: "DIET GAGAL MULU, BAJU GAK MUAT?! 😫" - packaging branding adhering to reference image, 9:16 vertical UGC video, 4k 60fps.',
+      googleFlowPrompt: '[Image 1 Reference: Sago Green Coffee] Medium shot of middle-aged creator scratching head in front of mirror with tight shirt, holding Sago Green Coffee sachet with natural hand grip biomechanics, realistic mass inertia, consistent directional bathroom mirror lighting with matching cast shadows, zero morphing - On-Screen Pop-up Text Overlay: "DIET GAGAL MULU, BAJU GAK MUAT?! 😫" - packaging branding adhering to reference image, 9:16 vertical UGC video, shot on raw smartphone camera 30fps.',
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     },
     {
@@ -352,7 +355,7 @@ const INITIAL_BEFORE_AFTER_PROJECT: StoryboardProject = {
       dialogVO: 'Untung nemu Sago Green Coffee, rasanya gak pahit sama sekali!',
       notesMood: 'Gaya teks: Clean Minimalist. Warm coffee morning aesthetic.',
       duration: 3,
-      googleFlowPrompt: '[Image 1 Reference: Sago Green Coffee] Close-up shot pouring coffee powder from green sachet into clear glass mug, boiling water swirling with realistic fluid dynamics and gravity, authentic sachet color and typography matching reference image, directional morning sunlight with soft contact shadows, vertical 9:16 4k 60fps.',
+      googleFlowPrompt: '[Image 1 Reference: Sago Green Coffee] Close-up shot pouring coffee powder from green sachet into clear glass mug, boiling water swirling with realistic fluid dynamics and gravity, authentic sachet color and typography matching reference image, directional morning sunlight with soft contact shadows, shot on raw smartphone camera 9:16 vertical 30fps.',
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     },
     {
@@ -365,7 +368,7 @@ const INITIAL_BEFORE_AFTER_PROJECT: StoryboardProject = {
       dialogVO: 'Biasanya jam 10 pagi udah nyari gorengan, sekarang kenyang sampai siang!',
       notesMood: 'Gaya teks: Headline Banner. Natural window light.',
       duration: 3,
-      googleFlowPrompt: '[Image 1 Reference: Sago Green Coffee] Over-the-shoulder shot sipping hot coffee mug on cozy living room sofa, anatomically correct hand holding mug, Sago Green Coffee retail packaging visible on coffee table adhering to reference image, consistent directional window light with natural shadows, 4k 60fps.',
+      googleFlowPrompt: '[Image 1 Reference: Sago Green Coffee] Over-the-shoulder shot sipping hot coffee mug on cozy living room sofa, anatomically correct hand holding mug, Sago Green Coffee retail packaging visible on coffee table adhering to reference image, consistent directional window light with natural shadows, shot on raw smartphone camera 9:16 vertical 30fps.',
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     },
     {
@@ -391,7 +394,7 @@ const INITIAL_BEFORE_AFTER_PROJECT: StoryboardProject = {
       dialogVO: 'Aman di lambung, herbal alami, udah BPOM & Halal pastinya.',
       notesMood: 'Gaya teks: Minimal White Outline. High sharpness focus.',
       duration: 2,
-      googleFlowPrompt: '[Image 1 Reference: Sago Green Coffee] Macro close-up shot rotating box packaging in hands, solid 5-finger physical grip without clipping, crystal-clear focus on BPOM seal and green brand typography matching reference image, directional softbox illumination with matching shadows, 4k 60fps.',
+      googleFlowPrompt: '[Image 1 Reference: Sago Green Coffee] Macro close-up shot rotating box packaging in hands, solid 5-finger physical grip without clipping, crystal-clear focus on BPOM seal and green brand typography matching reference image, directional softbox illumination with matching shadows, shot on raw smartphone camera 9:16 vertical 30fps.',
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     },
     {
@@ -436,6 +439,20 @@ export default function HomePage() {
   // Modals state
   const [isAIGeneratorOpen, setIsAIGeneratorOpen] = useState(false);
   const [aiGeneratorInitialInput, setAiGeneratorInitialInput] = useState('');
+  const [aiGeneratorInitialProject, setAiGeneratorInitialProject] = useState<{
+    productName?: string;
+    brandName?: string;
+    productUrl?: string;
+    referenceImage?: string;
+    referenceImages?: string[];
+    referenceRoles?: ReferenceRole[];
+    productDescription?: string;
+    keySellingPoints?: string;
+    targetAudience?: string;
+    exactLabelText?: string;
+    packagingColors?: string;
+    productShapeMaterial?: string;
+  } | undefined>(undefined);
   const [isHooksModalOpen, setIsHooksModalOpen] = useState(false);
   const [isTeleprompterOpen, setIsTeleprompterOpen] = useState(false);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
@@ -446,6 +463,13 @@ export default function HomePage() {
 
   const [isGeneratingAI, setIsGeneratingAI] = useState(false);
   const [isAuditingContinuity, setIsAuditingContinuity] = useState(false);
+  const [isRefineOpen, setIsRefineOpen] = useState(false);
+  const [refinementInstruction, setRefinementInstruction] = useState('');
+  const [refinementFocus, setRefinementFocus] = useState<'all' | 'hook_story' | 'visual_camera' | 'vo_cta' | 'pacing_duration' | 'prompts'>('all');
+  const [isRefining, setIsRefining] = useState(false);
+  const [refineError, setRefineError] = useState<string | null>(null);
+  const [previousProjectSnapshot, setPreviousProjectSnapshot] = useState<StoryboardProject | null>(null);
+  const [isCreativeDirectionOpen, setIsCreativeDirectionOpen] = useState(true);
   const [enhancingSceneId, setEnhancingSceneId] = useState<string | null>(null);
   const [activeDragSceneId, setActiveDragSceneId] = useState<string | null>(null);
 
@@ -960,7 +984,7 @@ export default function HomePage() {
                 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
               googleFlowPrompt:
                 (sc as any).googleFlowPrompt ||
-                `[Image 1 Reference: ${p.productName || 'Produk'}] Scene ${idx + 1} (${sc.cameraAngle}): ${sc.visualAction} - On-Screen Pop-up Text Overlay: "${popupText}" - strict physical laws, realistic gravity and mass inertia, natural hand biomechanics without clipping, consistent directional lighting with matching cast shadows, authentic camera motion, zero morphing, photorealistic 9:16 vertical, 4k 60fps.`,
+                `[Image 1 Reference: ${p.productName || 'Produk'}] Scene ${idx + 1} (${sc.cameraAngle}): ${sc.visualAction} - On-Screen Pop-up Text Overlay: "${popupText}" - strict physical laws, realistic gravity and mass inertia, natural hand biomechanics without clipping, consistent directional lighting with matching cast shadows, authentic camera motion, zero morphing, shot on raw smartphone camera 9:16 vertical 30fps.`,
             };
           });
           return {
@@ -1137,7 +1161,7 @@ export default function HomePage() {
       dialogVO: 'Gak nyangka hasilnya bisa sebagus ini.',
       notesMood: 'Gaya teks: Modern Yellow. Pencahayaan directional natural dengan bayangan nyata.',
       duration: 3,
-      googleFlowPrompt: `[Image 1 Reference: ${currentProject.productName || 'Produk'}] Scene ${newOrder} (Medium Shot): Kreator memperlihatkan manfaat produk secara natural dengan kontak fisik solid tanpa tembus - On-Screen Pop-up Text Overlay: "HASIL MAKSIMAL ✨" - strict physical laws, realistic gravity, natural hand biomechanics without clipping, consistent directional lighting with matching cast shadows, 9:16 vertical smartphone video, 4k 60fps.`,
+      googleFlowPrompt: `[Image 1 Reference: ${currentProject.productName || 'Produk'}] Scene ${newOrder} (Medium Shot): Kreator memperlihatkan manfaat produk secara natural dengan kontak fisik solid tanpa tembus - On-Screen Pop-up Text Overlay: "HASIL MAKSIMAL ✨" - strict physical laws, realistic gravity, natural hand biomechanics without clipping, consistent directional lighting with matching cast shadows, shot on raw smartphone camera 9:16 vertical 30fps.`,
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     };
 
@@ -1604,49 +1628,110 @@ export default function HomePage() {
   const handleGenerateStoryboard = async (params: AIGenerateParams) => {
     setIsGeneratingAI(true);
     try {
-      const resData = await postJsonWithRetry<{ success?: boolean; data?: any }>(
-        '/api/generate-storyboard',
-        params as unknown as Record<string, any>
-      );
-
       const allParamRefs =
         params.referenceImages && params.referenceImages.length > 0
-          ? params.referenceImages
+          ? params.referenceImages.filter(Boolean)
           : params.referenceImage
           ? [params.referenceImage]
           : [];
       const refTotal = Math.max(1, allParamRefs.length);
-      const paramRoles: ReferenceRole[] = Array.from({ length: refTotal }, (_, idx) => {
+      const paramRoles: ReferenceRole[] = Array.from({ length: allParamRefs.length }, (_, idx) => {
+        const r = params.referenceRoles?.[idx];
+        return r || (idx === 0 ? 'product' : 'detail');
+      });
+      const normalizedSceneRoles: ReferenceRole[] = Array.from({ length: refTotal }, (_, idx) => {
         const r = params.referenceRoles?.[idx];
         return r || (idx === 0 ? 'product' : 'detail');
       });
 
-      const enforcePhysicsCheck = params.physicsConsistencyCheck !== false;
+      const payloadToSend: AIGenerateParams = {
+        ...params,
+        referenceImage: allParamRefs[0] || params.referenceImage,
+        referenceImages: allParamRefs.length > 0 ? allParamRefs : undefined,
+        referenceRoles: allParamRefs.length > 0 ? paramRoles : undefined,
+      };
+
+      console.log('[Storyboard Debug] handleGenerateStoryboard outgoing payload:', {
+        productName: payloadToSend.productName,
+        category: payloadToSend.category,
+        hasReferenceImage: Boolean(payloadToSend.referenceImage),
+        referenceImagesCount: payloadToSend.referenceImages?.length || 0,
+        referenceRoles: payloadToSend.referenceRoles || [],
+        referenceImagesPreview: (payloadToSend.referenceImages || []).map((img, idx) => ({
+          index: idx + 1,
+          role: paramRoles[idx] || 'product',
+          isDataUrl: typeof img === 'string' && img.startsWith('data:image/'),
+          mimeType:
+            typeof img === 'string'
+              ? img.match(/^data:([^;]+);/)?.[1] || (img.startsWith('/') ? 'local-asset' : 'url')
+              : typeof img,
+          length: typeof img === 'string' ? img.length : 0,
+          preview: typeof img === 'string' ? `${img.slice(0, 48)}...` : '',
+        })),
+        visualLockHints: {
+          exactLabelText: payloadToSend.exactLabelText || null,
+          packagingColors: payloadToSend.packagingColors || null,
+          productShapeMaterial: payloadToSend.productShapeMaterial || null,
+        },
+      });
+
+      const resData = await postJsonWithRetry<{
+        success?: boolean;
+        data?: any;
+        source?: 'gemini' | 'smart-template';
+        imagesStrippedInTransport?: boolean;
+      }>(
+        '/api/generate-storyboard',
+        payloadToSend as unknown as Record<string, any>
+      );
+
+      console.log('[Storyboard Debug] /api/generate-storyboard response check:', {
+        success: Boolean(resData?.success),
+        source: resData?.source || 'smart-template',
+        imagesStrippedInTransport: Boolean(resData?.imagesStrippedInTransport),
+        sceneCount: resData?.data?.scenes?.length || 0,
+        hasVisualBible: Boolean(resData?.data?.visualBible),
+      });
+
+      const enforcePhysicsCheck = payloadToSend.physicsConsistencyCheck !== false;
+      const effectiveSource: 'gemini' | 'smart-template' =
+        resData?.source === 'gemini' ? 'gemini' : 'smart-template';
 
       const resolvedData =
         resData && resData.success && resData.data && Array.isArray(resData.data.scenes) && resData.data.scenes.length > 0
           ? resData.data
           : generateRichFallback(
-              params.category,
-              params.productName,
-              params.targetDuration || 30,
-              params.targetAudience || '',
-              params.keySellingPoints || '',
-              params.targetSceneCount || 0,
-              params.cameraAngleStyle || '',
-              params.preferredCameraAngles || [],
-              params.referenceImage && !params.referenceImage.startsWith('data:')
-                ? params.referenceImage
-                : `Gambar Referensi Produk ${params.productName}`,
-              params.targetPlatform || 'TikTok Shop',
+              payloadToSend.category,
+              payloadToSend.productName,
+              payloadToSend.targetDuration || 0,
+              payloadToSend.targetAudience || '',
+              payloadToSend.keySellingPoints || '',
+              payloadToSend.targetSceneCount || 0,
+              payloadToSend.cameraAngleStyle || '',
+              payloadToSend.preferredCameraAngles || [],
+              payloadToSend.referenceImage && !payloadToSend.referenceImage.startsWith('data:')
+                ? payloadToSend.referenceImage
+                : `Gambar Referensi Produk ${payloadToSend.productName}`,
+              payloadToSend.targetPlatform || 'TikTok Shop',
               allParamRefs,
               enforcePhysicsCheck,
-              params.tone,
-              paramRoles
+              payloadToSend.tone,
+              normalizedSceneRoles,
+              {
+                videoGoal: payloadToSend.videoGoal,
+                creativeBrief: payloadToSend.creativeBrief,
+                autoCreativeMode: payloadToSend.autoCreativeMode,
+                persona: payloadToSend.persona,
+                brandName: payloadToSend.brandName,
+                productDescription: payloadToSend.productDescription,
+                exactLabelText: payloadToSend.exactLabelText,
+                packagingColors: payloadToSend.packagingColors,
+                productShapeMaterial: payloadToSend.productShapeMaterial,
+              }
             );
 
-      const isShopee = (params.targetPlatform || '').toLowerCase().includes('shopee');
-      const isTikTok = (params.targetPlatform || '').toLowerCase().includes('tiktok');
+      const isShopee = (payloadToSend.targetPlatform || '').toLowerCase().includes('shopee');
+      const isTikTok = (payloadToSend.targetPlatform || '').toLowerCase().includes('tiktok');
       const defaultClosingPopup = isShopee
         ? 'KLIK KERANJANG OREN DI BAWAH! 🛒👇'
         : (isTikTok ? 'CEK KERANJANG KUNING SEKARANG! 🛒👇' : 'KLIK KERANJANG DI BAWAH SEKARANG! 🛒👇');
@@ -1654,18 +1739,33 @@ export default function HomePage() {
       const resolvedVisualBible: VisualContinuityBible | undefined =
         resolvedData.visualBible && typeof resolvedData.visualBible === 'object'
           ? {
-              packagingColors: resolvedData.visualBible.packagingColors || `Warna asli ${params.productName}`,
-              exactLabelText: resolvedData.visualBible.exactLabelText || params.productName,
-              productShapeMaterial: resolvedData.visualBible.productShapeMaterial || `Bentuk kemasan ${params.productName}`,
-              talentAppearance: resolvedData.visualBible.talentAppearance || `Talent ${params.persona || 'Kreator'} konsisten`,
+              packagingColors:
+                resolvedData.visualBible.packagingColors ||
+                payloadToSend.packagingColors ||
+                `Warna & aksen asli ${payloadToSend.productName} sesuai foto referensi`,
+              exactLabelText:
+                resolvedData.visualBible.exactLabelText ||
+                payloadToSend.exactLabelText ||
+                payloadToSend.productName,
+              productShapeMaterial:
+                resolvedData.visualBible.productShapeMaterial ||
+                payloadToSend.productShapeMaterial ||
+                `Bentuk fisik & komponen asli ${payloadToSend.productName} sesuai foto referensi`,
+              talentAppearance:
+                resolvedData.visualBible.talentAppearance ||
+                `Talent ${payloadToSend.persona || 'Kreator'} konsisten`,
               environmentLighting:
                 resolvedData.visualBible.environmentLighting ||
                 'Single unified 45° directional window/softbox light with matching cast shadows',
               negativePromptGlobal:
                 resolvedData.visualBible.negativePromptGlobal ||
-                'no altered brand text, no gibberish label, no packaging distortion, no extra fingers, no clipping, no morphing',
+                'no altered brand text, no gibberish label, no different product shape or color, no missing buttons or display, no extra fingers, no clipping, no morphing',
             }
           : undefined;
+
+      const isHardwareOrNonContainer = /kipas|fan|turbo|angin|gadget|elektronik|charger|powerbank|tws|headset|kamera|keyboard|mouse|speaker|lampu|catokan|hairdryer|baju|gamis|hijab|sepatu|tas/.test(
+        `${payloadToSend.productName} ${payloadToSend.category} ${payloadToSend.productDescription || ''}`.toLowerCase()
+      );
 
       const scenesArray = resolvedData.scenes || [];
       const genScenes: Scene[] = scenesArray.map((sc: any, i: number) => {
@@ -1678,27 +1778,31 @@ export default function HomePage() {
         const referencedImageIndexes =
           rawRefIdxs.length > 0
             ? rawRefIdxs
-            : selectSceneReferenceIndexes(angle, paramRoles, refTotal, i, scenesArray.length);
-        const refTag = formatReferenceTagsForScene(referencedImageIndexes, paramRoles, params.productName);
+            : selectSceneReferenceIndexes(angle, normalizedSceneRoles, refTotal, i, scenesArray.length);
+        const refTag = formatReferenceTagsForScene(referencedImageIndexes, normalizedSceneRoles, payloadToSend.productName);
 
         const popupText =
           sc.popupText && typeof sc.popupText === 'string' && sc.popupText.trim() && sc.popupText.trim() !== '-'
             ? sc.popupText.trim()
-            : (i === 0 ? ` FAKTA ${params.productName.toUpperCase().slice(0, 20)} ✨` : (i === scenesArray.length - 1 ? defaultClosingPopup : `SOLUSI: ${params.productName.toUpperCase()}`));
+            : (i === 0 ? ` FAKTA ${payloadToSend.productName.toUpperCase().slice(0, 20)} ✨` : (i === scenesArray.length - 1 ? defaultClosingPopup : `DETAIL: ${payloadToSend.productName.toUpperCase()}`));
 
         let flowPrompt = sc.googleFlowPrompt && typeof sc.googleFlowPrompt === 'string' ? sc.googleFlowPrompt.trim() : '';
-        const physicsTokens =
-          'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid hand-to-object contact without clipping, sealed container intact during operation, natural indoor smartphone lighting with matching cast shadows, visible skin pores and natural texture, shot on raw smartphone camera 9:16 vertical 30fps, zero floaty motion, zero morphing';
+        const physicsTokens = isHardwareOrNonContainer
+          ? 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid hand-to-object contact without clipping, natural indoor smartphone lighting with matching cast shadows, visible skin pores and natural texture, shot on raw smartphone camera 9:16 vertical 30fps, zero floaty motion, zero morphing'
+          : 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid hand-to-object contact without clipping, sealed container intact during operation, natural indoor smartphone lighting with matching cast shadows, visible skin pores and natural texture, shot on raw smartphone camera 9:16 vertical 30fps, zero floaty motion, zero morphing';
+        const visualLockBlock = resolvedVisualBible
+          ? `Visual Lock: exact shape & details (${resolvedVisualBible.productShapeMaterial}), exact colors & accents (${resolvedVisualBible.packagingColors}), exact printed label/mark "${resolvedVisualBible.exactLabelText}"`
+          : '';
 
         if (!flowPrompt) {
           flowPrompt = enforcePhysicsCheck
-            ? `${refTag} Scene ${i + 1} (${angle}): ${sc.visualAction || ''} - On-Screen Pop-up Text Overlay: "${popupText}" - ${physicsTokens}.`
-            : `${refTag} Scene ${i + 1} (${angle}): ${sc.visualAction || ''} - On-Screen Pop-up Text Overlay: "${popupText}" - shot on raw smartphone camera 9:16 vertical 30fps.`;
+            ? `${refTag} Scene ${i + 1} (${angle}${sc.compositionFraming ? ` | ${sc.compositionFraming}` : ''}): ${sc.visualAction || ''}${visualLockBlock ? ` - ${visualLockBlock}` : ''} - On-Screen Pop-up Text Overlay: "${popupText}" - ${physicsTokens}.`
+            : `${refTag} Scene ${i + 1} (${angle}${sc.compositionFraming ? ` | ${sc.compositionFraming}` : ''}): ${sc.visualAction || ''}${visualLockBlock ? ` - ${visualLockBlock}` : ''} - On-Screen Pop-up Text Overlay: "${popupText}" - shot on raw smartphone camera 9:16 vertical 30fps.`;
         } else {
-          if (/\[Image\s+\d+[^\]]*\]/i.test(flowPrompt)) {
-            flowPrompt = flowPrompt.replace(/(?:\[Image\s+\d+[^\]]*\]\s*)+/i, `${refTag} `);
-          } else {
-            flowPrompt = `${refTag} ${flowPrompt}`;
+          const withoutExistingTags = flowPrompt.replace(/\[Image\s+\d+[^\]]*\]\s*/gi, '').trim();
+          flowPrompt = `${refTag} ${withoutExistingTags}`;
+          if (visualLockBlock && !/visual lock\s*:/i.test(flowPrompt)) {
+            flowPrompt = `${flowPrompt} - ${visualLockBlock}`;
           }
           if (!/on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt)) {
             flowPrompt = `${flowPrompt} - On-Screen Pop-up Text Overlay: "${popupText}"`;
@@ -1712,7 +1816,7 @@ export default function HomePage() {
         }
 
         const refDesc = referencedImageIndexes
-          .map((n: number) => `#${n} (${getReferenceRoleLabel(paramRoles[n - 1], true)})`)
+          .map((n: number) => `#${n} (${getReferenceRoleLabel(normalizedSceneRoles[n - 1], true)})`)
           .join(', ');
         const defaultRefNote =
           refTotal > 1
@@ -1723,6 +1827,7 @@ export default function HomePage() {
           id: generateId(),
           order: i + 1,
           cameraAngle: angle,
+          compositionFraming: sc.compositionFraming || undefined,
           visualAction: sc.visualAction || '',
           popupText,
           soundEffect: sc.soundEffect || '',
@@ -1737,12 +1842,35 @@ export default function HomePage() {
         };
       });
 
+      console.log(
+        '[Storyboard Debug] googleFlowPrompt reference tag verification:',
+        genScenes.map((scene) => {
+          const expectedRefTag = formatReferenceTagsForScene(
+            scene.referencedImageIndexes || [1],
+            normalizedSceneRoles,
+            payloadToSend.productName
+          );
+          const promptText = scene.googleFlowPrompt || '';
+          return {
+            order: scene.order,
+            referencedImageIndexes: scene.referencedImageIndexes,
+            expectedRefTag,
+            startsWithReferenceTag: promptText.startsWith(expectedRefTag),
+            hasEmbeddedReferenceTag: /\[Image\s+\d+\s*\([^)]+\)\s*:/.test(promptText),
+            hasVisualLock: /Visual Lock:/i.test(promptText),
+            promptPreview: promptText.slice(0, 180),
+          };
+        })
+      );
+
       const matchedCat =
         UGC_CATEGORIES.find(
           (c) =>
             c.name.toLowerCase() === params.category.toLowerCase() ||
             c.id.toLowerCase() === params.category.toLowerCase()
         ) || activeCategory;
+
+      const totalGeneratedDur = genScenes.reduce((s, x) => s + x.duration, 0);
 
       const newProj: StoryboardProject = {
         id: generateId(),
@@ -1755,8 +1883,13 @@ export default function HomePage() {
         referenceImages: allParamRefs.length > 0 ? allParamRefs : undefined,
         referenceRoles: allParamRefs.length > 0 ? paramRoles : undefined,
         visualBible: resolvedVisualBible,
+        creativeDirection: resolvedData.creativeDirection || undefined,
+        generationSource: effectiveSource,
         productDescription: params.productDescription,
         keySellingPoints: params.keySellingPoints,
+        videoGoal: params.videoGoal,
+        creativeBrief: params.creativeBrief,
+        autoCreativeMode: params.autoCreativeMode,
         persona: params.persona,
         personaExplanation: params.personaExplanation,
         tone: params.tone,
@@ -1764,8 +1897,8 @@ export default function HomePage() {
         cameraStyleExplanation: params.cameraStyleExplanation,
         preferredCameraAngles: params.preferredCameraAngles,
         targetPlatform: params.targetPlatform,
-        targetAudience: params.targetAudience,
-        targetDuration: params.targetDuration || genScenes.reduce((s, x) => s + x.duration, 0),
+        targetAudience: resolvedData.targetAudienceSummary || params.targetAudience,
+        targetDuration: params.targetDuration > 0 ? params.targetDuration : totalGeneratedDur,
         physicsConsistencyCheck: enforcePhysicsCheck,
         caption:
           resolvedData.caption ||
@@ -1787,12 +1920,14 @@ export default function HomePage() {
         ),
         scenes: genScenes,
       };
+      setPreviousProjectSnapshot(null);
 
       const nextList = [newProj, ...projectsRef.current];
       setProjects(nextList);
       setCurrentProjectId(newProj.id);
       setActiveHookIndex(0);
       setIsAIGeneratorOpen(false);
+      setAiGeneratorInitialProject(undefined);
       performLocalSave(
         false,
         nextList,
@@ -1800,7 +1935,15 @@ export default function HomePage() {
         'create',
         `Storyboard AI "${newProj.title}" dibuat & dideploy ke storage.`
       );
-      showToast('🎉 Storyboard AI berhasil dibuat & disimpan di Local Storage!');
+      if (effectiveSource === 'smart-template' && allParamRefs.length > 0) {
+        showToast(
+          resData?.imagesStrippedInTransport
+            ? '⚠️ Mode Template Lokal aktif: foto terpotong saat transfer jaringan atau Vision AI belum tersedia—periksa GEMINI_API_KEY & isi Visual Bible.'
+            : '⚠️ Mode Template Lokal aktif (Vision AI / GEMINI_API_KEY server belum tersedia), sehingga detail foto referensi belum terbaca otomatis.'
+        );
+      } else {
+        showToast('🎉 Storyboard AI berhasil dibuat & disimpan di Local Storage!');
+      }
     } catch (e) {
       console.error('Generate storyboard error:', e);
       showToast('Gagal terhubung ke generator AI.');
@@ -1859,6 +2002,89 @@ export default function HomePage() {
     }
   };
 
+  // Holistic AI Refinement preserving Product Identity & Visual Reference Intent
+  const handleRefineStoryboard = async (customInstruction?: string) => {
+    const instructionToSend = (customInstruction ?? refinementInstruction).trim();
+    if (!instructionToSend || isRefining || currentProject.scenes.length === 0) return;
+
+    setIsRefining(true);
+    setRefineError(null);
+    const snapshotBeforeRefine: StoryboardProject = JSON.parse(JSON.stringify(currentProject));
+
+    try {
+      const resp = await postJsonWithRetry<{
+        success?: boolean;
+        error?: string;
+        data?: {
+          title?: string;
+          targetAudienceSummary?: string;
+          hookTip?: string;
+          caption?: string;
+          refinementSummary?: string;
+          creativeDirection?: StoryboardProject['creativeDirection'];
+          visualBible?: VisualContinuityBible;
+          scenes?: Scene[];
+        };
+      }>('/api/refine-storyboard', {
+        project: currentProject,
+        refinementInstruction: instructionToSend,
+        refinementFocus,
+      });
+
+      if (resp?.success && resp.data && Array.isArray(resp.data.scenes) && resp.data.scenes.length > 0) {
+        setPreviousProjectSnapshot(snapshotBeforeRefine);
+        const refinedData = resp.data;
+        const refinedScenes = refinedData.scenes!.map((sc, idx) => ({
+          ...sc,
+          id: sc.id || currentProject.scenes[idx]?.id || generateId(),
+          order: idx + 1,
+          duration: Math.max(1, Number(sc.duration) || 3),
+        }));
+        const totalDur = refinedScenes.reduce((s, x) => s + x.duration, 0);
+
+        updateCurrentProject((p) => ({
+          ...p,
+          title: refinedData.title || p.title,
+          caption: refinedData.caption || p.caption,
+          targetAudience: refinedData.targetAudienceSummary || p.targetAudience,
+          targetDuration: totalDur,
+          creativeDirection: refinedData.creativeDirection || p.creativeDirection,
+          visualBible: refinedData.visualBible || p.visualBible,
+          lastRefinementSummary: refinedData.refinementSummary || 'Storyboard berhasil disempurnakan.',
+          scenes: refinedScenes,
+          hookVariants: buildInitialHookVariants(
+            refinedScenes,
+            p.productName || 'Produk',
+            p.keySellingPoints || '',
+            activeCategory.name,
+            p.persona || ''
+          ),
+        }));
+        setActiveHookIndex(0);
+        setRefinementInstruction('');
+        showToast(refinedData.refinementSummary || '✨ Storyboard berhasil disempurnakan dengan AI Refinement!');
+      } else {
+        setRefineError(resp?.error || 'AI Refinement gagal diproses. Silakan coba lagi.');
+      }
+    } catch (err: any) {
+      setRefineError(err?.message || 'Gagal menghubungi layanan AI Refinement.');
+    } finally {
+      setIsRefining(false);
+    }
+  };
+
+  const handleUndoRefinement = () => {
+    if (!previousProjectSnapshot) return;
+    const restored = previousProjectSnapshot;
+    updateCurrentProject(() => ({
+      ...restored,
+      updatedAt: new Date().toISOString(),
+    }));
+    setPreviousProjectSnapshot(null);
+    setActiveHookIndex(0);
+    showToast('↩️ Storyboard dikembalikan ke versi sebelum AI Refinement.');
+  };
+
   // Generate Storyboard directly from extracted link data
   const handleGenerateFromExtracted = async (data: AutoDetectResult) => {
     const matchedCat =
@@ -1885,6 +2111,9 @@ export default function HomePage() {
       referenceImage: data.referenceImage || data.imageUrl,
       referenceImages: data.referenceImages || (data.referenceImage || data.imageUrl ? [data.referenceImage || data.imageUrl!] : undefined),
       referenceRoles: data.referenceRoles,
+      exactLabelText: data.exactLabelText,
+      packagingColors: data.packagingColors,
+      productShapeMaterial: data.productShapeMaterial,
       productDescription: data.productDescription,
       targetAudience: data.targetAudience,
       keySellingPoints: enrichedSellingPoints,
@@ -1894,8 +2123,11 @@ export default function HomePage() {
       cameraAngleStyle: data.cameraAngleStyle,
       cameraStyleExplanation: data.cameraStyleExplanation,
       preferredCameraAngles: data.preferredCameraAngles,
-      targetDuration: data.targetDuration || 30,
+      targetDuration: typeof data.targetDuration === 'number' ? data.targetDuration : 0,
+      targetSceneCount: 0,
       targetPlatform: data.targetPlatform || 'TikTok Shop',
+      videoGoal: 'Auto (AI Tentukan)',
+      autoCreativeMode: true,
       language: 'id',
     };
 
@@ -1966,8 +2198,25 @@ export default function HomePage() {
     showToast(`✓ Data produk "${data.productName}" berhasil dipasang ke naskah aktif! ✨`);
   };
 
-  const handleOpenGeneratorWithPrefilledInput = (input: string) => {
+  const handleOpenGeneratorWithPrefilledInput = (
+    input: string,
+    prefillProject?: {
+      productName?: string;
+      brandName?: string;
+      productUrl?: string;
+      referenceImage?: string;
+      referenceImages?: string[];
+      referenceRoles?: ReferenceRole[];
+      productDescription?: string;
+      keySellingPoints?: string;
+      targetAudience?: string;
+      exactLabelText?: string;
+      packagingColors?: string;
+      productShapeMaterial?: string;
+    }
+  ) => {
     setAiGeneratorInitialInput(input);
+    setAiGeneratorInitialProject(prefillProject);
     setIsAIGeneratorOpen(true);
   };
 
@@ -2691,7 +2940,32 @@ export default function HomePage() {
 
                     <button
                       type="button"
-                      onClick={() => setIsAIGeneratorOpen(true)}
+                      onClick={() => {
+                        const existingRefs =
+                          currentProject.referenceImages && currentProject.referenceImages.length > 0
+                            ? currentProject.referenceImages
+                            : currentProject.referenceImage
+                            ? [currentProject.referenceImage]
+                            : [];
+                        setAiGeneratorInitialInput(
+                          currentProject.productUrl || currentProject.productName || ''
+                        );
+                        setAiGeneratorInitialProject({
+                          productName: currentProject.productName,
+                          brandName: currentProject.brandName,
+                          productUrl: currentProject.productUrl,
+                          referenceImage: existingRefs[0],
+                          referenceImages: existingRefs.length > 0 ? existingRefs : undefined,
+                          referenceRoles: currentProject.referenceRoles,
+                          productDescription: currentProject.productDescription,
+                          keySellingPoints: currentProject.keySellingPoints,
+                          targetAudience: currentProject.targetAudience,
+                          exactLabelText: currentProject.visualBible?.exactLabelText,
+                          packagingColors: currentProject.visualBible?.packagingColors,
+                          productShapeMaterial: currentProject.visualBible?.productShapeMaterial,
+                        });
+                        setIsAIGeneratorOpen(true);
+                      }}
                       className="text-[11px] font-semibold text-purple-300 hover:text-white px-2.5 py-1 rounded-lg bg-purple-950/80 border border-purple-700/60 hover:bg-purple-900 transition-colors"
                     >
                       Generate Ulang AI
@@ -2757,6 +3031,16 @@ export default function HomePage() {
                 {/* Collapsible Visual Continuity Bible (Kunci DNA Visual Produk & Talent) */}
                 {currentProject.visualBible && (
                   <div className="pt-2 border-t border-purple-900/30 space-y-2">
+                    {currentProject.generationSource === 'smart-template' &&
+                      ((currentProject.referenceImages && currentProject.referenceImages.length > 0) ||
+                        currentProject.referenceImage) && (
+                        <div className="flex items-start gap-2 rounded-xl bg-amber-950/40 border border-amber-700/50 px-3 py-2 text-[11px] text-amber-200">
+                          <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                          <span>
+                            Storyboard ini dibuat dengan <strong>Template Lokal</strong> karena Vision AI server (<code>GEMINI_API_KEY</code>) belum aktif/terjangkau, sehingga piksel foto belum dianalisis otomatis. Buka <strong>Visual Continuity Bible</strong> di bawah untuk mengisi warna/bentuk/logo persis atau aktifkan Gemini API lalu klik <strong>Generate Ulang AI</strong>.
+                          </span>
+                        </div>
+                      )}
                     <button
                       type="button"
                       onClick={() => setIsVisualBibleOpen(!isVisualBibleOpen)}
@@ -2845,6 +3129,59 @@ export default function HomePage() {
                             onChange={(e) => handleUpdateVisualBible('negativePromptGlobal', e.target.value)}
                             className="w-full bg-[#0d1525] border border-rose-900/50 focus:border-rose-400 rounded-lg px-2 py-1 text-[11px] text-rose-200 font-mono outline-none"
                           />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Collapsible AI Adaptive Creative Direction */}
+                {currentProject.creativeDirection && (
+                  <div className="pt-2 border-t border-purple-900/30 space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsCreativeDirectionOpen(!isCreativeDirectionOpen)}
+                      className="w-full flex items-center justify-between text-left bg-[#091220] hover:bg-[#0d192c] border border-purple-800/40 rounded-xl px-3 py-2 transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <Compass className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                        <span className="text-[11px] font-bold text-purple-200">
+                          Arahan Kreatif Adaptif AI
+                        </span>
+                        <span className="text-[10px] text-slate-300 truncate max-w-md">
+                          {currentProject.creativeDirection.visualConcept}
+                        </span>
+                      </div>
+                      {isCreativeDirectionOpen ? (
+                        <ChevronUp className="w-3.5 h-3.5 text-purple-300 shrink-0" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5 text-purple-300 shrink-0" />
+                      )}
+                    </button>
+
+                    {isCreativeDirectionOpen && (
+                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 bg-[#080e1a] border border-purple-900/30 rounded-xl p-3 text-[11px]">
+                        <div>
+                          <div className="text-[10px] font-bold text-purple-300 uppercase mb-0.5">Analisis Kebutuhan</div>
+                          <p className="text-slate-300 leading-relaxed">{currentProject.creativeDirection.contentNeedsAnalysis}</p>
+                        </div>
+                        <div>
+                          <div className="text-[10px] font-bold text-purple-300 uppercase mb-0.5">Alur Storytelling</div>
+                          <p className="text-slate-300 leading-relaxed">{currentProject.creativeDirection.storytellingArc}</p>
+                        </div>
+                        <div>
+                          <div className="text-[10px] font-bold text-purple-300 uppercase mb-0.5">Gaya Visual &amp; Pacing</div>
+                          <p className="text-slate-300 leading-relaxed">{currentProject.creativeDirection.visualStyle} — {currentProject.creativeDirection.pacingStrategy}</p>
+                        </div>
+                        <div>
+                          <div className="text-[10px] font-bold text-purple-300 uppercase mb-0.5">Strategi CTA</div>
+                          <p className="text-slate-300 leading-relaxed">{currentProject.creativeDirection.ctaStrategy}</p>
+                        </div>
+                        <div className="md:col-span-2">
+                          <div className="text-[10px] font-bold text-purple-300 uppercase mb-0.5">
+                            Rasional Struktur ({currentProject.creativeDirection.recommendedSceneCount} Adegan • {currentProject.creativeDirection.recommendedDuration}s)
+                          </div>
+                          <p className="text-slate-300 leading-relaxed">{currentProject.creativeDirection.rationale}</p>
                         </div>
                       </div>
                     )}
@@ -3006,40 +3343,189 @@ export default function HomePage() {
                   )}
                 </div>
 
-                {/* Scene Reorder Hint Bar + 1-Click Continuity Audit */}
+                {/* Scene Reorder Hint Bar + AI Refinement & Continuity Audit */}
                 {currentProject.scenes.length > 0 && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 px-1">
-                    {currentProject.scenes.length > 1 ? (
-                      <span className="flex items-center gap-1.5">
-                        <GripVertical className="w-3.5 h-3.5 text-purple-400 shrink-0" />
-                        <span>Seret ikon pegangan di pojok kiri atas kartu untuk mengatur ulang urutan adegan</span>
-                      </span>
-                    ) : (
-                      <span className="text-slate-500">1 adegan aktif</span>
-                    )}
-                    <div className="flex items-center gap-2.5 ml-auto">
-                      <button
-                        type="button"
-                        onClick={handleAuditContinuity}
-                        disabled={isAuditingContinuity}
-                        className="flex items-center gap-1.5 text-[11px] font-bold bg-indigo-950/80 hover:bg-indigo-900/80 text-indigo-200 border border-indigo-500/40 px-3 py-1.5 rounded-xl transition-all active:scale-95 disabled:opacity-60 cursor-pointer"
-                        title="Audit & selaraskan variasi kamera, transisi pose (Start → End), dan pengunci Visual Bible di seluruh adegan"
-                      >
-                        {isAuditingContinuity ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-300" />
-                        ) : (
-                          <Link2 className="w-3.5 h-3.5 text-indigo-400" />
-                        )}
-                        <span>
-                          {isAuditingContinuity
-                            ? 'Menyelaraskan Kontinuitas...'
-                            : 'Selaraskan Kontinuitas Semua Adegan'}
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 px-1">
+                      {currentProject.scenes.length > 1 ? (
+                        <span className="flex items-center gap-1.5">
+                          <GripVertical className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                          <span>Seret ikon pegangan di pojok kiri atas kartu untuk mengatur ulang urutan adegan</span>
                         </span>
-                      </button>
-                      <span className="font-mono tabular-nums text-slate-500 hidden sm:inline">
-                        {currentProject.scenes.length} adegan
-                      </span>
+                      ) : (
+                        <span className="text-slate-500">1 adegan aktif</span>
+                      )}
+                      <div className="flex items-center flex-wrap gap-2 ml-auto">
+                        {previousProjectSnapshot && (
+                          <button
+                            type="button"
+                            onClick={handleUndoRefinement}
+                            className="flex items-center gap-1.5 text-[11px] font-bold bg-[#141b2c] hover:bg-[#1e2840] text-amber-300 border border-amber-500/40 px-3 py-1.5 rounded-xl transition-all cursor-pointer"
+                            title="Kembalikan storyboard ke versi sebelum AI Refinement terakhir"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>Undo Refinement</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsRefineOpen((prev) => !prev);
+                            setRefineError(null);
+                          }}
+                          className={`flex items-center gap-1.5 text-[11px] font-bold px-3 py-1.5 rounded-xl border transition-all active:scale-95 cursor-pointer ${
+                            isRefineOpen
+                              ? 'bg-purple-600 text-white border-purple-400 shadow-md'
+                              : 'bg-purple-950/80 hover:bg-purple-900/80 text-purple-200 border-purple-500/50'
+                          }`}
+                          title="Sempurnakan keseluruhan storyboard dengan AI tanpa mengubah identitas produk & referensi visual"
+                        >
+                          <Wand2 className="w-3.5 h-3.5" />
+                          <span>AI Refinement</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleAuditContinuity}
+                          disabled={isAuditingContinuity}
+                          className="flex items-center gap-1.5 text-[11px] font-bold bg-indigo-950/80 hover:bg-indigo-900/80 text-indigo-200 border border-indigo-500/40 px-3 py-1.5 rounded-xl transition-all active:scale-95 disabled:opacity-60 cursor-pointer"
+                          title="Audit & selaraskan variasi kamera, transisi pose (Start → End), dan pengunci Visual Bible di seluruh adegan"
+                        >
+                          {isAuditingContinuity ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-300" />
+                          ) : (
+                            <Link2 className="w-3.5 h-3.5 text-indigo-400" />
+                          )}
+                          <span>
+                            {isAuditingContinuity
+                              ? 'Menyelaraskan Kontinuitas...'
+                              : 'Selaraskan Kontinuitas Semua Adegan'}
+                          </span>
+                        </button>
+                        <span className="font-mono tabular-nums text-slate-500 hidden sm:inline">
+                          {currentProject.scenes.length} adegan
+                        </span>
+                      </div>
                     </div>
+
+                    {/* AI Refinement Workspace Drawer */}
+                    {isRefineOpen && (
+                      <div className="bg-[#0e1422] border border-purple-500/50 rounded-2xl p-4 space-y-3 shadow-xl">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#1c273e] pb-2.5">
+                          <div>
+                            <h3 className="text-xs font-bold text-white flex items-center gap-1.5">
+                              <Wand2 className="w-4 h-4 text-purple-400" />
+                              <span>AI Refinement — Penyempurnaan Cerdas Storyboard</span>
+                            </h3>
+                            <p className="text-[11px] text-slate-400 mt-0.5">
+                              Identitas produk ({currentProject.productName || 'Produk'}) dan maksud semua foto referensi visual dikunci otomatis selama penyempurnaan.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setIsRefineOpen(false)}
+                            className="self-end sm:self-auto text-slate-400 hover:text-white p-1 rounded-lg hover:bg-[#1a2338]"
+                            aria-label="Tutup panel AI Refinement"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        {/* Focus Tabs */}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {(
+                            [
+                              { id: 'all', label: 'Menyeluruh' },
+                              { id: 'hook_story', label: 'Hook & Storytelling' },
+                              { id: 'visual_camera', label: 'Visual, Komposisi & Angle' },
+                              { id: 'vo_cta', label: 'VO & CTA Natural' },
+                              { id: 'pacing_duration', label: 'Pacing & Jumlah Adegan' },
+                              { id: 'prompts', label: 'Prompt Video AI' },
+                            ] as const
+                          ).map((tab) => (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => setRefinementFocus(tab.id)}
+                              className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border transition-all cursor-pointer ${
+                                refinementFocus === tab.id
+                                  ? 'bg-purple-600 text-white border-purple-400'
+                                  : 'bg-[#141b2b] text-slate-400 border-[#23304d] hover:text-slate-200'
+                              }`}
+                            >
+                              {tab.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        {/* Quick Prompt Suggestions */}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[10px] font-semibold text-slate-400">Ide Cepat:</span>
+                          {[
+                            'Pertajam hook Adegan 1 agar lebih emosional dan bikin penasaran',
+                            'Buat dialog VO terasa seperti curhat sahabat, bukan iklan kaku',
+                            'Perkaya komposisi kamera, transisi antar adegan, dan detail tekstur produk',
+                            'Padatkan ritme jadi lebih cepat dan punchy tanpa memotong inti pesan',
+                          ].map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() => setRefinementInstruction(preset)}
+                              className="text-[10px] text-purple-200 bg-purple-950/50 hover:bg-purple-900/60 border border-purple-700/40 px-2 py-1 rounded-lg transition-colors cursor-pointer text-left"
+                            >
+                              {preset}
+                            </button>
+                          ))}
+                        </div>
+
+                        {/* Instruction Input + Submit */}
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <textarea
+                            rows={2}
+                            value={refinementInstruction}
+                            onChange={(e) => {
+                              setRefinementInstruction(e.target.value);
+                              if (refineError) setRefineError(null);
+                            }}
+                            placeholder="Tuliskan arahan penyempurnaan... (Misal: Ubah alur jadi lebih storytime hangat, pertegas detail kemasan di adegan tengah, perkuat CTA akhir)"
+                            className="flex-1 bg-[#090d17] border border-[#23304d] focus:border-purple-500 rounded-xl px-3 py-2 text-xs text-slate-100 placeholder-slate-500 outline-none resize-y"
+                          />
+                          <button
+                            type="button"
+                            disabled={isRefining || !refinementInstruction.trim()}
+                            onClick={() => void handleRefineStoryboard()}
+                            className="sm:w-48 shrink-0 flex items-center justify-center gap-2 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                          >
+                            {isRefining ? (
+                              <>
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                                <span>Menyempurnakan...</span>
+                              </>
+                            ) : (
+                              <>
+                                <Sparkles className="w-4 h-4" />
+                                <span>Sempurnakan AI</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+
+                        {refineError && (
+                          <div className="flex items-center gap-2 p-2.5 rounded-xl bg-rose-950/60 border border-rose-600/40 text-xs text-rose-200">
+                            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                            <span>{refineError}</span>
+                          </div>
+                        )}
+
+                        {currentProject.lastRefinementSummary && !refineError && (
+                          <div className="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-950/40 border border-emerald-700/40 text-[11px] text-emerald-200">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                            <span>Terakhir disempurnakan: {currentProject.lastRefinementSummary}</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -3242,11 +3728,15 @@ export default function HomePage() {
       {isAIGeneratorOpen && (
         <AIGeneratorModal
           isOpen={isAIGeneratorOpen}
-          onClose={() => setIsAIGeneratorOpen(false)}
+          onClose={() => {
+            setIsAIGeneratorOpen(false);
+            setAiGeneratorInitialProject(undefined);
+          }}
           currentCategoryName={activeCategory.name}
           onGenerate={handleGenerateStoryboard}
           isGenerating={isGeneratingAI}
           initialSmartInput={aiGeneratorInitialInput}
+          initialProject={aiGeneratorInitialProject}
         />
       )}
 

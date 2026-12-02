@@ -33,10 +33,23 @@ export interface TalentKitPreset {
   createdAt: string;
 }
 
+export interface CreativeDirection {
+  contentNeedsAnalysis: string;
+  visualConcept: string;
+  storytellingArc: string;
+  pacingStrategy: string;
+  visualStyle: string;
+  ctaStrategy: string;
+  recommendedDuration: number;
+  recommendedSceneCount: number;
+  rationale: string;
+}
+
 export interface Scene {
   id: string;
   order: number;
   cameraAngle: string;
+  compositionFraming?: string;
   visualAction: string;
   popupText: string;
   soundEffect: string;
@@ -131,10 +144,16 @@ export interface StoryboardProject {
   referenceImages?: string[]; // Multi-gambar referensi visual (untuk pembuatan storyboard & Google Flow)
   referenceRoles?: ReferenceRole[]; // Peran masing-masing gambar referensi sejajar index
   visualBible?: VisualContinuityBible; // DNA visual tetap (warna, label, talent, lighting) pengunci konsistensi
+  creativeDirection?: CreativeDirection; // Arahan konsep visual, storytelling, pacing & strategi CTA adaptif AI
+  generationSource?: 'gemini' | 'smart-template';
+  lastRefinementSummary?: string;
   characterReferenceImage?: string; // Foto karakter tersimpan di Motion Control
   characterReferenceName?: string;
   productDescription?: string; // Deskripsi produk
   keySellingPoints?: string; // Parameter UGC / USP
+  videoGoal?: string; // Tujuan video (konversi, edukasi, awareness, soft selling, demo, dll)
+  creativeBrief?: string; // Brief bebas atau arahan khusus pengguna
+  autoCreativeMode?: boolean; // Mode keputusan kreatif adaptif AI tanpa terpaku template
   persona?: UGCPersona; // Persona talent
   personaExplanation?: string; // Penjelasan alasan pemilihan persona talent
   tone?: string; // Voice tone
@@ -161,17 +180,23 @@ export interface AIGenerateParams {
   referenceImage?: string;
   referenceImages?: string[];
   referenceRoles?: ReferenceRole[];
+  exactLabelText?: string;
+  packagingColors?: string;
+  productShapeMaterial?: string;
   productDescription?: string;
   targetAudience?: string;
   keySellingPoints?: string;
+  videoGoal?: string;
+  creativeBrief?: string;
+  autoCreativeMode?: boolean;
   persona?: UGCPersona;
   personaExplanation?: string;
   tone: string;
   cameraAngleStyle?: string;
   cameraStyleExplanation?: string;
   preferredCameraAngles?: string[];
-  targetDuration: number;
-  targetSceneCount?: number;
+  targetDuration: number; // 0 = AI tentukan otomatis
+  targetSceneCount?: number; // 0 = AI tentukan otomatis
   targetPlatform: string;
   language: 'id' | 'en';
   physicsConsistencyCheck?: boolean;
@@ -185,6 +210,8 @@ export interface AutoDetectResult {
   referenceImages?: string[];
   referenceRoles?: ReferenceRole[];
   exactLabelText?: string;
+  packagingColors?: string;
+  productShapeMaterial?: string;
   extractedPainPoints?: string[];
   category: string;
   productDescription: string;

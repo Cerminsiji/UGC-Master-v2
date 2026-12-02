@@ -25,6 +25,7 @@ import {
   X,
   Link2,
   ShieldAlert,
+  Frame,
 } from 'lucide-react';
 import type { DraggableAttributes } from '@dnd-kit/core';
 import type { SyntheticListenerMap } from '@dnd-kit/core/dist/hooks/utilities';
@@ -465,6 +466,21 @@ export const SceneCard: React.FC<SceneCardProps> = ({
                 className="w-full bg-[#0c101a] border border-[#202c44] focus:border-purple-500 rounded-xl px-3 py-1.5 text-xs text-slate-100 placeholder-slate-500 outline-none transition-colors leading-relaxed resize-y"
               />
             </div>
+          </div>
+
+          {/* Composition & 9:16 Framing */}
+          <div>
+            <label className="flex items-center gap-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
+              <Frame className="w-3 h-3 text-indigo-400" />
+              <span>Komposisi &amp; Framing Layar 9:16</span>
+            </label>
+            <input
+              type="text"
+              value={scene.compositionFraming || ''}
+              onChange={(e) => handleChange('compositionFraming', e.target.value)}
+              placeholder="e.g. Rule of Thirds — subjek di sepertiga tengah, ruang aman UI caption di 25% terbawah"
+              className="w-full bg-[#0c101a] border border-[#202c44] focus:border-indigo-500 rounded-xl px-3 py-1.5 text-xs text-indigo-200 placeholder-slate-500 outline-none transition-colors"
+            />
           </div>
 
           {/* On-screen Popup Text */}

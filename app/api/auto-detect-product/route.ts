@@ -118,7 +118,7 @@ ${mergedGallery.length > 0 ? `Jumlah Foto Produk Terlampir/Terscraping: ${merged
 
 ATURAN UTAMA:
 1. DILARANG KERAS menghasilkan nama generik seperti "Produk Unggulan Pilihan", "Produk Pilihan", atau "Produk Ini" jika input, foto kemasan, atau URL memuat indikasi nama barang.
-2. VISION OCR KEMASAN: Jika ada foto produk terlampir, baca teks merek, varian, ukuran (ml/gr), atau klaim persis pada label kemasan lalu tulis di field "exactLabelText".
+2. VISION OCR & INSPEKSI FISIK FOTO: Jika ada foto produk terlampir, baca teks merek/logo/angka layar persis pada produk lalu tulis di "exactLabelText", serta deskripsikan warna dominan + aksen logam/trim di "packagingColors" dan siluet bentuk + tombol + layar/fitur fisik persis di "productShapeMaterial".
 3. EKSTRAKSI PAIN POINT / ULASAN PEMBELI: Jika input atau deskripsi memuat keluhan konsumen, keraguan pembeli, atau masalah kulit/rumah tangga, ekstrak 2-4 poin singkat ke array "extractedPainPoints" dan jadikan solusi nya di "keySellingPoints".
 4. Jika ada nama brand resmi, cantumkan brand di "brandName" dan nama produk lengkap di "productName".
 5. Bersihkan kata-kata sampah marketplace seperti "Jual", "Beli", "Termurah", "Original 100%", "Bebas Ongkir", "COD", "Ready Stock".
@@ -161,22 +161,24 @@ ${voiceTonesListText}
 Tugas Anda:
 1. productName: Nama produk bersih & spesifik.
 2. brandName: Merk resmi jika terdeteksi.
-3. exactLabelText: Teks label persis pada kemasan (hasil Vision OCR foto jika ada, atau nama produk + ukuran).
-4. category: Pilih 1 persis dari ${UGC_CATEGORIES.length} kategori di atas.
-5. productDescription: Deskripsi produk menarik & ringkas.
-6. targetAudience: Target audiens spesifik.
-7. keySellingPoints: Poin keunggulan utama (USP) yang persuasif & aman regulasi.
-8. extractedPainPoints: Array 2-4 poin keluhan / masalah audiens yang diselesaikan produk ini.
-9. tone: Pilih 1 nama Voice Tone PERSIS dari daftar di atas.
-10. targetPlatform: Platform cocok ("TikTok Shop", "Tokopedia", "Shopee Video", "Instagram Reels", "YouTube Shorts").
-11. targetDuration: Rekomendasi durasi integer (15, 30, 45, atau 60).
-12. detectedTags: Array 3-5 kata kunci relevan.
-13. detectionSummary: Ringkasan 1 kalimat hasil ekstraksi.
-14. persona: Pilih 1 persona paling ideal dari 24 daftar di atas.
-15. personaExplanation: 1 kalimat alasan pemilihan persona.
-16. cameraAngleStyle: Pilih 1 nama Gaya Kamera PERSIS dari daftar di atas.
-17. cameraStyleExplanation: 1 kalimat alasan gaya sudut kamera.
-18. preferredCameraAngles: Array 3-5 sudut kamera spesifik.`;
+3. exactLabelText: Teks label/logo/display persis pada produk (hasil Vision OCR foto jika ada, misal "VND, AIR VOLUME 100 POWER").
+4. packagingColors: Deskripsi warna bodi/kemasan & aksen material persis sesuai foto (misal "deep matte navy blue body, glossy black circular display hub, metallic rose-gold buttons & bottom ring").
+5. productShapeMaterial: Deskripsi bentuk siluet fisik, tombol, layar/komponen & material sesuai foto agar AI video tidak mengubah bentuk produk.
+6. category: Pilih 1 persis dari ${UGC_CATEGORIES.length} kategori di atas.
+7. productDescription: Deskripsi produk menarik & ringkas sesuai wujud fisik aslinya.
+8. targetAudience: Target audiens spesifik.
+9. keySellingPoints: Poin keunggulan utama (USP) yang persuasif & aman regulasi.
+10. extractedPainPoints: Array 2-4 poin keluhan / masalah audiens yang diselesaikan produk ini.
+11. tone: Pilih 1 nama Voice Tone PERSIS dari daftar di atas.
+12. targetPlatform: Platform cocok ("TikTok Shop", "Tokopedia", "Shopee Video", "Instagram Reels", "YouTube Shorts").
+13. targetDuration: Rekomendasi durasi integer (15, 30, 45, atau 60).
+14. detectedTags: Array 3-5 kata kunci relevan.
+15. detectionSummary: Ringkasan 1 kalimat hasil ekstraksi.
+16. persona: Pilih 1 persona paling ideal dari 24 daftar di atas.
+17. personaExplanation: 1 kalimat alasan pemilihan persona.
+18. cameraAngleStyle: Pilih 1 nama Gaya Kamera PERSIS dari daftar di atas.
+19. cameraStyleExplanation: 1 kalimat alasan gaya sudut kamera.
+20. preferredCameraAngles: Array 3-5 sudut kamera spesifik.`;
 
   const config = {
     responseMimeType: 'application/json',
@@ -186,6 +188,8 @@ Tugas Anda:
         productName: { type: Type.STRING },
         brandName: { type: Type.STRING },
         exactLabelText: { type: Type.STRING },
+        packagingColors: { type: Type.STRING },
+        productShapeMaterial: { type: Type.STRING },
         category: { type: Type.STRING },
         productDescription: { type: Type.STRING },
         targetAudience: { type: Type.STRING },
@@ -213,6 +217,9 @@ Tugas Anda:
       },
       required: [
         'productName',
+        'exactLabelText',
+        'packagingColors',
+        'productShapeMaterial',
         'category',
         'productDescription',
         'targetAudience',

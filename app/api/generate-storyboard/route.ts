@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Type } from '@google/genai';
-import type { ReferenceRole, VisualContinuityBible } from '@/types';
+import { ThinkingLevel, Type } from '@google/genai';
+import type { CreativeDirection, ReferenceRole, VisualContinuityBible } from '@/types';
 import {
   generateWithFallback,
   parseSafeJson,
@@ -18,31 +18,40 @@ import {
   getReferenceRoleLabel,
   selectSceneReferenceIndexes,
   formatReferenceTagsForScene,
+  resolveAdaptiveCreativeMetrics,
 } from '@/lib/gemini-ugc';
 
 async function handleGenerateStoryboardRequest(body: any) {
   try {
     const {
-      category = 'Before & After',
+      category = 'Auto (AI Tentukan)',
       productName = 'Produk Unggulan',
       brandName = '',
       referenceImage: rawReferenceImage = '',
       referenceImages: rawReferenceImages = [],
       referenceRoles: rawReferenceRoles = [],
       referenceImageCount = 0,
+      exactLabelText: inputExactLabelText = '',
+      packagingColors: inputPackagingColors = '',
+      productShapeMaterial: inputProductShapeMaterial = '',
+      _imagesStrippedInTransport = false,
       productDescription = '',
-      targetAudience = 'Pengguna TikTok / Reels usia 18-35 tahun',
+      targetAudience = '',
       keySellingPoints = '',
-      persona = 'Wanita Muda / Gen Z',
+      videoGoal = 'Auto (AI Tentukan)',
+      creativeBrief = '',
+      autoCreativeMode = true,
+      persona = 'Auto / Sesuai Produk',
       tone = 'Santai, Mengalir & Natural (Teman Curhat)',
       cameraAngleStyle = 'Dinamis & Multi-Angle (Viral Fast-Cut)',
       preferredCameraAngles = [],
-      targetDuration = 30,
+      targetDuration = 0,
       targetSceneCount = 0,
       language = 'id',
       physicsConsistencyCheck = true,
     } = body || {};
     const enforcePhysicsCheck = physicsConsistencyCheck !== false;
+    const isAdaptiveMode = autoCreativeMode !== false;
 
     const allReferenceImages: string[] = Array.isArray(rawReferenceImages) && rawReferenceImages.length > 0
       ? rawReferenceImages.filter(Boolean)
@@ -57,6 +66,21 @@ async function handleGenerateStoryboardRequest(body: any) {
       const candidate = Array.isArray(rawReferenceRoles) ? rawReferenceRoles[idx] : undefined;
       if (candidate && validRoleSet.has(candidate)) return candidate as ReferenceRole;
       return idx === 0 ? 'product' : 'detail';
+    });
+
+    console.info('[api/generate-storyboard] Payload reference check:', {
+      productName,
+      incomingRefsCount: allReferenceImages.length,
+      totalRefCount,
+      normalizedRoles,
+      imagesStrippedInTransport: Boolean(_imagesStrippedInTransport),
+      refKinds: allReferenceImages.map((img) =>
+        typeof img === 'string'
+          ? img.startsWith('data:image/')
+            ? `data-url(${img.slice(0, 32)}..., len=${img.length})`
+            : img.slice(0, 60)
+          : typeof img
+      ),
     });
 
     const referenceInventoryLines =
@@ -78,180 +102,195 @@ async function handleGenerateStoryboardRequest(body: any) {
     const isShopee = platform.toLowerCase().includes('shopee');
     const isTikTok = platform.toLowerCase().includes('tiktok');
 
-    const sceneCountText = targetSceneCount && targetSceneCount >= 2 && targetSceneCount <= 9
-      ? `WAJIB BUAT TEPAT ${targetSceneCount} ADEGAN (meskipun durasi hanya ${targetDuration} detik, buat ${targetSceneCount} adegan bergaya fast-cut mikro yang dinamis!).`
-      : `Buat 5 sampai 7 adegan yang proporsional, kaya, dan variatif agar alur video memikat dan tidak monoton.`;
+    const numericTargetDuration = Number(targetDuration) || 0;
+    const numericTargetSceneCount = Number(targetSceneCount) || 0;
 
-    const cameraInstructions = preferredCameraAngles && preferredCameraAngles.length > 0
-      ? `ATURAN KHUSUS SUDUT KAMERA (CAMERA ANGLE):
+    const durationDirective =
+      numericTargetDuration > 0
+        ? `Target Durasi Total: ${numericTargetDuration} detik (total penjumlahan duration tiap adegan mendekati ${numericTargetDuration} detik).`
+        : `Target Durasi Total: AUTO (BEBAS ADAPTIF — analisis kompleksitas produk, tujuan video "${videoGoal}", kategori, dan audiens untuk menentukan durasi total paling ideal antara 15 hingga 45 detik agar pesan efektif tanpa terasa terburu-buru atau bertele-tele).`;
+
+    const sceneCountText =
+      numericTargetSceneCount >= 2 && numericTargetSceneCount <= 9
+        ? `WAJIB BUAT TEPAT ${numericTargetSceneCount} ADEGAN${numericTargetDuration > 0 ? ` (sesuaikan pacing dalam ${numericTargetDuration} detik)` : ''}.`
+        : `Jumlah Adegan: AUTO (BEBAS ADAPTIF — tentukan sendiri jumlah adegan terbaik antara 3 sampai 8 adegan yang paling sesuai dengan storytelling arc dan ritme konten, jangan terpaku pola statis 5-6 adegan bila konsep menuntut lebih ringkas atau lebih kaya).`;
+
+    const cameraInstructions =
+      preferredCameraAngles && preferredCameraAngles.length > 0 && !isAdaptiveMode
+        ? `ATURAN SUDUT KAMERA (CAMERA ANGLE):
 Gaya Utama: "${cameraAngleStyle}".
-WAJIB prioritaskan dan variasikan pilihan sudut kamera berikut di setiap adegan: ${preferredCameraAngles.join(', ')}.
-PENTING: Setiap adegan harus memiliki field cameraAngle yang spesifik (misal: 'POV / Handheld (First-Person)', 'Extreme Close-up / Macro (Tekstur & Detail)', 'Over the Shoulder (OTS)', 'Front Camera / Selfie Mode (Curhat Langsung)', 'Low Angle (Hero / Powerful)', 'Flat Lay / Top-down (Meja Estetik)'). Jangan gunakan sudut yang sama beruntun!`
-      : `ATURAN KHUSUS SUDUT KAMERA (CAMERA ANGLE):
-Gaya Utama Komposisi Kamera: "${cameraAngleStyle}".
-Sesuaikan sudut kamera di setiap adegan dengan gaya ini secara sinematik vertikal (9:16 TikTok/Reels/Shorts). Berikan variasi sudut yang hidup dan dinamis (misal: POV / Handheld, Close-up Macro, Over the Shoulder, Front Camera / Selfie, Low Angle Hero, Flat Lay).`;
+Prioritaskan pilihan sudut kamera berikut di setiap adegan: ${preferredCameraAngles.join(', ')}. Jangan gunakan sudut yang sama beruntun.`
+        : `ATURAN SUDUT KAMERA & KOMPOSISI ADAPTIF:
+Preferensi Awal Gaya Kamera: "${cameraAngleStyle}".
+${preferredCameraAngles && preferredCameraAngles.length > 0 ? `Referensi sudut kamera aktif: ${preferredCameraAngles.join(', ')}.` : ''}
+${isAdaptiveMode ? 'Karena Mode Kreatif Adaptif aktif, kamu BEBAS memilih dan mengombinasikan variasi angle kamera & komposisi framing 9:16 paling kuat (misal POV, Macro Tekstur, OTS, Low-Angle Hero, Walk-and-Talk, Match-Cut, Top-Down Flat Lay, 0.5x Ultra-Wide) yang benar-benar cocok dengan produk & pesan tiap adegan.' : 'Variasikan sudut kamera yang hidup dan jangan berulang berturut-turut.'}`;
 
-    const productBrief = `PRODUK YANG DIPROMOSIKAN:
+    const resolvedAudience = targetAudience?.trim()
+      ? targetAudience.trim()
+      : `AI Tentukan Otomatis (analisis audiens paling potensial untuk "${productName}" di ${platform})`;
+
+    const productBrief = `DATA INPUT PENGGUNA & PRODUK:
 - Nama Produk: "${productName}" ${brandName ? `(Brand: "${brandName}")` : ''}
-- Deskripsi: "${productDescription || '-'}"
-- Keunggulan Utama (USP): "${keySellingPoints || 'Kualitas terjamin, hasil nyata terbukti'}"
+- Deskripsi Produk: "${productDescription || 'Analisis langsung dari nama produk & foto referensi terlampir'}"
+- Keunggulan Utama / USP: "${keySellingPoints || 'Identifikasi value utama paling relevan dari produk & foto referensi'}"
+- Tujuan Video (Video Goal): "${videoGoal}"
+- Brief / Arahan Kreatif Tambahan Pengguna: "${creativeBrief || '-'}"
+- Kategori Awal: "${category}"
+- Target Audiens: "${resolvedAudience}"
 - Referensi Gambar Produk (Google Flow Reference Image): "${referenceImage || `Visual kemasan dan fisik asli produk ${productName}`}"`;
 
     const isHandsOnly =
       (cameraAngleStyle && (cameraAngleStyle.toLowerCase().includes('hand') || cameraAngleStyle.toLowerCase().includes('tangan'))) ||
       (persona && persona.toLowerCase().includes('tangan')) ||
+      (creativeBrief && /faceless|tanpa wajah|tanpa muka|hanya tangan|hands[- ]?only/i.test(creativeBrief)) ||
       (preferredCameraAngles && preferredCameraAngles.some((a: string) => a.toLowerCase().includes('tangan') || a.toLowerCase().includes('hand')));
 
     const chosenHookArchetype = pickDynamicHookArchetype(category, productName);
 
+    const creativeAutonomyDirective = `
+=== OTAK KREATIF ADAPTIF AI (ANTI-TEMPLATE STATIS) ===
+- JANGAN terpaku pada satu template kaku atau struktur iklan klise. Perlakukan input pengguna di atas sebagai brief strategis dari klien.
+- LANGKAH WAJIB PERTAMA: Analisis kebutuhan konten secara menyeluruh (kategori produk, tingkat awareness audiens, tujuan video "${videoGoal}", konteks platform "${platform}", brief khusus "${creativeBrief || 'tidak ada'}", serta bukti visual dari foto referensi).
+- Tuangkan keputusan kreatifmu ke object \`creativeDirection\` terlebih dahulu: tentukan konsep visual paling menjual, alur storytelling organik (misal: Visual Shock → Micro-Demo → Proof, atau Mini-Storytime → Empathy → Trust, atau Sensory ASMR → Detail Material → CTA), gaya visual & lighting, strategi pacing, strategi CTA yang terasa alami (bukan tempelan paksa), serta alasan rasional (\`rationale\`) kenapa jumlah adegan & total durasi tersebut dipilih.
+- Setiap adegan WAJIB memiliki \`compositionFraming\` yang jelas (pengaturan tata letak subjek 9:16, depth of field, ruang aman teks/UI TikTok/Shopee/Reels di sepertiga atas/bawah, dan titik fokus mata penonton).`;
+
     const rdHookInstruction = `
-=== RISET & PENGEMBANGAN (R&D) HOOK ADEGAN 1 — ANTI-MONOTON & ANTI "3 ALASAN" & ANTI "STOP SCROLLING" ===
-- Arketipe Hook Terpilih: "${chosenHookArchetype.name}" (${chosenHookArchetype.psychology})
-- Arahan R&D Adegan 1: ${chosenHookArchetype.promptDirective}
-- LARANGAN MUTLAK 1 (ANTI LISTICLE & ANTI "3 ALASAN"): DILARANG KERAS membuat hook pembuka bertipe listicle monoton seperti "3 alasan kenapa...", "3 alasan wajib punya...", "Ini 3 alasan...", "3 hal yang bikin...", atau format menghitung poin/jari di Adegan 1! Format "3 alasan" sudah usang, klise, dan membuat audiens bosan.
-- LARANGAN MUTLAK 2 (ANTI "STOP SCROLLING"): DILARANG KERAS memulai Adegan 1 dengan kalimat klise yang monoton seperti "Stop scrolling!", "Jangan skip dulu!", "Tunggu dulu jangan di-scroll!", atau aksi visual klise "gesture tangan menyetop layar"!
-- SEBAGAI GANTINYA: Adegan 1 WAJIB langsung masuk secara alami, organik, dan emosional ke substansi produk "${productName}" sesuai arketipe "${chosenHookArchetype.name}" (misal: visual shock hasil nyata sebelum/sesudah, empati masalah spesifik sehari-hari, rasa penasaran misterius / curiosity gap, cerita pengalaman nyata ditanya orang kantor, uji klaim ekstrem tanpa cut di depan lensa, atau reverse psychology peringatan anti-nyesel).`;
+=== RISET HOOK ADEGAN 1 — NATURAL, KONTEKSTUAL & ANTI-KLISE ===
+- Referensi Psikologi Hook (bisa diadaptasi bebas sesuai konsep terbaik): "${chosenHookArchetype.name}" (${chosenHookArchetype.psychology}).
+- LARANGAN MUTLAK: DILARANG KERAS memulai Adegan 1 dengan kalimat klise "Stop scrolling!", "Jangan skip dulu!", "Tunggu dulu jangan di-scroll!", gesture tangan menyetop layar, atau format listicle usang "3 alasan kenapa/wajib punya...".
+- Masuklah secara organik ke momen nyata, detail sensorik, konflik spesifik audiens, atau rasa penasaran tajam yang relevan dengan "${productName}" dan tujuan "${videoGoal}".`;
 
     const handsOnlyInstruction = isHandsOnly
       ? `\nATURAN MUTLAK KAMERA HANYA TANGAN SAJA (FACELESS UGC - 100% TANPA WAJAH):
 - Kamera HANYA merekam gerakan tangan dan interaksi produk (unboxing, membuka segel, memegang kemasan, mengoleskan tekstur/swatch, menunjuk ${isShopee ? 'keranjang oren' : (isTikTok ? 'keranjang kuning atau keranjang di bawah' : 'keranjang di bawah')}).
 - DILARANG KERAS memunculkan wajah, ekspresi muka, tatapan mata, atau kepala talent di dalam deskripsi adegan visualAction!
-- Semua visualAction WAJIB diawali dengan aksi tangan (misal: "Tangan talent memegang...", "Kamera menyorot tangan talent yang sedang...", "Tangan talent mengoles tekstur produk di atas meja estetik...").`
+- Semua visualAction WAJIB berpusat pada gerakan tangan yang ergonomis dan alami.`
       : '';
 
     const platformCtaRule = isShopee
-      ? `\n=== ATURAN MUTLAK CTA & NARASI PLATFORM SHOPEE (ANTI KERANANG KUNING) ===
-- Target Platform saat ini: SHOPEE (${platform}).
-- WAJIB gunakan istilah "Keranjang Oren" (Orange Cart) ATAU kalimat global seperti "Klik keranjang di bawah" / "keranjang di bawah".
-- DILARANG KERAS menyebut atau menulis "keranjang kuning"! Jika target Shopee, sebutan kuning adalah kesalahan fatal.
-- Voiceover (dialogVO) adegan penutup / CTA: "Langsung checkout di keranjang oren ya!", "Mumpung lagi promo & free ongkir, klik keranjang oren sekarang!", atau "Langsung klik keranjang di bawah ya!"
-- Floating / Pop-up Text (popupText): "KLIK KERANJANG OREN SEKARANG! 🛒👇", "CEK KERANJANG OREN DI BAWAH! 🛒👇", atau "KLIK KERANJANG DI BAWAH! 🛒👇"
-- Narasi Aksi Visual (visualAction): Talent menunjuk ke arah pojok kiri bawah ke arah keranjang oren Shopee / menunjuk keranjang di bawah.`
-      : (isTikTok
-        ? `\n=== ATURAN CTA & NARASI PLATFORM TIKTOK SHOP ===
-- Target Platform saat ini: TIKTOK SHOP (${platform}).
-- Gunakan istilah "Keranjang Kuning" ATAU kalimat global seperti "Klik keranjang di bawah" / "Cek keranjang di bawah sekarang".
-- Voiceover (dialogVO) CTA: "Langsung klik keranjang kuning ya!" atau "Langsung klik keranjang di bawah ya!"
-- Floating / Pop-up Text (popupText): "CEK KERANJANG KUNING SEKARANG! 🛒👇" atau "KLIK KERANJANG DI BAWAH! 🛒👇"
-- Narasi Aksi Visual (visualAction): Talent menunjuk ke arah keranjang kuning / keranjang di bawah.`
-        : `\n=== ATURAN CTA & NARASI PLATFORM GLOBAL (${platform}) ===
-- Target Platform saat ini: ${platform}.
-- WAJIB gunakan kalimat global / universal: "Klik keranjang di bawah", "Cek keranjang di bawah", "Checkout lewat keranjang di bawah ya!"
-- DILARANG menyebut keranjang kuning untuk platform ini.
-- Floating / Pop-up Text (popupText): "KLIK KERANJANG DI BAWAH SEKARANG! 🛒👇"
-- Narasi Aksi Visual (visualAction): Talent menunjuk ke arah keranjang di bawah.`);
+      ? `\n=== ATURAN MUTLAK CTA PLATFORM SHOPEE ===
+- Target Platform: SHOPEE (${platform}).
+- WAJIB gunakan istilah "Keranjang Oren" ATAU "Klik keranjang di bawah". DILARANG KERAS menyebut "keranjang kuning"!
+- Sesuaikan gaya bahasa CTA dengan tujuan video (${videoGoal}) agar persuasif tanpa terasa seperti robot.`
+      : isTikTok
+      ? `\n=== ATURAN CTA PLATFORM TIKTOK SHOP ===
+- Target Platform: TIKTOK SHOP (${platform}).
+- Gunakan istilah "Keranjang Kuning" ATAU "Klik keranjang di bawah" secara natural sesuai gaya storytelling video.`
+      : `\n=== ATURAN CTA PLATFORM (${platform}) ===
+- Target Platform: ${platform}.
+- Gunakan CTA kontekstual platform: "Klik keranjang di bawah", "Cek link di bawah/bio", atau ajakan simpan/share yang sesuai tujuan "${videoGoal}". Dilarang menyebut keranjang kuning.`;
 
     const physicalLawsAndLightingMandate = enforcePhysicsCheck
       ? `
-=== PHYSICS CONSISTENCY CHECK MODULE (ANTI-FLOATY MOTION & AUTHENTIC PHYSICS ENFORCEMENT) ===
-Semua deskripsi visualAction dan googleFlowPrompt WAJIB lolos "Physics Consistency Check" guna mencegah artefak gerakan melayang (floaty/zero-G motion) yang memicu detektor AI:
-1. REALISTIC MASS INERTIA (INERSIA MASSA & GRAVITASI NYATA):
-   - Produk "${productName}" memiliki bobot, inersia, dan momentum fisik nyata (realistic mass inertia). Benda padat tidak pernah melayang, berhenti mendadak tanpa gaya, atau bergerak tanpa gravitasi.
-   - Setiap perpindahan produk (diangkat, diletakkan di meja, digoyang) harus menampakkan akselerasi dan deselerasi wajar sesuai massa benda.
-2. BIOMECHANICAL CONSTRAINT ADHERENCE (KEPATUHAN BATAS BIOMEKANIK MANUSIA):
-   - Tangan, pergelangan, siku, dan 5 jari talent WAJIB tunduk pada batas sendi anatomis nyata (biomechanical constraint adherence): sudut tekuk sendi wajar, genggaman dengan ketegangan otot & tekanan permukaan alami, tanpa jari berlebih atau sendi patah/melentur mustahil.
-   - Solid Contact Mechanics (Anti-Clipping): Jari dan permukaan produk saling bersentuhan padat tanpa tembus/clipping atau ruang kosong mengambang.
-   - Zero-Morphing: Bentuk fisik produk, label, dan anatomi tangan tetap kaku dan konsisten di setiap frame gerakan.
-3. PENCAHAYAAN KONSISTEN & REALISME KAMERA HP (ANTI-AI LOOK):
-   - Sumber cahaya arah tunggal terpadu (lampu ruangan rumah / cahaya jendela natural tanpa over-bloom sunset neon atau kabut difusi AI).
-   - Untuk produk elektronik/dapur/wadah (blender, mixer, botol, jar): tutup/lid WAJIB tertutup rapat selama mesin menyala atau bahan berputar (dilarang memblender/memutar isi dalam wadah terbuka tanpa tutup!).
-   - Tekstur kulit manusia wajib natural (visible skin pores, slight natural fabric creases, zero porcelain airbrushed glow, shot on raw iPhone/Android 30fps camera).
-   - WAJIB sertakan frasa eksplisit "realistic mass inertia" dan "biomechanical constraint adherence" di dalam setiap googleFlowPrompt!`
+=== PHYSICS CONSISTENCY CHECK MODULE (ANTI-FLOATY MOTION & AUTHENTIC PHYSICS) ===
+Semua visualAction dan googleFlowPrompt WAJIB mematuhi hukum fisika nyata agar hasil render AI video terlihat seperti rekaman kamera HP asli (anti-deteksi AI):
+1. REALISTIC MASS INERTIA: Produk "${productName}" memiliki bobot, inersia, dan gravitasi nyata (tidak melayang/zero-G).
+2. BIOMECHANICAL CONSTRAINT ADHERENCE: Tangan & 5 jari anatomis wajar, genggaman kokoh dengan solid contact tanpa clipping atau morphing.
+3. SINGLE-SOURCE NATURAL LIGHTING & 30FPS SMARTPHONE REALISM: Pencahayaan ruangan searah tunggal konsisten (window/softbox light dengan bayangan jatuh serasi), tekstur kulit & kain alami (visible skin pores, zero porcelain airbrush glow, raw smartphone 24mm 9:16 30fps). Wadah/blender/botol tertutup rapat saat beroperasi.
+4. Sertakan frasa eksplisit "realistic mass inertia" dan "biomechanical constraint adherence" pada setiap googleFlowPrompt.`
       : `
 === PANDUAN VISUAL STANDAR ===
-Jaga agar setiap adegan visualAction dan googleFlowPrompt tetap konsisten dengan pencahayaan produk, komposisi rapi, dan referensi gambar produk.`;
+Jaga agar setiap visualAction dan googleFlowPrompt tetap konsisten dengan pencahayaan tunggal natural, komposisi rapi, dan referensi gambar produk 9:16 30fps.`;
 
     const googleFlowReferenceInstruction = `
-=== ATURAN MUTLAK KEPATUHAN MULTI-REFERENSI ROLE-BASED & VISUAL CONTINUITY BIBLE ===
-Format ini WAJIB kompatibel dengan pipeline Google Flow Video UGC (Image-to-Video & Multi-Image Ingredients Workflow).
+=== INSPEKSI FORENSIK GAMBAR REFERENSI & KEPATUHAN VISUAL CONTINUITY BIBLE (WAJIB 100% IDENTIK) ===
+Format WAJIB kompatibel dengan pipeline AI Video Generator (Google Flow / Veo / Kling / Runway).
 Jumlah Gambar Referensi Terlampir: ${Math.max(1, totalRefCount)} gambar.
 Peta Peran Masing-Masing Referensi (WAJIB DIPATUHI):
 ${referenceInventoryLines}
+${inputExactLabelText || inputPackagingColors || inputProductShapeMaterial ? `\nDATA VISUAL TERKUNCI DARI PENGGUNA/SCAN:\n- Label/Teks Persis: ${inputExactLabelText || '-'}\n- Warna & Aksen: ${inputPackagingColors || '-'}\n- Bentuk & Material Fisik: ${inputProductShapeMaterial || '-'}` : ''}
 
-ATURAN KUNCI REFERENSI & KONTINUITAS VISUAL:
-1. EKSTRAKSI VISUAL CONTINUITY BIBLE (visualBible):
-   Analisis semua gambar referensi di atas secara teliti dan isi object \`visualBible\` berisi:
-   - \`packagingColors\`: warna dominan kemasan & aksen spesifik sesuai gambar referensi.
-   - \`exactLabelText\`: teks merek/label persis yang tertulis pada produk "${productName}"${brandName ? ` (${brandName})` : ''} agar tidak berubah menjadi teks ngawur saat render AI.
-   - \`productShapeMaterial\`: bentuk fisik wadah (botol/tube/jar/box/pouch), jenis tutup/aplikator, dan tekstur material.
-   - \`talentAppearance\`: konsistensi wajah, rambut/hijab, pakaian talent (atau spesifikasi tangan bersih 5 jari jika Faceless/Hands-Only) sesuai referensi Talent.
-   - \`environmentLighting\`: arah cahaya tunggal terpadu (misal: cahaya jendela 45° dari kiri) dan suasana latar ruangan sesuai referensi Lokasi.
-   - \`negativePromptGlobal\`: daftar larangan visual dalam bahasa Inggris (no altered brand text, no gibberish label, no extra fingers, no clipping, no floating zero-G motion, no lighting jump).
-2. PEMETAAN MULTI-REFERENSI PER ADEGAN (referencedImageIndexes):
-   - Tentukan angka indeks (1-based, misal [1] atau [1, 3]) gambar referensi mana yang WAJIB menjadi acuan pada adegan tersebut sesuai perannya (JANGAN rotasi acak!).
-   - Contoh: adegan bicara/selfie memakai [Produk Utama + Karakter/Talent + Lokasi]; adegan makro tekstur memakai [Produk Utama + Detail/Label].
-3. TRANSITION BRIDGE (Start Pose -> End Pose):
-   - Di setiap adegan, isi \`transitionBridge\` untuk mengunci kesinambungan posisi objek, tangan, dan arah gerak dari akhir adegan sebelumnya menuju awal adegan berikutnya (anti jump-cut membingungkan).
-4. GOOGLE FLOW PROMPT & NEGATIVE PROMPT:
-   Format \`googleFlowPrompt\` wajib memuat tag \`[Image X (Peran): ${productName}]\` sesuai \`referencedImageIndexes\`, merujuk detail \`visualBible\` (warna kemasan, teks label persis "${productName}", konsistensi talent & pencahayaan tunggal), serta On-Screen Pop-up Text Overlay.
-   Isi juga \`negativePrompt\` spesifik adegan dalam bahasa Inggris.
-5. \`imageReferenceNote\`: catat indeks gambar referensi yang dipakai adegan tersebut, misal "Kunci visual mengikuti Gambar Referensi #1 (Produk)".
-6. \`popupText\`: WAJIB SELALU MUNCUL huruf kapital tebal singkat & mencolok di setiap adegan.
+ATURAN FORENSIK KONTINUITAS VISUAL (ANTI-BERUBAH BENTUK/WARNA):
+1. SEBELUM menyusun adegan, amati setiap piksel foto referensi terlampir secara teliti:
+   - Identifikasi BENTUK SILUET & KONSTRUKSI PERSIS (misal: jika kipas genggam silinder berkepala turbin bulat dengan leher menyatu, JANGAN ubah menjadi kipas lipat, kipas kotak, kipas leher, atau kipas meja!).
+   - Identifikasi PALET WARNA & AKSEN LOGAM PERSIS (warna bodi utama, warna layar/hub, warna tombol, warna ring bawah/trim — misal navy blue dengan 2 tombol & ring bawah rose-gold, JANGAN ganti menjadi putih/pink/abu!).
+   - Identifikasi JUMLAH & POSISI TOMBOL, LAYAR DIGITAL / ANGKA LED / INDIKATOR, serta TEKS/LOGO PERSIS & POSISINYA di bodi (misal logo "VND" di gagang bawah, layar hitam bulat menampilkan "100" / "AIR VOLUME" / "POWER").
+   - Larangan lintas-kategori: gunakan istilah aksi yang sesuai wujud asli produk (untuk elektronik/gadget: tekan tombol, layar LED menyala, embusan angin/performa; JANGAN memakai kata "kemasan cairan/oles/segel krim").
+2. Tuangkan hasil inspeksi piksel tersebut ke \`visualBible\` (\`packagingColors\`, \`exactLabelText\`, \`productShapeMaterial\`, \`talentAppearance\`, \`environmentLighting\`, \`negativePromptGlobal\`) secara detail dalam bahasa Inggris yang presisi untuk prompt video AI.
+3. WAJIB sebutkan ciri fisik persis dari foto referensi tersebut di SETIAP \`visualAction\` (bahasa Indonesia) DAN di SETIAP \`googleFlowPrompt\` (bahasa Inggris) — jangan hanya menulis nama kategori generik seperti "portable fan" atau "produk" tanpa menyebut bentuk, warna bodi, warna aksen, layar/tombol, dan logonya!
+4. Petakan \`referencedImageIndexes\` (1-based) per adegan sesuai perannya (bukan acak).
+5. Isi \`transitionBridge\` (Start Pose -> End Pose) agar transisi antar-adegan menyambung mulus secara visual.
+6. Format \`googleFlowPrompt\` wajib diawali tag \`[Image X (Peran): ${productName}]\`, menyertakan deskripsi fisik identik foto referensi, \`compositionFraming\`, \`On-Screen Pop-up Text Overlay\`, dan realisme kamera HP 9:16 30fps.
+7. Isi \`negativePrompt\` spesifik adegan dalam bahasa Inggris yang secara eksplisit melarang variasi bentuk/warna lain (misal no generic white fan, no altered color palette, no missing buttons/screen, no altered brand logo, no extra fingers, no clipping, no morphing) dan \`imageReferenceNote\` yang akurat.
+8. Bebas 100% dari typo pada semua teks Indonesia maupun Inggris.`;
 
-=== ATURAN BEBAS TYPO & KESALAHAN EJAAN (ZERO TYPO DISCIPLINE) ===
-- DILARANG KERAS ADA TYPO ATAU SALAH KETIK pada dialogVO, popupText, visualAction, soundEffect, notesMood, maupun googleFlowPrompt!
-- Gunakan tata bahasa Indonesia yang rapi, natural, dan ejaan yang tepat.`;
-
-    const prompt = `Kamu adalah pakar Creative Director & R&D Scriptwriter UGC (User-Generated Content) viral TikTok Shop, Shopee Video, dan Instagram Reels di Indonesia.
-Buatkan storyboard UGC video lengkap yang kaya riset produk, variatif, tidak monoton, dan terbukti memiliki Conversion Rate & Retention Rate tinggi untuk produk berikut:
+    const prompt = `Kamu adalah Executive Creative Director & Senior UGC Strategist terbaik di Indonesia.
+Tugasmu adalah merancang konsep storyboard video UGC yang ADAPTIF, CERDAS, KREATIF, REALISTIS, dan SIAP PRODUKSI berdasarkan konteks nyata brief di bawah ini—TANPA mengandalkan template kaku.
 
 ${productBrief}
+${creativeAutonomyDirective}
 ${rdHookInstruction}
 ${physicalLawsAndLightingMandate}
 ${googleFlowReferenceInstruction}
 ${handsOnlyInstruction}
 ${platformCtaRule}
 
-Kategori Konten: ${category}
-Target Audiens: ${targetAudience}
-Persona Talent Kreator: "${persona}" (Sesuaikan gaya bicara VO, diksi gaul/santai/elegan, ekspresi visual, dan OOTD talent dengan persona "${persona}" ini secara mendalam agar sangat otentik!)
-Tone of Voice: ${tone}
-Panduan Gaya Bicara & Pacing VO: ${getVoiceToneDirective(tone)}
+Preferensi Persona Talent: "${persona}" (adaptasikan persona, diksi, dan penampilan jika diset Auto atau perlu penyesuaian dengan produk & audiens)
+Preferensi Tone of Voice: "${tone}" — ${getVoiceToneDirective(tone)}
 ${cameraInstructions}
-Target Durasi Total: ${targetDuration} detik
-Jumlah Adegan yang Diminta: ${sceneCountText}
-Platform: ${platform}
-Bahasa: ${language === 'id' ? 'Bahasa Indonesia (Gaya bicara kreator UGC natural, luwes, spesifik membahas manfaat produk, tanpa kalimat klise "Stop scrolling", tanpa typo)' : 'English (Casual UGC creator style, zero clichés, zero typos)'}
+${durationDirective}
+${sceneCountText}
+Platform Target: ${platform}
+Bahasa Output Dialog/Teks Layar: ${language === 'id' ? 'Bahasa Indonesia natural kreator UGC (bebas typo, anti-kaku)' : 'English natural UGC creator style (zero typos)'}
 
-Syarat Wajib Format Storyboard:
-1. Adegan 1 WAJIB menerapkan strategi R&D Hook "${chosenHookArchetype.name}" (${chosenHookArchetype.promptDirective}). JANGAN gunakan kata "Stop scrolling", "Jangan skip dulu", dan DILARANG KERAS menggunakan format "3 alasan" atau listicle berhitung angka di Adegan 1!
-2. Adegan berikutnya membedah masalah spesifik, demonstrasi pemakaian nyata, tekstur/fitur fisik produk, dan bukti hasil secara dinamis. Pastikan setiap adegan MENYAMBUNG secara naratif dari adegan sebelumnya ke adegan berikutnya.
-3. ${enforcePhysicsCheck ? 'PHYSICS CONSISTENCY CHECK WAJIB AKTIF: Semua aksi visual (visualAction) dan googleFlowPrompt WAJIB menyertakan dan mematuhi "realistic mass inertia", "biomechanical constraint adherence", kontak solid tanpa tembus, pencahayaan arah tunggal konsisten dengan bayangan jatuh nyata, serta ZERO floaty motion / morphing!' : 'Pastikan visualAction dan googleFlowPrompt mendeskripsikan adegan produk dengan pencahayaan natural dan jelas.'}
-4. Adegan terakhir WAJIB Call To Action (CTA) yang jelas dan mendesak: ${isShopee ? 'checkout di keranjang oren (BUKAN keranjang kuning!) atau gunakan kalimat global "klik keranjang di bawah"' : (isTikTok ? 'checkout di keranjang kuning atau klik keranjang di bawah' : 'checkout lewat keranjang di bawah')} mumpung promo diskon & gratis ongkir.
-5. Sudut kamera (cameraAngle) di setiap adegan WAJIB bervariasi mengikuti gaya "${cameraAngleStyle}" (jangan pakai sudut yang sama di dua adegan berurutan; gunakan variasi modern seperti 0.5x Ultra-Wide, Match-Cut Hand Transition, Snap-Zoom Product Punch, Macro Texture, OTS, Mirror Shot).
-6. Berikan Sound Effect (SFX) yang KAYA, BERVARIASI, dan SPESIFIK di setiap adegan (kombinasi ASMR nyata, foley produk, beat drop hit, riser tension, swoosh, camera shutter, ding, water swirl, cash register). DILARANG menggunakan SFX yang sama berulang-ulang di tiap adegan.
-7. ANTI-MONOTON NASKAH VOICEOVER (dialogVO): Variasikan pembukaan kalimat, ritme, dan emosi tiap adegan agar terdengar seperti kreator manusia asli yang bercerita mengalir (gabungkan reaksi spontan, kalimat tanya/sambungan natural, plot twist, atau fakta spesifik produk)—DILARANG mengulang pola kalimat yang sama atau terdengar seperti iklan kaku berulang.
-8. ANTI-MONOTON POP-UP TEXT (popupText): WAJIB SELALU TERISI di setiap adegan dengan gaya stiker yang bervariasi (misal: kutipan reaksi singkat, angka/fakta uji nyata, badge kualitas, perbandingan kontras, CTA urgensi)—DILARANG memakai format generik berulang seperti "KEUNGGULAN: ..." atau "SOLUSI: ...".
-9. Catatan Style & Mood (notesMood): Berikan variasi gaya teks overlay dan estetika visual modern (misal: TikTok Reply Comment Sticker, Kinetic Typography Fast-Cut, Y2K Flash Camcorder, Raw iPhone Handheld, Clean Editorial Softbox, Split-Screen Scoreboard).
-10. Durasi setiap adegan (dalam integer detik) jika dijumlahkan WAJIB bernilai total mendekati ${targetDuration} detik. Jika durasi pendek (${targetDuration}s) dan adegan banyak (hingga 9 adegan), gunakan durasi fast-cut 1-2 detik per adegan.
-11. BUATKAN AUTO CAPTION DENGAN HASHTAG: Tulis 1 caption postingan media sosial yang menarik dan menjual (sesuaikan CTA: ${isShopee ? 'keranjang oren / klik keranjang di bawah' : (isTikTok ? 'keranjang kuning / klik keranjang di bawah' : 'klik keranjang di bawah')}), LENGKAP dengan 2-4 hashtag trending (${isShopee ? `${POPULAR_SHOPEE_HASHTAGS.join(' ')} #ShopeeVideo` : '#TikTokShop #fyp #gaknyeselbeliini'}).
-    PENTING: TOTAL PANJANG KARAKTER CAPTION TERMASUK HASHTAG HARUS MAKSIMAL 150 KARAKTER!
-12. SETIAP ADEGAN WAJIB menyertakan googleFlowPrompt (mengacu ketat ke referensi image [Image 1 Reference: ProductName]${enforcePhysicsCheck ? ', Physics Consistency Check: realistic mass inertia & biomechanical constraint adherence, serta pencahayaan konsisten' : ''}, dan On-Screen Pop-up Text Overlay) dan imageReferenceNote bernilai persis: "Pastikan Produk sesuai Gambar referensi yang sudah di attached"! Bebas dari segala typo.`;
+Checklist Kualitas Akhir:
+1. Analisis konteks terlebih dahulu ke field \`creativeDirection\`, lalu wujudkan strategi tersebut secara konsisten ke tiap adegan.
+2. Pastikan \`recommendedDuration\` dan \`recommendedSceneCount\` pada \`creativeDirection\` selaras dengan penjumlahan \`duration\` seluruh adegan.
+3. Setiap adegan memiliki \`cameraAngle\` dan \`compositionFraming\` yang bervariasi & sinematis vertikal 9:16 (tidak monoton).
+4. Dialog VO (\`dialogVO\`), Pop-up Text (\`popupText\`), Sound Effect (\`soundEffect\`), dan Mood (\`notesMood\`) harus kaya variasi, organik mengikuti alur storytelling, bebas kalimat template seperti "KEUNGGULAN:" / "SOLUSI:", dan bebas typo.
+5. Auto Caption (\`caption\`) termasuk hashtag relevan (${isShopee ? `${POPULAR_SHOPEE_HASHTAGS.slice(0, 4).join(' ')} #ShopeeVideo` : '#TikTokShop #fyp #gaknyeselbeliini'}) WAJIB maksimal 150 karakter total!`;
 
     const config = {
+      thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
       responseMimeType: 'application/json',
       responseSchema: {
         type: Type.OBJECT,
         properties: {
           title: {
             type: Type.STRING,
-            description: 'Judul storyboard yang menarik (e.g. Storyboard Before & After - Nama Produk)',
+            description: 'Judul storyboard yang mencerminkan konsep visual kreatif & nama produk',
           },
           targetAudienceSummary: {
             type: Type.STRING,
-            description: 'Ringkasan singkat target audiens',
+            description: 'Ringkasan profil target audiens hasil analisis AI',
           },
           hookTip: {
             type: Type.STRING,
-            description: 'Penjelasan psikologi R&D kenapa hook Adegan 1 ini efektif menahan penonton tanpa klise',
+            description: 'Penjelasan strategi hook Adegan 1 dan alasan psikologisnya menahan retensi',
           },
           caption: {
             type: Type.STRING,
-            description: 'Auto caption posting media sosial lengkap dengan 2-4 hashtag viral. PENTING: Total panjang karakter WAJIB MAKSIMAL 150 KARAKTER.',
+            description: 'Auto caption posting media sosial lengkap dengan hashtag viral. Total karakter WAJIB MAKSIMAL 150 KARAKTER.',
+          },
+          creativeDirection: {
+            type: Type.OBJECT,
+            description: 'Hasil analisis kebutuhan konten dan arahan kreatif adaptif AI sebelum menyusun adegan.',
+            properties: {
+              contentNeedsAnalysis: { type: Type.STRING },
+              visualConcept: { type: Type.STRING },
+              storytellingArc: { type: Type.STRING },
+              pacingStrategy: { type: Type.STRING },
+              visualStyle: { type: Type.STRING },
+              ctaStrategy: { type: Type.STRING },
+              recommendedDuration: { type: Type.INTEGER },
+              recommendedSceneCount: { type: Type.INTEGER },
+              rationale: { type: Type.STRING },
+            },
+            required: [
+              'contentNeedsAnalysis',
+              'visualConcept',
+              'storytellingArc',
+              'pacingStrategy',
+              'visualStyle',
+              'ctaStrategy',
+              'recommendedDuration',
+              'recommendedSceneCount',
+              'rationale',
+            ],
           },
           visualBible: {
             type: Type.OBJECT,
-            description: 'Visual Continuity Bible yang diekstrak dari gambar referensi & brief produk untuk mengunci konsistensi di semua adegan.',
+            description: 'Visual Continuity Bible pengunci konsistensi identitas produk, label, warna, talent & lighting.',
             properties: {
               packagingColors: { type: Type.STRING },
               exactLabelText: { type: Type.STRING },
@@ -276,48 +315,52 @@ Syarat Wajib Format Storyboard:
               properties: {
                 cameraAngle: {
                   type: Type.STRING,
-                  description: 'Sudut kamera (e.g., Medium Shot, Close-up, POV / Handheld, Wide Shot, Extreme Close-up)',
+                  description: 'Sudut kamera spesifik per adegan (misal POV Handheld, Extreme Close-up Macro, Low Angle Hero, OTS, Selfie).',
+                },
+                compositionFraming: {
+                  type: Type.STRING,
+                  description: 'Komposisi visual & framing vertikal 9:16 (misal Rule of Thirds sepertiga atas, ruang aman pop-up/caption, depth of field).',
                 },
                 visualAction: {
                   type: Type.STRING,
-                  description: 'Deskripsi aksi fisik, ekspresi wajah, dan pergerakan objek di depan kamera. WAJIB patuh hukum fisika dan konsisten dengan visualBible.',
+                  description: 'Aksi fisik, ekspresi, dan interaksi objek yang realistis, konsisten dengan visualBible dan antar-adegan.',
                 },
                 popupText: {
                   type: Type.STRING,
-                  description: 'Teks pop-up overlay di layar video (huruf kapital tebal, bukan "JANGAN SKIP DULU").',
+                  description: 'Teks pop-up overlay di layar video (kapital singkat, kontekstual, bukan template generik).',
                 },
                 soundEffect: {
                   type: Type.STRING,
-                  description: 'Efek suara / SFX (e.g., Crisp plastic peel, Camera shutter, Swoosh, Cha-ching, Sparkle chime).',
+                  description: 'Efek suara / foley / transisi spesifik yang bervariasi antar adegan.',
                 },
                 dialogVO: {
                   type: Type.STRING,
-                  description: 'Dialog yang diucapkan talent atau suara Voice Over (VO) tanpa kalimat klise "Stop scrolling". Bebas typo.',
+                  description: 'Naskah dialog / Voice Over natural, persuasif, bebas klise "Stop scrolling" dan bebas typo.',
                 },
                 notesMood: {
                   type: Type.STRING,
-                  description: 'Catatan teknis, gaya animasi teks (Chat Bubble/Bouncy), pencahayaan konsisten atau mood.',
+                  description: 'Catatan mood, gaya animasi teks, pencahayaan tunggal, dan arahan akting.',
                 },
                 duration: {
                   type: Type.INTEGER,
-                  description: 'Durasi adegan dalam detik (integer, misal 1, 2, 3, 4, 5).',
+                  description: 'Durasi adegan dalam detik (integer, misal 2, 3, 4, 5).',
                 },
                 referencedImageIndexes: {
                   type: Type.ARRAY,
                   items: { type: Type.INTEGER },
-                  description: 'Array indeks 1-based dari gambar referensi yang relevan untuk adegan ini (misal [1] atau [1, 3]).',
+                  description: 'Array indeks 1-based gambar referensi yang dikunci untuk adegan ini.',
                 },
                 transitionBridge: {
                   type: Type.STRING,
-                  description: 'Jembatan visual Start Pose -> End Pose agar transisi antar adegan menyambung mulus tanpa jump-cut.',
+                  description: 'Jembatan visual Start Pose -> End Pose agar transisi antar adegan menyambung mulus.',
                 },
                 negativePrompt: {
                   type: Type.STRING,
-                  description: 'Negative prompt bahasa Inggris spesifik adegan untuk mencegah distorsi label, jari berlebih, clipping, atau perubahan warna.',
+                  description: 'Negative prompt bahasa Inggris spesifik adegan untuk mencegah distorsi label, jari berlebih, clipping, atau morphing.',
                 },
                 googleFlowPrompt: {
                   type: Type.STRING,
-                  description: 'Prompt video AI untuk Google Flow / Veo / Runway / Kling yang mengikuti referensi image sesuai peran & visualBible, 9:16 vertical.',
+                  description: 'Prompt video AI siap pakai (Google Flow / Veo / Kling / Runway) 9:16 30fps yang mengikuti referensi image & visualBible.',
                 },
                 imageReferenceNote: {
                   type: Type.STRING,
@@ -326,6 +369,7 @@ Syarat Wajib Format Storyboard:
               },
               required: [
                 'cameraAngle',
+                'compositionFraming',
                 'visualAction',
                 'popupText',
                 'soundEffect',
@@ -341,19 +385,19 @@ Syarat Wajib Format Storyboard:
             },
           },
         },
-        required: ['title', 'visualBible', 'scenes'],
+        required: ['title', 'creativeDirection', 'visualBible', 'scenes'],
       },
     };
 
     const systemPrompt = enforcePhysicsCheck
-      ? 'You are an elite UGC video R&D strategist and storyboard scriptwriter. You strictly extract a Visual Continuity Bible from attached role-labeled reference images (product packaging colors, exact label text, shape/material, talent appearance, unified lighting) and lock every scene to it while enforcing Physics Consistency Check (realistic mass inertia, biomechanical constraint adherence, solid-contact mechanics without clipping, zero floaty motion). Never use generic "Stop scrolling" or "Jangan skip dulu" clichés in Scene 1. Return strictly valid JSON matching the schema.'
-      : 'You are an elite UGC video R&D strategist and storyboard scriptwriter. Extract a Visual Continuity Bible from attached role-labeled reference images and keep every scene consistent with it. Never use generic "Stop scrolling" or "Jangan skip dulu" clichés in Scene 1. Return strictly valid JSON matching the schema.';
+      ? 'You are an adaptive, world-class Indonesian UGC Creative Director and AI Video Prompt Architect. Never rely on rigid repetitive templates. Analyze the user brief, goal, category, audience, and attached role-tagged reference images first to output a strategic creativeDirection, then craft realistic, cohesive, non-cliché scenes with framing composition and Physics Consistency Check (realistic mass inertia, biomechanical constraint adherence, solid contact, single-source indoor lighting, raw smartphone 30fps). Never use "Stop scrolling", "Jangan skip dulu", or "3 alasan". Return strictly valid JSON matching the schema.'
+      : 'You are an adaptive Indonesian UGC Creative Director and AI Video Prompt Architect. Analyze the brief, goal, audience, and reference images first, then build a cohesive, creative, realistic storyboard with consistent visualBible and composition framing. Return strictly valid JSON matching the schema.';
 
     const rawText = await generateWithFallback(
       prompt,
       config,
       systemPrompt,
-      20000,
+      28000,
       allReferenceImages,
       normalizedRoles
     );
@@ -379,7 +423,7 @@ Syarat Wajib Format Storyboard:
         );
       }
 
-      // Sanitize Scene 1 if the model accidentally slipped in any "Stop scrolling" / "Jangan skip" cliché
+      // Sanitize Scene 1 if the model slipped in "Stop scrolling" / "Jangan skip" / "3 alasan"
       const sanitizedScenes = sanitizeClicheSceneOne(
         parsedData.scenes,
         productName,
@@ -394,17 +438,15 @@ Syarat Wajib Format Storyboard:
         packagingColors:
           typeof vbRaw.packagingColors === 'string' && vbRaw.packagingColors.trim()
             ? vbRaw.packagingColors.trim()
-            : `Warna & aksen kemasan asli ${productName} sesuai foto referensi terlampir`,
+            : inputPackagingColors?.trim() || `Warna & aksen asli ${productName} persis sesuai foto referensi terlampir`,
         exactLabelText:
           typeof vbRaw.exactLabelText === 'string' && vbRaw.exactLabelText.trim()
             ? vbRaw.exactLabelText.trim()
-            : brandName
-            ? `${brandName} ${productName}`
-            : productName,
+            : inputExactLabelText?.trim() || (brandName ? `${brandName} ${productName}` : productName),
         productShapeMaterial:
           typeof vbRaw.productShapeMaterial === 'string' && vbRaw.productShapeMaterial.trim()
             ? vbRaw.productShapeMaterial.trim()
-            : `Bentuk fisik, tutup, dan material kemasan asli ${productName} tanpa distorsi`,
+            : inputProductShapeMaterial?.trim() || `Bentuk siluet fisik, komponen, tombol/layar, dan material asli ${productName} persis sesuai foto referensi tanpa distorsi`,
         talentAppearance:
           typeof vbRaw.talentAppearance === 'string' && vbRaw.talentAppearance.trim()
             ? vbRaw.talentAppearance.trim()
@@ -418,13 +460,17 @@ Syarat Wajib Format Storyboard:
         negativePromptGlobal:
           typeof vbRaw.negativePromptGlobal === 'string' && vbRaw.negativePromptGlobal.trim()
             ? vbRaw.negativePromptGlobal.trim()
-            : 'no altered brand text, no gibberish label, no packaging distortion, no extra fingers, no clipping, no floating zero-G motion, no lighting jump',
+            : 'no altered brand text, no gibberish label, no different product shape or color, no missing buttons or display, no extra fingers, no clipping, no floating zero-G motion, no lighting jump',
       };
       parsedData.visualBible = visualBible;
 
-      // Ensure every scene has popupText, role-mapped referencedImageIndexes, transitionBridge, negativePrompt, googleFlowPrompt & imageReferenceNote
+      // Normalize scenes with compositionFraming, reference locks, transitionBridge, negativePrompt, googleFlowPrompt
       parsedData.scenes = sanitizedScenes.map((sc: any, idx: number) => {
         const angle = sc.cameraAngle || 'Medium Shot';
+        const compositionFraming =
+          typeof sc.compositionFraming === 'string' && sc.compositionFraming.trim()
+            ? sc.compositionFraming.trim()
+            : 'Vertical 9:16 Rule-of-Thirds — produk & subjek di area tengah aman dari overlay UI platform';
         const rawIndexes = Array.isArray(sc.referencedImageIndexes)
           ? sc.referencedImageIndexes
               .map((n: any) => Number(n))
@@ -479,21 +525,25 @@ Syarat Wajib Format Storyboard:
             ? `Sambung pose produk dari adegan ${idx} → akhiri menunjuk keranjang sambil mengunci posisi kemasan.`
             : `Lanjutkan pose akhir adegan ${idx} dengan pencahayaan seragam → siapkan transisi menuju adegan ${idx + 2}.`;
 
+        const isHardwareOrNonContainer = /kipas|fan|turbo|angin|gadget|elektronik|charger|powerbank|tws|headset|kamera|keyboard|mouse|speaker|lampu|catokan|hairdryer|baju|gamis|hijab|sepatu|tas/.test(
+          `${productName} ${category} ${productDescription}`.toLowerCase()
+        );
         const physicsTokens = enforcePhysicsCheck
-          ? 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid-contact gravity without clipping, sealed lid/container intact during operation, consistent natural indoor smartphone lighting, visible natural skin pores and fabric texture, shot on raw smartphone 24mm camera 9:16 vertical 30fps, zero floaty artifacts, zero morphing, zero porcelain glow'
+          ? isHardwareOrNonContainer
+            ? 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid-contact 5-finger grip without clipping, consistent natural indoor smartphone lighting, visible natural skin pores and fabric texture, shot on raw smartphone 24mm camera 9:16 vertical 30fps, zero floaty artifacts, zero morphing, zero porcelain glow'
+            : 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid-contact gravity without clipping, sealed lid/container intact during operation, consistent natural indoor smartphone lighting, visible natural skin pores and fabric texture, shot on raw smartphone 24mm camera 9:16 vertical 30fps, zero floaty artifacts, zero morphing, zero porcelain glow'
           : 'natural product showcase, consistent indoor smartphone lighting, visible natural skin texture, shot on raw smartphone camera 9:16 vertical 30fps';
+
+        const visualLockBlock = `Visual Lock: exact shape & details (${visualBible.productShapeMaterial}), exact colors & accents (${visualBible.packagingColors}), exact printed label/mark "${visualBible.exactLabelText}", lighting (${visualBible.environmentLighting})`;
 
         let flowPrompt = sc.googleFlowPrompt && typeof sc.googleFlowPrompt === 'string' ? sc.googleFlowPrompt.trim() : '';
         if (!flowPrompt) {
-          flowPrompt = `${refTag} Scene ${idx + 1} (${angle}): ${visual} - Visual Lock: exact label "${visualBible.exactLabelText}", colors (${visualBible.packagingColors}), lighting (${visualBible.environmentLighting}) - On-Screen Pop-up Text Overlay: "${popupText}" - ${physicsTokens}.`;
+          flowPrompt = `${refTag} Scene ${idx + 1} (${angle} | ${compositionFraming}): ${visual} - ${visualLockBlock} - On-Screen Pop-up Text Overlay: "${popupText}" - ${physicsTokens}.`;
         } else {
-          if (/\[Image\s+\d+[^\]]*\]/i.test(flowPrompt)) {
-            flowPrompt = flowPrompt.replace(/(?:\[Image\s+\d+[^\]]*\]\s*)+/i, `${refTag} `);
-          } else {
-            flowPrompt = `${refTag} ${flowPrompt}`;
-          }
-          if (!/exact label|packaging|visual lock/i.test(flowPrompt)) {
-            flowPrompt = `${flowPrompt} - Visual Lock: exact label "${visualBible.exactLabelText}" (${visualBible.packagingColors})`;
+          const withoutExistingTags = flowPrompt.replace(/\[Image\s+\d+[^\]]*\]\s*/gi, '').trim();
+          flowPrompt = `${refTag} ${withoutExistingTags}`;
+          if (!/visual lock\s*:/i.test(flowPrompt)) {
+            flowPrompt = `${flowPrompt} - ${visualLockBlock}`;
           }
           const hasOverlay = /on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt);
           if (!hasOverlay) {
@@ -518,8 +568,10 @@ Syarat Wajib Format Storyboard:
         return {
           ...sc,
           cameraAngle: angle,
+          compositionFraming,
           visualAction: visual,
           popupText,
+          duration: Math.max(1, Math.round(Number(sc.duration) || 3)),
           referencedImageIndexes,
           transitionBridge,
           negativePrompt,
@@ -535,6 +587,54 @@ Syarat Wajib Format Storyboard:
         platform
       );
 
+      const totalActualDuration = parsedData.scenes.reduce(
+        (sum: number, s: any) => sum + (Number(s.duration) || 0),
+        0
+      );
+      const fallbackMetrics = resolveAdaptiveCreativeMetrics({
+        category,
+        videoGoal,
+        creativeBrief,
+        keySellingPoints,
+        targetDuration: numericTargetDuration,
+        requestedSceneCount: numericTargetSceneCount,
+        tone,
+      });
+      const cdRaw = parsedData.creativeDirection || {};
+      const creativeDirection: CreativeDirection = {
+        contentNeedsAnalysis:
+          typeof cdRaw.contentNeedsAnalysis === 'string' && cdRaw.contentNeedsAnalysis.trim()
+            ? cdRaw.contentNeedsAnalysis.trim()
+            : `Analisis konteks ${productName} untuk ${resolvedAudience} di ${platform}.`,
+        visualConcept:
+          typeof cdRaw.visualConcept === 'string' && cdRaw.visualConcept.trim()
+            ? cdRaw.visualConcept.trim()
+            : fallbackMetrics.visualConcept,
+        storytellingArc:
+          typeof cdRaw.storytellingArc === 'string' && cdRaw.storytellingArc.trim()
+            ? cdRaw.storytellingArc.trim()
+            : fallbackMetrics.storytellingArc,
+        pacingStrategy:
+          typeof cdRaw.pacingStrategy === 'string' && cdRaw.pacingStrategy.trim()
+            ? cdRaw.pacingStrategy.trim()
+            : fallbackMetrics.pacingStrategy,
+        visualStyle:
+          typeof cdRaw.visualStyle === 'string' && cdRaw.visualStyle.trim()
+            ? cdRaw.visualStyle.trim()
+            : fallbackMetrics.visualStyle,
+        ctaStrategy:
+          typeof cdRaw.ctaStrategy === 'string' && cdRaw.ctaStrategy.trim()
+            ? cdRaw.ctaStrategy.trim()
+            : `Ajakan checkout natural ke ${isShopee ? 'keranjang oren' : isTikTok ? 'keranjang kuning' : 'keranjang di bawah'}.`,
+        recommendedDuration: Number(cdRaw.recommendedDuration) > 0 ? Number(cdRaw.recommendedDuration) : totalActualDuration,
+        recommendedSceneCount: parsedData.scenes.length,
+        rationale:
+          typeof cdRaw.rationale === 'string' && cdRaw.rationale.trim()
+            ? cdRaw.rationale.trim()
+            : `Struktur ${parsedData.scenes.length} adegan (${totalActualDuration}s) disusun adaptif mengikuti tujuan "${videoGoal}".`,
+      };
+      parsedData.creativeDirection = creativeDirection;
+
       return NextResponse.json({
         success: true,
         data: parsedData,
@@ -543,14 +643,14 @@ Syarat Wajib Format Storyboard:
       });
     }
 
-    // High quality offline fallback generator
+    // Adaptive offline fallback generator (only when Gemini API unavailable/returns empty)
     const fallbackData = generateRichFallback(
       category,
       productName,
-      targetDuration,
+      numericTargetDuration,
       targetAudience,
       keySellingPoints,
-      targetSceneCount,
+      numericTargetSceneCount,
       cameraAngleStyle,
       preferredCameraAngles,
       referenceImage,
@@ -560,13 +660,25 @@ Syarat Wajib Format Storyboard:
         : Array.from({ length: Math.max(1, totalRefCount) }, (_, i) => `Image ${i + 1}`),
       enforcePhysicsCheck,
       tone,
-      normalizedRoles
+      normalizedRoles,
+      {
+        videoGoal,
+        creativeBrief,
+        autoCreativeMode: isAdaptiveMode,
+        persona,
+        brandName,
+        productDescription,
+        exactLabelText: inputExactLabelText,
+        packagingColors: inputPackagingColors,
+        productShapeMaterial: inputProductShapeMaterial,
+      }
     );
 
     return NextResponse.json({
       success: true,
       data: fallbackData,
       source: 'smart-template',
+      imagesStrippedInTransport: Boolean(_imagesStrippedInTransport),
     });
   } catch (error: any) {
     console.error('Server error in generate-storyboard:', error);

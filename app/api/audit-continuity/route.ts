@@ -66,7 +66,7 @@ function deterministicContinuityRepair(params: {
 
     let flowPrompt = String(sc.googleFlowPrompt || '').trim();
     const lockSnippet = visualBible?.exactLabelText
-      ? `Visual Lock: exact label "${visualBible.exactLabelText}" (${visualBible.packagingColors || 'match reference'}), lighting (${visualBible.environmentLighting || 'consistent single directional light'})`
+      ? `Visual Lock: exact shape & details (${visualBible.productShapeMaterial || prod}), exact label "${visualBible.exactLabelText}" (${visualBible.packagingColors || 'match reference'}), lighting (${visualBible.environmentLighting || 'consistent single directional light'})`
       : `Visual Lock: exact label "${prod}"`;
 
     if (!flowPrompt) {
