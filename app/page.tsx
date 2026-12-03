@@ -1730,11 +1730,7 @@ export default function HomePage() {
               }
             );
 
-      const isShopee = (payloadToSend.targetPlatform || '').toLowerCase().includes('shopee');
-      const isTikTok = (payloadToSend.targetPlatform || '').toLowerCase().includes('tiktok');
-      const defaultClosingPopup = isShopee
-        ? 'KLIK KERANJANG OREN DI BAWAH! 🛒👇'
-        : (isTikTok ? 'CEK KERANJANG KUNING SEKARANG! 🛒👇' : 'KLIK KERANJANG DI BAWAH SEKARANG! 🛒👇');
+      const defaultClosingPopup = 'KLIK KERANJANG DI BAWAH SEKARANG! 🛒👇';
 
       const resolvedVisualBible: VisualContinuityBible | undefined =
         resolvedData.visualBible && typeof resolvedData.visualBible === 'object'

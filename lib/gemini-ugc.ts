@@ -1212,23 +1212,13 @@ export function ensureVariedStoryboardScenes(
     'PRAKTIS BUAT TIAP HARI 🌿',
   ];
 
-  const ctaPopupPool = isShopee
-    ? [
-        'KLIK KERANJANG OREN SEKARANG! 🛒👇',
-        'CEK PROMO KERANJANG OREN! 🔥🛒',
-        'AMANKAN STOK DI KERANJANG OREN ⏳',
-      ]
-    : isTikTok
-    ? [
-        'CEK KERANJANG KUNING SEKARANG! 🛒👇',
-        'VOUCHER GRATIS ONGKIR DI BAWAH 🏷️🛒',
-        'AMANKAN DI KERANJANG KUNING! 🔥👇',
-      ]
-    : [
-        'KLIK KERANJANG DI BAWAH SEKARANG! 🛒👇',
-        'CEK LINK PRODUK DI BAWAH 🏷️🛒',
-        'AMANKAN PROMO HARI INI 👇🔥',
-      ];
+  const ctaPopupPool = [
+    'KLIK KERANJANG DI BAWAH SEKARANG! 🛒👇',
+    'CEK PROMO DI KERANJANG BAWAH! 🔥🛒',
+    'AMANKAN STOK DI KERANJANG ⏳',
+    'VOUCHER GRATIS ONGKIR DI BAWAH 🏷️🛒',
+    'TAP KERANJANG / LINK DI BAWAH 👇🔥',
+  ];
 
   const fallbackSfxPool = isGadgetProduct
     ? [
@@ -1489,13 +1479,7 @@ export function formatShortCaption(
     ?.replace(/\s+/g, ' ')
     .trim()
     .slice(0, 32);
-  const isShopee = (platform || '').toLowerCase().includes('shopee');
-  const isTikTok = (platform || '').toLowerCase().includes('tiktok');
-  const cartTerm = isShopee
-    ? 'keranjang oren'
-    : isTikTok
-    ? 'keranjang kuning'
-    : 'keranjang bawah';
+  const cartTerm = pickRandom(['keranjang di bawah', 'keranjang', 'link keranjang di bawah']);
 
   const hashtags = buildNicheHashtags(productName, category, usp, platform);
   const toneLower = (tone || '').toLowerCase();
@@ -1663,19 +1647,13 @@ export function generateRichFallback(
   const isHardwareOrGadget = /kipas|fan|turbo|angin|gadget|elektronik|blender|juicer|charger|powerbank|tws|headset|kamera|keyboard|mouse|speaker|vacuum|lampu|mesin|catokan|hairdryer/.test(combinedDomainText);
   const isFanProduct = /kipas|fan|pendingin|angin|turbo/.test(combinedDomainText);
 
-  const isShopee = (platform || '').toLowerCase().includes('shopee');
-  const isTikTok = (platform || '').toLowerCase().includes('tiktok');
-  const cartName = isShopee
-    ? 'keranjang oren'
-    : (isTikTok ? 'keranjang kuning' : 'keranjang di bawah');
-  const cartIconPrompt = isShopee
-    ? 'orange shopping cart icon'
-    : (isTikTok ? 'yellow shopping cart icon' : 'shopping cart icon below');
-  const cartPopupText = isShopee
-    ? pickRandom(['KLIK KERANJANG OREN SEKARANG! 🛒👇', 'CEK PROMO KERANJANG OREN! 🔥🛒'])
-    : isTikTok
-    ? pickRandom(['KLIK KERANJANG KUNING SEKARANG! 🛒👇', 'VOUCHER KERANJANG KUNING AKTIF! 🛒🏷️'])
-    : pickRandom(['KLIK KERANJANG DI BAWAH SEKARANG! 🛒👇', 'AMANKAN DI KERANJANG BAWAH! 🛒🔥']);
+  const cartName = pickRandom(['keranjang di bawah', 'keranjang belanja di bawah', 'link keranjang di bawah']);
+  const cartIconPrompt = 'shopping cart icon at the bottom-left';
+  const cartPopupText = pickRandom([
+    'KLIK KERANJANG DI BAWAH SEKARANG! 🛒👇',
+    'CEK PROMO DI KERANJANG BAWAH! 🔥🛒',
+    'AMANKAN STOK DI KERANJANG! 🏷️🛒',
+  ]);
 
   const isHandsOnly =
     cameraAngleStyle.toLowerCase().includes('hand') ||

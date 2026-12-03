@@ -162,23 +162,15 @@ ${isAdaptiveMode ? 'Karena Mode Kreatif Adaptif aktif, kamu BEBAS memilih dan me
 
     const handsOnlyInstruction = isHandsOnly
       ? `\nATURAN MUTLAK KAMERA HANYA TANGAN SAJA (FACELESS UGC - 100% TANPA WAJAH):
-- Kamera HANYA merekam gerakan tangan dan interaksi produk (unboxing, membuka segel, memegang kemasan, mengoleskan tekstur/swatch, menunjuk ${isShopee ? 'keranjang oren' : (isTikTok ? 'keranjang kuning atau keranjang di bawah' : 'keranjang di bawah')}).
+- Kamera HANYA merekam gerakan tangan dan interaksi produk (unboxing, membuka segel, memegang kemasan, mengoleskan tekstur/swatch, menunjuk keranjang / link checkout di bawah).
 - DILARANG KERAS memunculkan wajah, ekspresi muka, tatapan mata, atau kepala talent di dalam deskripsi adegan visualAction!
 - Semua visualAction WAJIB berpusat pada gerakan tangan yang ergonomis dan alami.`
       : '';
 
-    const platformCtaRule = isShopee
-      ? `\n=== ATURAN MUTLAK CTA PLATFORM SHOPEE ===
-- Target Platform: SHOPEE (${platform}).
-- WAJIB gunakan istilah "Keranjang Oren" ATAU "Klik keranjang di bawah". DILARANG KERAS menyebut "keranjang kuning"!
-- Sesuaikan gaya bahasa CTA dengan tujuan video (${videoGoal}) agar persuasif tanpa terasa seperti robot.`
-      : isTikTok
-      ? `\n=== ATURAN CTA PLATFORM TIKTOK SHOP ===
-- Target Platform: TIKTOK SHOP (${platform}).
-- Gunakan istilah "Keranjang Kuning" ATAU "Klik keranjang di bawah" secara natural sesuai gaya storytelling video.`
-      : `\n=== ATURAN CTA PLATFORM (${platform}) ===
+    const platformCtaRule = `\n=== ATURAN CTA CHECKOUT UNIVERSAL (${platform}) ===
 - Target Platform: ${platform}.
-- Gunakan CTA kontekstual platform: "Klik keranjang di bawah", "Cek link di bawah/bio", atau ajakan simpan/share yang sesuai tujuan "${videoGoal}". Dilarang menyebut keranjang kuning.`;
+- Gunakan CTA checkout universal yang natural dan fleksibel untuk lintas platform: misalnya "Klik keranjang di bawah", "Cek keranjang / link sekarang", "Amankan promonya di keranjang", atau ajakan simpan/share sesuai tujuan "${videoGoal}".
+- Tidak harus menyebut warna keranjang tertentu (seperti keranjang oren atau keranjang kuning) agar konten tetap universal untuk berbagai platform, kecuali pengguna memintanya secara eksplisit di brief.`;
 
     const physicalLawsAndLightingMandate = enforcePhysicsCheck
       ? `
@@ -506,7 +498,7 @@ Checklist Kualitas Akhir:
                     tone,
                   }).popupText
                 : idx === sanitizedScenes.length - 1
-                ? (isShopee ? 'KLIK KERANJANG OREN DI BAWAH! 🛒👇' : (isTikTok ? 'CEK KERANJANG KUNING SEKARANG! 🛒👇' : 'KLIK KERANJANG DI BAWAH SEKARANG! 🛒👇'))
+                ? 'KLIK KERANJANG DI BAWAH SEKARANG! 🛒👇'
                 : '';
           }
         }
@@ -625,7 +617,7 @@ Checklist Kualitas Akhir:
         ctaStrategy:
           typeof cdRaw.ctaStrategy === 'string' && cdRaw.ctaStrategy.trim()
             ? cdRaw.ctaStrategy.trim()
-            : `Ajakan checkout natural ke ${isShopee ? 'keranjang oren' : isTikTok ? 'keranjang kuning' : 'keranjang di bawah'}.`,
+            : 'Ajakan checkout universal yang natural ke keranjang / link di bawah.',
         recommendedDuration: Number(cdRaw.recommendedDuration) > 0 ? Number(cdRaw.recommendedDuration) : totalActualDuration,
         recommendedSceneCount: parsedData.scenes.length,
         rationale:

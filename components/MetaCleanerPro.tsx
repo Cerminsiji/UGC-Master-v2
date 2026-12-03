@@ -622,10 +622,18 @@ export const MetaCleanerPro: React.FC = () => {
   const terminalRef = useRef<HTMLDivElement | null>(null);
   const seenServerLogRef = useRef<Set<string>>(new Set());
   const activeJobIdRef = useRef<string | null>(null);
+  const monitoredJobIdRef = useRef<string | null>(null);
   const abortPollingRef = useRef<boolean>(false);
   const uploadAbortRef = useRef<AbortController | null>(null);
+  const eventSourceRef = useRef<EventSource | null>(null);
+  const wakeTriggerRef = useRef<(() => void) | null>(null);
   const serverUploadIdRef = useRef<string | null>(null);
   const lastJobIdRef = useRef<string | null>(null);
+  const currentFileRef = useRef<File | null>(null);
+
+  useEffect(() => {
+    currentFileRef.current = currentFile;
+  }, [currentFile]);
 
   useEffect(() => {
     serverUploadIdRef.current = serverUploadId;
@@ -688,6 +696,86 @@ export const MetaCleanerPro: React.FC = () => {
     };
   }, []);
 
+  const ACTIVE_JOB_STORAGE_KEY = 'metacleaner_active_job';
+
+  const persistActiveJob = useCallback(
+    (payload: {
+      jobId: string;
+      uploadId?: string;
+      fileName: string;
+      cameraProfile?: 'samsung' | 'apple' | 'xiaomi' | 'neutral';
+      upscale1080p?: boolean;
+    }) => {
+      const serialized = JSON.stringify({ ...payload, savedAt: Date.now() });
+      try {
+        sessionStorage.setItem(ACTIVE_JOB_STORAGE_KEY, serialized);
+      } catch {}
+      try {
+        localStorage.setItem(ACTIVE_JOB_STORAGE_KEY, serialized);
+      } catch {}
+    },
+    []
+  );
+
+  const readPersistedActiveJob = useCallback((): {
+    jobId?: string;
+    uploadId?: string;
+    fileName?: string;
+    cameraProfile?: 'samsung' | 'apple' | 'xiaomi' | 'neutral';
+    upscale1080p?: boolean;
+    savedAt?: number;
+  } | null => {
+    let raw: string | null = null;
+    try {
+      raw = sessionStorage.getItem(ACTIVE_JOB_STORAGE_KEY);
+    } catch {}
+    if (!raw) {
+      try {
+        raw = localStorage.getItem(ACTIVE_JOB_STORAGE_KEY);
+      } catch {}
+    }
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed?.jobId) return null;
+      if (typeof parsed.savedAt === 'number' && Date.now() - parsed.savedAt > 30 * 60 * 1000) {
+        try {
+          sessionStorage.removeItem(ACTIVE_JOB_STORAGE_KEY);
+          localStorage.removeItem(ACTIVE_JOB_STORAGE_KEY);
+        } catch {}
+        return null;
+      }
+      return parsed;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const clearPersistedActiveJob = useCallback(() => {
+    try {
+      sessionStorage.removeItem(ACTIVE_JOB_STORAGE_KEY);
+    } catch {}
+    try {
+      localStorage.removeItem(ACTIVE_JOB_STORAGE_KEY);
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    abortPollingRef.current = false;
+    return () => {
+      abortPollingRef.current = true;
+      monitoredJobIdRef.current = null;
+      wakeTriggerRef.current = null;
+      if (eventSourceRef.current) {
+        try {
+          eventSourceRef.current.close();
+        } catch {}
+        eventSourceRef.current = null;
+      }
+      uploadAbortRef.current?.abort();
+    };
+  }, []);
+
   const cleanupServerFilesNow = useCallback(
     async (opts?: { jobId?: string | null; uploadId?: string | null; silent?: boolean }) => {
       const targetJobId = opts?.jobId ?? lastJobIdRef.current;
@@ -711,16 +799,14 @@ export const MetaCleanerPro: React.FC = () => {
           setServerUploadId(null);
           setUploadStatus('idle');
           setUploadPercent(0);
-          try {
-            sessionStorage.removeItem('metacleaner_active_job');
-          } catch {}
+          clearPersistedActiveJob();
           appendLog('✓ [SERVER CLEANED] File input & hasil dibersihkan dari server.', 'emerald');
         }
       } finally {
         if (!opts?.silent) setIsCleaningServerNow(false);
       }
     },
-    [appendLog]
+    [appendLog, clearPersistedActiveJob]
   );
 
   const sweepDormantServerNow = useCallback(async () => {
@@ -764,9 +850,7 @@ export const MetaCleanerPro: React.FC = () => {
         setServerUploadId(null);
         setUploadStatus('idle');
         setUploadPercent(0);
-        try {
-          sessionStorage.removeItem('metacleaner_active_job');
-        } catch {}
+        clearPersistedActiveJob();
         const expiredJobId = lastJobIdRef.current;
         if (expiredJobId) {
           void fetch(`/api/meta-cleaner/progress?jobId=${encodeURIComponent(expiredJobId)}`, {
@@ -780,7 +864,7 @@ export const MetaCleanerPro: React.FC = () => {
     updateTimer();
     const timer = window.setInterval(updateTimer, 1000);
     return () => window.clearInterval(timer);
-  }, [autoCleanExpiresAt, isServerCleanedUp, appendLog]);
+  }, [autoCleanExpiresAt, isServerCleanedUp, appendLog, clearPersistedActiveJob]);
 
   const formatCountdown = (seconds: number | null): string => {
     if (seconds === null || !Number.isFinite(seconds)) return '05:00';
@@ -962,65 +1046,47 @@ export const MetaCleanerPro: React.FC = () => {
     [appendLog]
   );
 
-  // Restore session after reload
-  useEffect(() => {
-    let cancelled = false;
-    const restoreSessionJob = async () => {
-      let savedRaw: string | null = null;
-      try {
-        savedRaw = sessionStorage.getItem('metacleaner_active_job');
-      } catch {
-        return;
-      }
-      if (!savedRaw) return;
-      let parsed: { jobId?: string; uploadId?: string; fileName?: string } | null = null;
-      try {
-        parsed = JSON.parse(savedRaw);
-      } catch {
-        return;
-      }
-      if (!parsed?.jobId) return;
-
-      try {
-        const res = await fetch(`/api/meta-cleaner/progress?jobId=${encodeURIComponent(parsed.jobId)}`, {
-          cache: 'no-store',
-          credentials: 'include',
-          signal: AbortSignal.timeout(12000),
-        });
-        if (!res.ok || cancelled) return;
-        const pData = (await res.json()) as CleanerProgressState;
-        if (cancelled || !pData || pData.expired) {
-          try {
-            sessionStorage.removeItem('metacleaner_active_job');
-          } catch {}
+  const waitForOnlineAndVisible = useCallback(
+    (abortSignal?: AbortSignal, maxWaitMs = 90_000): Promise<void> =>
+      new Promise((resolve, reject) => {
+        if (abortSignal?.aborted) {
+          reject(new DOMException('Aborted', 'AbortError'));
           return;
         }
-        const outName = parsed.fileName
-          ? `${parsed.fileName.replace(/\.[^/.]+$/, '')}_output_bersih.mp4`
-          : 'video_output_bersih.mp4';
-        setLastJobId(parsed.jobId);
-        if (parsed.uploadId) setServerUploadId(parsed.uploadId);
-        setCloudProgress(pData);
-
-        if (pData.resultReady || (pData.stage === 'completed' && Boolean(pData.downloadUrl))) {
-          setAutoCleanExpiresAt(pData.expiresAt || new Date(Date.now() + 5 * 60 * 1000).toISOString());
-          setIsServerCleanedUp(false);
-          setServerDownloadUrl(
-            `/api/meta-cleaner/download?jobId=${encodeURIComponent(parsed.jobId)}&filename=${encodeURIComponent(outName)}`
-          );
-          setPreviewUrlAfter(
-            `/api/meta-cleaner/download?jobId=${encodeURIComponent(parsed.jobId)}&inline=1&t=${Date.now()}`
-          );
-          setProgressText('SELESAI 100%');
-          void runExternalProbe({ jobId: parsed.jobId, filename: outName }, 'after');
+        const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+        const isVisible = typeof document === 'undefined' || document.visibilityState !== 'hidden';
+        if (isOnline && isVisible) {
+          resolve();
+          return;
         }
-      } catch {}
-    };
-    void restoreSessionJob();
-    return () => {
-      cancelled = true;
-    };
-  }, [runExternalProbe]);
+        let done = false;
+        const finish = (err?: any) => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          window.removeEventListener('online', onWake);
+          window.removeEventListener('focus', onWake);
+          document.removeEventListener('visibilitychange', onWake);
+          abortSignal?.removeEventListener('abort', onAbort);
+          if (err) reject(err);
+          else resolve();
+        };
+        const onAbort = () => finish(new DOMException('Aborted', 'AbortError'));
+        const onWake = () => {
+          const onlineNow = typeof navigator === 'undefined' || navigator.onLine !== false;
+          const visibleNow = typeof document === 'undefined' || document.visibilityState !== 'hidden';
+          if (onlineNow && visibleNow) {
+            finish();
+          }
+        };
+        const timer = setTimeout(() => finish(), maxWaitMs);
+        abortSignal?.addEventListener('abort', onAbort, { once: true });
+        window.addEventListener('online', onWake);
+        window.addEventListener('focus', onWake);
+        document.addEventListener('visibilitychange', onWake);
+      }),
+    []
+  );
 
   const uploadVideoToServer = useCallback(
     async (file: File, reuseUploadId?: string): Promise<string> => {
@@ -1147,6 +1213,13 @@ export const MetaCleanerPro: React.FC = () => {
           let lastChunkErr: Error | null = null;
           for (let attempt = 1; attempt <= 8; attempt++) {
             if (abortCtrl.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+            const offlineOrHidden =
+              (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+              (typeof document !== 'undefined' && document.visibilityState === 'hidden');
+            if (offlineOrHidden) {
+              setUploadError(`Layar mati / offline pada bagian ${idx + 1}/${totalChunks} — menunggu aktif kembali...`);
+              await waitForOnlineAndVisible(abortCtrl.signal, 180_000);
+            }
             try {
               await sendChunkXhr(idx, chunkBlob, completedBytes);
               chunkUploaded = true;
@@ -1169,8 +1242,16 @@ export const MetaCleanerPro: React.FC = () => {
                 }
               } catch {}
               if (attempt < 8) {
-                setUploadError(`Koneksi lambat bagian ${idx + 1}/${totalChunks} — retry ${attempt}/8...`);
-                await new Promise((r) => setTimeout(r, Math.min(10000, attempt * 1500)));
+                const isOfflineNow =
+                  (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+                  (typeof document !== 'undefined' && document.visibilityState === 'hidden');
+                if (isOfflineNow) {
+                  setUploadError(`Upload dijeda sementara (layar mati/offline) — melanjutkan otomatis...`);
+                  await waitForOnlineAndVisible(abortCtrl.signal, 180_000);
+                } else {
+                  setUploadError(`Koneksi lambat bagian ${idx + 1}/${totalChunks} — retry ${attempt}/8...`);
+                  await new Promise((r) => setTimeout(r, Math.min(10000, attempt * 1500)));
+                }
               }
             }
           }
@@ -1196,7 +1277,7 @@ export const MetaCleanerPro: React.FC = () => {
         throw err;
       }
     },
-    [appendLog]
+    [appendLog, waitForOnlineAndVisible]
   );
 
   const handleFileSelected = async (file: File | null | undefined) => {
@@ -1205,6 +1286,16 @@ export const MetaCleanerPro: React.FC = () => {
     uploadAbortRef.current?.abort();
     abortPollingRef.current = true;
     activeJobIdRef.current = null;
+    monitoredJobIdRef.current = null;
+    wakeTriggerRef.current = null;
+    if (eventSourceRef.current) {
+      try {
+        eventSourceRef.current.close();
+      } catch {}
+      eventSourceRef.current = null;
+    }
+    setIsProcessing(false);
+    clearPersistedActiveJob();
     if (serverUploadIdRef.current || lastJobIdRef.current) {
       void cleanupServerFilesNow({ silent: true });
     }
@@ -1257,6 +1348,760 @@ export const MetaCleanerPro: React.FC = () => {
     }
   };
 
+  const submitCleanerJob = useCallback(
+    async (opts: {
+      uploadId: string;
+      jobId: string;
+      cameraProfile: 'samsung' | 'apple' | 'xiaomi' | 'neutral';
+      upscale1080p: boolean;
+      fileForUploadRetry?: File | null;
+    }): Promise<{ accepted: boolean; uploadId: string }> => {
+      let currentUploadId = opts.uploadId;
+      let startAck: any = null;
+      let startErr: Error | null = null;
+
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        if (abortPollingRef.current) return { accepted: false, uploadId: currentUploadId };
+        if (attempt > 1) {
+          try {
+            const verifyJobRes = await fetch(
+              `/api/meta-cleaner/progress?jobId=${encodeURIComponent(opts.jobId)}&resync=1`,
+              {
+                cache: 'no-store',
+                credentials: 'include',
+                signal: AbortSignal.timeout(10000),
+              }
+            );
+            if (verifyJobRes.ok) {
+              const raw = await verifyJobRes.json();
+              const existingState = (raw?.state ? raw.state : raw) as CleanerProgressState;
+              if (
+                existingState?.stage &&
+                !existingState.missing &&
+                existingState.stage !== 'lost' &&
+                existingState.stage !== 'queued' &&
+                existingState.stage !== 'failed'
+              ) {
+                startAck = { accepted: true };
+                break;
+              }
+            }
+          } catch {}
+        }
+
+        try {
+          const startRes = await fetch('/api/meta-cleaner', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              uploadId: currentUploadId,
+              jobId: opts.jobId,
+              mode: 'all_in_one',
+              deepMetaPurge: true,
+              forceKeyframeInsertion: false,
+              cameraProfile: opts.cameraProfile,
+              upscale1080p: opts.upscale1080p,
+              deepScan: true,
+              humanizationPreset: 'full_human',
+              synthidScrambleMode: 'aggressive',
+            }),
+            cache: 'no-store',
+            credentials: 'include',
+            signal: AbortSignal.timeout(25000),
+          });
+          const json = await startRes.json().catch(() => null);
+          if (!startRes.ok || !json?.accepted) {
+            if (startRes.status === 404 && opts.fileForUploadRetry) {
+              currentUploadId = await uploadVideoToServer(opts.fileForUploadRetry);
+              continue;
+            }
+            throw new Error(json?.error || `Gagal memulai job (HTTP ${startRes.status}).`);
+          }
+          startAck = json;
+          break;
+        } catch (err: any) {
+          startErr = err instanceof Error ? err : new Error(String(err));
+          if (attempt < 3) await new Promise((r) => setTimeout(r, attempt * 1500));
+        }
+      }
+
+      if (!startAck?.accepted) {
+        throw startErr || new Error('Server gagal memulai antrean MetaCleaner AIO.');
+      }
+      return { accepted: true, uploadId: currentUploadId };
+    },
+    [uploadVideoToServer]
+  );
+
+  const monitorAndCompleteJob = useCallback(
+    async (opts: {
+      jobId: string;
+      uploadId?: string;
+      fileName: string;
+      cameraProfile: 'samsung' | 'apple' | 'xiaomi' | 'neutral';
+      upscale1080p: boolean;
+      fileForRecovery?: File | null;
+      sourceByteLength?: number;
+      allowAutoRecover?: boolean;
+      initialState?: CleanerProgressState | null;
+    }) => {
+      if (monitoredJobIdRef.current === opts.jobId) return;
+
+      abortPollingRef.current = false;
+      activeJobIdRef.current = opts.jobId;
+      monitoredJobIdRef.current = opts.jobId;
+      setIsProcessing(true);
+      setNetworkWarning(null);
+      seenServerLogRef.current.clear();
+
+      let currentJobId = opts.jobId;
+      let currentUploadId = opts.uploadId || serverUploadIdRef.current || undefined;
+      const baseName = opts.fileName.replace(/\.[^/.]+$/, '');
+      const outputFileName = `${baseName}_output_bersih.mp4`;
+      const sourceByteLength = opts.sourceByteLength ?? currentFileRef.current?.size ?? 0;
+      let maxUiPercent = opts.initialState?.percent || 0;
+      let recoveryCount = 0;
+
+      const closeActiveStream = () => {
+        if (eventSourceRef.current) {
+          try {
+            eventSourceRef.current.close();
+          } catch {}
+          eventSourceRef.current = null;
+        }
+      };
+
+      const syncProgressSnapshot = (pData: CleanerProgressState, holdAtVerification = false) => {
+        if (!pData || !pData.stage) return;
+        const clampedPct =
+          pData.stage === 'failed' || pData.stage === 'lost'
+            ? pData.percent
+            : holdAtVerification
+              ? Math.min(99, Math.max(maxUiPercent, pData.percent || 0))
+              : Math.max(maxUiPercent, pData.percent || 0);
+        if (pData.stage !== 'failed' && pData.stage !== 'lost') maxUiPercent = clampedPct;
+        const nextState: CleanerProgressState = holdAtVerification
+          ? {
+              ...pData,
+              stage: 'binary_sanitize',
+              percent: clampedPct,
+              message: 'Memverifikasi 0 SEI, atom MOOV & kesiapan file bersih...',
+            }
+          : { ...pData, percent: clampedPct };
+        setCloudProgress(nextState);
+        const framePart =
+          nextState.frame > 0
+            ? ` • Frame ${nextState.frame}${nextState.totalFrames > 0 ? `/${nextState.totalFrames}` : ''}`
+            : '';
+        setProgressText(`${clampedPct}%${framePart}`);
+
+        if (Array.isArray(pData.logs)) {
+          for (const line of pData.logs) {
+            if (!seenServerLogRef.current.has(line)) {
+              seenServerLogRef.current.add(line);
+              appendLog(`   ${line}`, line.startsWith('✓') ? 'emerald' : 'indigo');
+            }
+          }
+        }
+      };
+
+      const isTerminalReadyState = (pData: CleanerProgressState | null | undefined): boolean =>
+        Boolean(pData?.resultReady && pData?.stage === 'completed' && pData?.downloadUrl);
+
+      const attemptContainerAutoRecovery = async (reasonText: string): Promise<boolean> => {
+        const localFile = opts.fileForRecovery || currentFileRef.current;
+        if (opts.allowAutoRecover === false || !localFile || recoveryCount >= 2) {
+          return false;
+        }
+        recoveryCount += 1;
+        closeActiveStream();
+        setNetworkWarning(
+          `Server memulihkan pekerjaan (${recoveryCount}/2): ${reasonText}`
+        );
+        appendLog(
+          `↻ [AUTO-RECOVER ${recoveryCount}/2] Sesi worker container terputus/direset — memulihkan video otomatis...`,
+          'amber'
+        );
+        setProgressText('MEMULIHKAN PROSES...');
+
+        if (
+          (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+          (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+        ) {
+          await waitForOnlineAndVisible(undefined, 180_000).catch(() => {});
+        }
+        if (abortPollingRef.current) return false;
+
+        try {
+          currentUploadId = await uploadVideoToServer(localFile, currentUploadId);
+        } catch {
+          currentUploadId = await uploadVideoToServer(localFile);
+        }
+        if (abortPollingRef.current) return false;
+
+        const nextJobId = `mc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const submitted = await submitCleanerJob({
+          uploadId: currentUploadId,
+          jobId: nextJobId,
+          cameraProfile: opts.cameraProfile,
+          upscale1080p: opts.upscale1080p,
+          fileForUploadRetry: localFile,
+        });
+        if (!submitted.accepted || abortPollingRef.current) return false;
+
+        currentJobId = nextJobId;
+        currentUploadId = submitted.uploadId;
+        activeJobIdRef.current = currentJobId;
+        monitoredJobIdRef.current = currentJobId;
+        maxUiPercent = 3;
+        seenServerLogRef.current.clear();
+
+        persistActiveJob({
+          jobId: currentJobId,
+          uploadId: currentUploadId,
+          fileName: opts.fileName,
+          cameraProfile: opts.cameraProfile,
+          upscale1080p: opts.upscale1080p,
+        });
+        setCloudProgress({
+          jobId: currentJobId,
+          uploadId: currentUploadId,
+          stage: 'queued',
+          message: `Melanjutkan proses pembersihan di server (Pemulihan ${recoveryCount}/2)...`,
+          percent: 3,
+          frame: 0,
+          totalFrames: 0,
+          fps: 0,
+          speed: '0x',
+          outTimeSec: 0,
+          durationSec: 0,
+          engine: 'MetaCleaner AIO Server Pipeline',
+          logs: [],
+          updatedAt: new Date().toISOString(),
+          ttlSeconds: 300,
+        });
+        setNetworkWarning(null);
+        return true;
+      };
+
+      const fetchResyncSnapshot = async (): Promise<{
+        state: CleanerProgressState | null;
+        resultReady: boolean;
+        workerAlive?: boolean;
+      }> => {
+        const res = await fetch(
+          `/api/meta-cleaner/progress?jobId=${encodeURIComponent(currentJobId)}&resync=1`,
+          {
+            cache: 'no-store',
+            credentials: 'include',
+            signal: AbortSignal.timeout(12000),
+          }
+        );
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const rawJson = await res.json();
+        const pData = (rawJson?.state ? rawJson.state : rawJson) as CleanerProgressState;
+        return {
+          state: pData || null,
+          resultReady: Boolean(rawJson?.resultReady ?? isTerminalReadyState(pData)),
+          workerAlive: typeof rawJson?.workerAlive === 'boolean' ? rawJson.workerAlive : undefined,
+        };
+      };
+
+      const startedAt = Date.now();
+      const maxWaitMs = 15 * 60 * 1000;
+      let finalState: CleanerProgressState | null = null;
+      let wakeResolve: (() => void) | null = null;
+
+      const sleepInterruptible = (ms: number) =>
+        new Promise<void>((resolve) => {
+          const timer = setTimeout(() => {
+            if (wakeResolve === done) wakeResolve = null;
+            resolve();
+          }, ms);
+          const done = () => {
+            clearTimeout(timer);
+            if (wakeResolve === done) wakeResolve = null;
+            resolve();
+          };
+          wakeResolve = done;
+        });
+
+      const runSsePass = (jobToWatch: string): Promise<
+        | { kind: 'completed'; state: CleanerProgressState }
+        | { kind: 'failed'; state: CleanerProgressState }
+        | { kind: 'lost'; state: CleanerProgressState }
+        | { kind: 'expired'; state: CleanerProgressState }
+        | { kind: 'rollover' }
+        | { kind: 'wake_resync' }
+        | { kind: 'error' }
+        | { kind: 'aborted' }
+      > =>
+        new Promise((resolve) => {
+          if (abortPollingRef.current || typeof EventSource === 'undefined') {
+            resolve({ kind: abortPollingRef.current ? 'aborted' : 'error' });
+            return;
+          }
+
+          closeActiveStream();
+          let settled = false;
+          let lastEventAt = Date.now();
+
+          const finish = (
+            outcome:
+              | { kind: 'completed'; state: CleanerProgressState }
+              | { kind: 'failed'; state: CleanerProgressState }
+              | { kind: 'lost'; state: CleanerProgressState }
+              | { kind: 'expired'; state: CleanerProgressState }
+              | { kind: 'rollover' }
+              | { kind: 'wake_resync' }
+              | { kind: 'error' }
+              | { kind: 'aborted' }
+          ) => {
+            if (settled) return;
+            settled = true;
+            clearInterval(abortWatcher);
+            wakeTriggerRef.current = null;
+            closeActiveStream();
+            resolve(outcome);
+          };
+
+          const es = new EventSource(
+            `/api/meta-cleaner/progress?jobId=${encodeURIComponent(jobToWatch)}&stream=1`,
+            { withCredentials: true }
+          );
+          eventSourceRef.current = es;
+
+          wakeTriggerRef.current = () => {
+            if (settled) return;
+            // Upon screen unlock / network return, verify via resync immediately if socket was stale
+            if (Date.now() - lastEventAt > 4000 || es.readyState === EventSource.CLOSED) {
+              finish({ kind: 'wake_resync' });
+            } else {
+              void fetchResyncSnapshot()
+                .then(({ state }) => {
+                  if (!state || settled) return;
+                  lastEventAt = Date.now();
+                  if (state.expired) {
+                    finish({ kind: 'expired', state });
+                  } else if (isTerminalReadyState(state)) {
+                    syncProgressSnapshot(state, true);
+                    finish({ kind: 'completed', state });
+                  } else if (state.stage === 'lost' || state.missing) {
+                    finish({ kind: 'lost', state });
+                  } else if (state.stage === 'failed') {
+                    finish({ kind: 'failed', state });
+                  } else {
+                    syncProgressSnapshot(state, false);
+                  }
+                })
+                .catch(() => {
+                  if (!settled) finish({ kind: 'wake_resync' });
+                });
+            }
+          };
+
+          const abortWatcher = setInterval(() => {
+            if (abortPollingRef.current) {
+              finish({ kind: 'aborted' });
+            } else if (
+              typeof document !== 'undefined' &&
+              document.visibilityState === 'visible' &&
+              Date.now() - lastEventAt > 16000
+            ) {
+              // Half-open SSE connection after mobile sleep -> force clean resync & reconnect
+              finish({ kind: 'wake_resync' });
+            }
+          }, 1000);
+
+          es.onmessage = (ev) => {
+            lastEventAt = Date.now();
+            setNetworkWarning(null);
+            try {
+              const pData = JSON.parse(ev.data) as CleanerProgressState;
+              if (!pData || !pData.stage) return;
+              if (pData.expired) {
+                finish({ kind: 'expired', state: pData });
+                return;
+              }
+              if (pData.stage === 'lost' || pData.missing) {
+                finish({ kind: 'lost', state: pData });
+                return;
+              }
+              if (pData.stage === 'failed') {
+                finish({ kind: 'failed', state: pData });
+                return;
+              }
+              const ready = isTerminalReadyState(pData);
+              syncProgressSnapshot(pData, ready);
+              if (ready) {
+                finish({ kind: 'completed', state: pData });
+              }
+            } catch {}
+          };
+
+          es.addEventListener('rollover', () => {
+            finish({ kind: 'rollover' });
+          });
+
+          es.onerror = () => {
+            finish({ kind: 'error' });
+          };
+        });
+
+      try {
+        while (!abortPollingRef.current && Date.now() - startedAt < maxWaitMs) {
+          // 1. Always perform a quick resync snapshot first if reconnecting/offline recovery
+          const sseOutcome = await runSsePass(currentJobId);
+          if (abortPollingRef.current || sseOutcome.kind === 'aborted') return;
+
+          if (sseOutcome.kind === 'completed') {
+            finalState = sseOutcome.state;
+            break;
+          }
+          if (sseOutcome.kind === 'expired') {
+            setIsServerCleanedUp(true);
+            clearPersistedActiveJob();
+            throw new Error('File melewati batas 5 menit dan sudah dihapus otomatis di server.');
+          }
+          if (sseOutcome.kind === 'rollover') {
+            continue;
+          }
+
+          if (sseOutcome.kind === 'lost' || (sseOutcome.kind === 'failed' && sseOutcome.state.recoverable)) {
+            const recovered = await attemptContainerAutoRecovery(
+              sseOutcome.state.message || 'Container server direset'
+            );
+            if (recovered) continue;
+            throw new Error(
+              sseOutcome.state.error ||
+                sseOutcome.state.message ||
+                'Sesi worker server terhenti. Silakan proses ulang.'
+            );
+          }
+          if (sseOutcome.kind === 'failed') {
+            throw new Error(
+              sseOutcome.state.error ||
+                sseOutcome.state.message ||
+                'Server FFmpeg gagal memproses video.'
+            );
+          }
+
+          // 'error' or 'wake_resync': check network/visibility & pull authoritative state via ?resync=1
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            setNetworkWarning('Jaringan HP offline — menunggu koneksi kembali untuk lanjutkan progres...');
+            await waitForOnlineAndVisible(undefined, 180_000).catch(() => {});
+            if (abortPollingRef.current) return;
+          }
+
+          try {
+            const snap = await fetchResyncSnapshot();
+            setNetworkWarning(null);
+            if (snap.state) {
+              if (snap.state.expired) {
+                setIsServerCleanedUp(true);
+                clearPersistedActiveJob();
+                throw new Error('File melewati batas 5 menit dan sudah dihapus otomatis di server.');
+              }
+              if (isTerminalReadyState(snap.state)) {
+                syncProgressSnapshot(snap.state, true);
+                finalState = snap.state;
+                break;
+              }
+              if (snap.state.stage === 'lost' || snap.state.missing || (snap.state.stage === 'failed' && snap.state.recoverable)) {
+                const recovered = await attemptContainerAutoRecovery(
+                  snap.state.message || 'Sesi container berpindah'
+                );
+                if (recovered) continue;
+                throw new Error(
+                  snap.state.error ||
+                    snap.state.message ||
+                    'Sesi worker container direset — silakan coba proses ulang.'
+                );
+              }
+              if (snap.state.stage === 'failed') {
+                throw new Error(
+                  snap.state.error || snap.state.message || 'Server FFmpeg gagal memproses video.'
+                );
+              }
+              syncProgressSnapshot(snap.state, false);
+            }
+          } catch (resyncErr: any) {
+            if (
+              resyncErr?.message?.includes('FFmpeg gagal') ||
+              resyncErr?.message?.includes('batas 5 menit') ||
+              resyncErr?.message?.includes('Sesi worker') ||
+              resyncErr?.message?.includes('melebihi batas')
+            ) {
+              throw resyncErr;
+            }
+            setNetworkWarning(
+              'Koneksi stream terputus sementara — proses tetap berjalan di server, menyambung ulang...'
+            );
+            wakeTriggerRef.current = () => wakeResolve?.();
+            await sleepInterruptible(2000);
+            wakeTriggerRef.current = null;
+          }
+        }
+
+        if (abortPollingRef.current) return;
+        if (!finalState) throw new Error('Waktu pemantauan server melebihi batas.');
+
+        // Completed on server! Wait cleanly for mobile network if waking up from screen-off
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          setNetworkWarning('Video selesai di server — menunggu koneksi internet untuk mengunduh hasil...');
+          await waitForOnlineAndVisible(undefined, 60_000).catch(() => {});
+        }
+        if (abortPollingRef.current) return;
+
+        setProgressText('VERIFIKASI HASIL (99%)...');
+        let downloadHeaderVerified = false;
+        let lastVerifyStatus = 0;
+        for (let hAttempt = 1; hAttempt <= 8; hAttempt++) {
+          if (abortPollingRef.current) return;
+          try {
+            const headProbeRes = await fetch(
+              `/api/meta-cleaner/download?jobId=${encodeURIComponent(currentJobId)}&inline=1`,
+              {
+                headers: { Range: 'bytes=0-31' },
+                cache: 'no-store',
+                credentials: 'include',
+                signal: AbortSignal.timeout(12000),
+              }
+            );
+            lastVerifyStatus = headProbeRes.status;
+            if (headProbeRes.status === 410 || headProbeRes.status === 404) {
+              throw new Error('File hasil di server sudah kedaluwarsa (Auto-Clean 5 menit).');
+            }
+            if (headProbeRes.ok || headProbeRes.status === 206) {
+              const headerBuf = new Uint8Array(await headProbeRes.arrayBuffer());
+              if (
+                headerBuf.length >= 8 &&
+                headerBuf[4] === 0x66 &&
+                headerBuf[5] === 0x74 &&
+                headerBuf[6] === 0x79 &&
+                headerBuf[7] === 0x70
+              ) {
+                downloadHeaderVerified = true;
+                break;
+              }
+            }
+          } catch (vErr: any) {
+            if (vErr?.message?.includes('Auto-Clean')) throw vErr;
+          }
+          await new Promise((r) => setTimeout(r, Math.min(2500, 450 * hAttempt)));
+        }
+
+        if (!downloadHeaderVerified && (lastVerifyStatus === 404 || lastVerifyStatus === 410)) {
+          throw new Error('Struktur MP4 hasil tidak ditemukan di server (Auto-Clean).');
+        }
+        if (!downloadHeaderVerified) {
+          appendLog(
+            '⚠️ Verifikasi Range byte lambat akibat jaringan; menyiapkan tautan unduh langsung dari server...',
+            'amber'
+          );
+        }
+
+        const expiresAtIso = finalState.expiresAt || new Date(Date.now() + 5 * 60 * 1000).toISOString();
+        const inlineStreamUrl = `/api/meta-cleaner/download?jobId=${encodeURIComponent(currentJobId)}&inline=1&t=${Date.now()}`;
+        const downloadAttachmentUrl = `/api/meta-cleaner/download?jobId=${encodeURIComponent(currentJobId)}&filename=${encodeURIComponent(outputFileName)}`;
+
+        // Publish download & completion state immediately before optional probe / optional RAM caching
+        setLastJobId(currentJobId);
+        setServerDownloadUrl(downloadAttachmentUrl);
+        setPreviewUrlAfter(inlineStreamUrl);
+        setAutoCleanExpiresAt(expiresAtIso);
+        setIsServerCleanedUp(false);
+        setNetworkWarning(null);
+        setCloudProgress({ ...finalState, stage: 'completed', percent: 100 });
+        setDisplayedPercent(100);
+        setProgressText('SELESAI 100%');
+
+        if (downloadHeaderVerified) {
+          setProgressText('AUDIT FORENSIK SERVER (99%)...');
+          await runExternalProbe({ jobId: currentJobId, filename: outputFileName }, 'after');
+          if (abortPollingRef.current) return;
+          setProgressText('SELESAI 100%');
+        }
+
+        const shouldCacheInBrowserRam =
+          typeof finalState.outputSizeBytes === 'number' &&
+          finalState.outputSizeBytes > 0 &&
+          finalState.outputSizeBytes <= 25 * 1024 * 1024;
+        if (shouldCacheInBrowserRam) {
+          for (let dlAttempt = 1; dlAttempt <= 3; dlAttempt++) {
+            if (abortPollingRef.current) return;
+            try {
+              const dlRes = await fetch(inlineStreamUrl, {
+                cache: 'no-store',
+                credentials: 'include',
+                signal: AbortSignal.timeout(45000),
+              });
+              if (dlRes.ok) {
+                const candidateUint8 = new Uint8Array(await dlRes.arrayBuffer());
+                if (validateMp4Buffer(candidateUint8, sourceByteLength).valid) {
+                  const cachedBlob = new Blob([candidateUint8 as unknown as BlobPart], { type: 'video/mp4' });
+                  setProcessedBlob(cachedBlob);
+                  setPreviewUrlAfter(URL.createObjectURL(cachedBlob));
+                  const inspectedAfter = await inspectVideoBuffer(
+                    candidateUint8,
+                    true,
+                    opts.cameraProfile
+                  );
+                  setAfterState((prev) =>
+                    prev.riskClean !== null
+                      ? { ...prev, hex: inspectedAfter.hex, containerType: inspectedAfter.containerType }
+                      : inspectedAfter
+                  );
+                  break;
+                }
+              }
+            } catch {
+              if (dlAttempt < 3) await new Promise((r) => setTimeout(r, dlAttempt * 1500));
+            }
+          }
+        }
+
+        appendLog(
+          `✓ [AIO SELESAI 100%] Output terverifikasi (${((finalState.outputSizeBytes || 0) / (1024 * 1024)).toFixed(2)} MB).`,
+          'emerald'
+        );
+      } catch (serverErr: any) {
+        if (abortPollingRef.current) return;
+        const errMsg = serverErr?.message || 'Gagal menjalankan MetaCleaner AIO.';
+        setProgressText('GAGAL');
+        setNetworkWarning(null);
+        setCloudProgress((prev) =>
+          prev ? { ...prev, stage: 'failed', message: `Gagal: ${errMsg}`, error: errMsg } : null
+        );
+        appendLog(`[ERROR] ${errMsg}`, 'rose');
+      } finally {
+        closeActiveStream();
+        wakeTriggerRef.current = null;
+        if (monitoredJobIdRef.current === currentJobId || monitoredJobIdRef.current === opts.jobId) {
+          monitoredJobIdRef.current = null;
+        }
+        if (!abortPollingRef.current) setIsProcessing(false);
+      }
+    },
+    [
+      appendLog,
+      clearPersistedActiveJob,
+      persistActiveJob,
+      runExternalProbe,
+      submitCleanerJob,
+      uploadVideoToServer,
+      waitForOnlineAndVisible,
+    ]
+  );
+
+  // Wake-up listener for mobile screen unlock / tab return / network reconnect
+  useEffect(() => {
+    const handleWake = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      wakeTriggerRef.current?.();
+    };
+    window.addEventListener('online', handleWake);
+    window.addEventListener('focus', handleWake);
+    window.addEventListener('pageshow', handleWake);
+    document.addEventListener('visibilitychange', handleWake);
+    return () => {
+      window.removeEventListener('online', handleWake);
+      window.removeEventListener('focus', handleWake);
+      window.removeEventListener('pageshow', handleWake);
+      document.removeEventListener('visibilitychange', handleWake);
+    };
+  }, []);
+
+  // Restore active or completed session job after reload / mobile background discard
+  useEffect(() => {
+    let cancelled = false;
+    const restoreSessionJob = async () => {
+      const parsed = readPersistedActiveJob();
+      if (!parsed?.jobId || monitoredJobIdRef.current === parsed.jobId) return;
+
+      try {
+        const res = await fetch(
+          `/api/meta-cleaner/progress?jobId=${encodeURIComponent(parsed.jobId)}&resync=1`,
+          {
+            cache: 'no-store',
+            credentials: 'include',
+            signal: AbortSignal.timeout(12000),
+          }
+        );
+        if (!res.ok || cancelled) return;
+        const rawJson = await res.json();
+        const pData = (rawJson?.state ? rawJson.state : rawJson) as CleanerProgressState;
+        if (cancelled || !pData) return;
+
+        if (pData.expired) {
+          clearPersistedActiveJob();
+          return;
+        }
+
+        const recoveredName = parsed.fileName || 'video_output_bersih.mp4';
+        const outName = parsed.fileName
+          ? `${parsed.fileName.replace(/\.[^/.]+$/, '')}_output_bersih.mp4`
+          : 'video_output_bersih.mp4';
+
+        setLastJobId(parsed.jobId);
+        if (parsed.uploadId) setServerUploadId(parsed.uploadId);
+        if (parsed.cameraProfile) setCameraProfile(parsed.cameraProfile);
+        if (typeof parsed.upscale1080p === 'boolean') setUpscale1080p(parsed.upscale1080p);
+        setCloudProgress(pData);
+
+        if (pData.resultReady || (pData.stage === 'completed' && Boolean(pData.downloadUrl))) {
+          setAutoCleanExpiresAt(pData.expiresAt || new Date(Date.now() + 5 * 60 * 1000).toISOString());
+          setIsServerCleanedUp(false);
+          setServerDownloadUrl(
+            `/api/meta-cleaner/download?jobId=${encodeURIComponent(parsed.jobId)}&filename=${encodeURIComponent(outName)}`
+          );
+          setPreviewUrlAfter(
+            `/api/meta-cleaner/download?jobId=${encodeURIComponent(parsed.jobId)}&inline=1&t=${Date.now()}`
+          );
+          setProgressText('SELESAI 100%');
+          setDisplayedPercent(100);
+          void runExternalProbe({ jobId: parsed.jobId, filename: outName }, 'after');
+          return;
+        }
+
+        const isStillActive =
+          pData.stage === 'queued' ||
+          pData.stage === 'probing' ||
+          pData.stage === 'pass1_reencode' ||
+          pData.stage === 'pass2_remux' ||
+          pData.stage === 'binary_sanitize';
+
+        if (isStillActive) {
+          appendLog(
+            `↻ [RESUME SESI] Melanjutkan pemantauan pekerjaan server yang masih berjalan (${pData.percent || 0}%)...`,
+            'indigo'
+          );
+          void monitorAndCompleteJob({
+            jobId: parsed.jobId,
+            uploadId: parsed.uploadId,
+            fileName: recoveredName,
+            cameraProfile: parsed.cameraProfile || 'samsung',
+            upscale1080p: typeof parsed.upscale1080p === 'boolean' ? parsed.upscale1080p : true,
+            fileForRecovery: currentFileRef.current,
+            allowAutoRecover: Boolean(currentFileRef.current),
+            initialState: pData,
+          });
+          return;
+        }
+
+        if (pData.stage === 'lost' || pData.stage === 'failed') {
+          clearPersistedActiveJob();
+        }
+      } catch {}
+    };
+    void restoreSessionJob();
+    return () => {
+      cancelled = true;
+    };
+  }, [appendLog, clearPersistedActiveJob, monitorAndCompleteJob, readPersistedActiveJob, runExternalProbe]);
+
   const executeAutoSanitization = async () => {
     if (!currentFile || isProcessing) return;
 
@@ -1275,45 +2120,6 @@ export const MetaCleanerPro: React.FC = () => {
     setIsServerCleanedUp(false);
     seenServerLogRef.current.clear();
 
-    const baseName = currentFile.name.replace(/\.[^/.]+$/, '');
-    const outputFileName = `${baseName}_output_bersih.mp4`;
-    const sourceByteLength = currentFile.size;
-    let maxUiPercent = 0;
-
-    const syncProgressSnapshot = (pData: CleanerProgressState, holdAtVerification = false) => {
-      if (!pData || !pData.stage) return;
-      const clampedPct =
-        pData.stage === 'failed'
-          ? pData.percent
-          : holdAtVerification
-            ? Math.min(99, Math.max(maxUiPercent, pData.percent || 0))
-            : Math.max(maxUiPercent, pData.percent || 0);
-      if (pData.stage !== 'failed') maxUiPercent = clampedPct;
-      const nextState: CleanerProgressState = holdAtVerification
-        ? {
-            ...pData,
-            stage: 'binary_sanitize',
-            percent: clampedPct,
-            message: 'Memverifikasi 0 SEI, atom MOOV & kesiapan file bersih...',
-          }
-        : { ...pData, percent: clampedPct };
-      setCloudProgress(nextState);
-      const framePart =
-        nextState.frame > 0
-          ? ` • Frame ${nextState.frame}${nextState.totalFrames > 0 ? `/${nextState.totalFrames}` : ''}`
-          : '';
-      setProgressText(`${clampedPct}%${framePart}`);
-
-      if (Array.isArray(pData.logs)) {
-        for (const line of pData.logs) {
-          if (!seenServerLogRef.current.has(line)) {
-            seenServerLogRef.current.add(line);
-            appendLog(`   ${line}`, line.startsWith('✓') ? 'emerald' : 'indigo');
-          }
-        }
-      }
-    };
-
     const jobId = `mc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     activeJobIdRef.current = jobId;
 
@@ -1328,16 +2134,12 @@ export const MetaCleanerPro: React.FC = () => {
       }
       if (abortPollingRef.current) return;
 
-      if (!beforeProbe && !isProbingBefore) {
-        void runExternalProbe({ uploadId: activeUploadId, filename: currentFile.name }, 'before');
-      }
-
       setProgressText('MEMULAI PROSES AIO...');
-      setCloudProgress({
+      const initialQueuedState: CleanerProgressState = {
         jobId,
         uploadId: activeUploadId,
         stage: 'queued',
-        message: 'Memulai pembersihan All-in-One di server...',
+        message: 'Memulai pembersihan All-in-One di server (Live Stream)...',
         percent: 3,
         frame: 0,
         totalFrames: 0,
@@ -1349,233 +2151,38 @@ export const MetaCleanerPro: React.FC = () => {
         logs: [],
         updatedAt: new Date().toISOString(),
         ttlSeconds: 300,
+      };
+      setCloudProgress(initialQueuedState);
+
+      const submitted = await submitCleanerJob({
+        uploadId: activeUploadId,
+        jobId,
+        cameraProfile,
+        upscale1080p,
+        fileForUploadRetry: currentFile,
+      });
+      if (!submitted.accepted || abortPollingRef.current) return;
+
+      activeUploadId = submitted.uploadId;
+      persistActiveJob({
+        jobId,
+        uploadId: activeUploadId,
+        fileName: currentFile.name,
+        cameraProfile,
+        upscale1080p,
       });
 
-      let startAck: any = null;
-      let startErr: Error | null = null;
-      for (let attempt = 1; attempt <= 3; attempt++) {
-        if (attempt > 1) {
-          try {
-            const verifyJobRes = await fetch(`/api/meta-cleaner/progress?jobId=${encodeURIComponent(jobId)}`, {
-              cache: 'no-store',
-              credentials: 'include',
-              signal: AbortSignal.timeout(10000),
-            });
-            if (verifyJobRes.ok) {
-              const existingState = (await verifyJobRes.json()) as CleanerProgressState;
-              if (existingState?.stage && existingState.stage !== 'queued' && existingState.stage !== 'failed') {
-                startAck = { accepted: true };
-                break;
-              }
-            }
-          } catch {}
-        }
-
-        try {
-          const startRes = await fetch('/api/meta-cleaner', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              uploadId: activeUploadId,
-              jobId,
-              mode: 'all_in_one',
-              deepMetaPurge: true,
-              forceKeyframeInsertion: false,
-              cameraProfile,
-              upscale1080p,
-              deepScan: true,
-              humanizationPreset: 'full_human',
-              synthidScrambleMode: 'aggressive',
-            }),
-            cache: 'no-store',
-            credentials: 'include',
-            signal: AbortSignal.timeout(25000),
-          });
-          const json = await startRes.json().catch(() => null);
-          if (!startRes.ok || !json?.accepted) {
-            if (startRes.status === 404) {
-              activeUploadId = await uploadVideoToServer(currentFile);
-              continue;
-            }
-            throw new Error(json?.error || `Gagal memulai job (HTTP ${startRes.status}).`);
-          }
-          startAck = json;
-          break;
-        } catch (err: any) {
-          startErr = err instanceof Error ? err : new Error(String(err));
-          if (attempt < 3) await new Promise((r) => setTimeout(r, attempt * 1500));
-        }
-      }
-
-      if (!startAck?.accepted) throw startErr || new Error('Server gagal memulai antrean MetaCleaner AIO.');
-
-      try {
-        sessionStorage.setItem(
-          'metacleaner_active_job',
-          JSON.stringify({ jobId, uploadId: activeUploadId, fileName: currentFile.name, cameraProfile })
-        );
-      } catch {}
-
-      const startedAt = Date.now();
-      const maxWaitMs = 15 * 60 * 1000;
-      let finalState: CleanerProgressState | null = null;
-      let lastServerSig = '';
-      let lastProgressAdvanceAt = Date.now();
-      let latestServerStage = 'queued';
-
-      while (Date.now() - startedAt < maxWaitMs) {
-        if (abortPollingRef.current) return;
-        const pollDelayMs =
-          maxUiPercent >= 75 || latestServerStage === 'pass2_remux' || latestServerStage === 'binary_sanitize'
-            ? 300
-            : 450;
-        await new Promise((r) => setTimeout(r, pollDelayMs));
-        if (abortPollingRef.current) return;
-
-        try {
-          const needResync = Date.now() - lastProgressAdvanceAt > 18000;
-          const pRes = await fetch(
-            `/api/meta-cleaner/progress?jobId=${encodeURIComponent(jobId)}${needResync ? '&resync=1' : ''}`,
-            { cache: 'no-store', credentials: 'include', signal: AbortSignal.timeout(12000) }
-          );
-          if (!pRes.ok) {
-            setNetworkWarning(`Koneksi lambat (HTTP ${pRes.status}) — proses tetap berjalan di server...`);
-            await new Promise((r) => setTimeout(r, 1500));
-            continue;
-          }
-
-          setNetworkWarning(null);
-          const rawJson = await pRes.json();
-          const pData = (rawJson?.state ? rawJson.state : rawJson) as CleanerProgressState;
-          if (pData?.stage) latestServerStage = pData.stage;
-          const sig = `${pData.stage}:${pData.percent}:${pData.frame}:${pData.message}`;
-          if (sig !== lastServerSig) {
-            lastServerSig = sig;
-            lastProgressAdvanceAt = Date.now();
-          }
-
-          if (pData.expired) {
-            setIsServerCleanedUp(true);
-            throw new Error('File melewati batas 5 menit dan sudah dihapus otomatis di server.');
-          }
-
-          const isTerminalReady =
-            Boolean(pData.resultReady) && pData.stage === 'completed' && Boolean(pData.downloadUrl);
-
-          syncProgressSnapshot(pData, isTerminalReady);
-          if (isTerminalReady) {
-            finalState = pData;
-            break;
-          }
-          if (pData.stage === 'failed') {
-            throw new Error(pData.error || pData.message || 'Server FFmpeg gagal memproses video.');
-          }
-        } catch (pollErr: any) {
-          if (
-            pollErr?.message?.includes('FFmpeg gagal') ||
-            pollErr?.message?.includes('Auto-Clean') ||
-            pollErr?.message?.includes('Worker server berhenti') ||
-            pollErr?.message?.includes('batas 5 menit')
-          ) {
-            throw pollErr;
-          }
-          setNetworkWarning('Koneksi terganggu — menunggu jaringan kembali...');
-          await new Promise((r) => setTimeout(r, 1500));
-        }
-      }
-
-      if (abortPollingRef.current) return;
-      if (!finalState) throw new Error('Waktu pemantauan server melebihi batas.');
-
-      setProgressText('VERIFIKASI HASIL (99%)...');
-      let downloadHeaderVerified = false;
-      for (let hAttempt = 1; hAttempt <= 4; hAttempt++) {
-        if (abortPollingRef.current) return;
-        try {
-          const headProbeRes = await fetch(
-            `/api/meta-cleaner/download?jobId=${encodeURIComponent(jobId)}&inline=1`,
-            {
-              headers: { Range: 'bytes=0-31' },
-              cache: 'no-store',
-              credentials: 'include',
-              signal: AbortSignal.timeout(10000),
-            }
-          );
-          if (headProbeRes.ok || headProbeRes.status === 206) {
-            const headerBuf = new Uint8Array(await headProbeRes.arrayBuffer());
-            if (
-              headerBuf.length >= 8 &&
-              headerBuf[4] === 0x66 &&
-              headerBuf[5] === 0x74 &&
-              headerBuf[6] === 0x79 &&
-              headerBuf[7] === 0x70
-            ) {
-              downloadHeaderVerified = true;
-              break;
-            }
-          }
-        } catch {}
-        await new Promise((r) => setTimeout(r, 400 * hAttempt));
-      }
-      if (!downloadHeaderVerified) throw new Error('Struktur MP4 hasil gagal diverifikasi di server.');
-
-      setProgressText('AUDIT FORENSIK SERVER (99%)...');
-      await runExternalProbe({ jobId, filename: outputFileName }, 'after');
-      if (abortPollingRef.current) return;
-
-      const expiresAtIso = finalState.expiresAt || new Date(Date.now() + 5 * 60 * 1000).toISOString();
-      const inlineStreamUrl = `/api/meta-cleaner/download?jobId=${encodeURIComponent(jobId)}&inline=1&t=${Date.now()}`;
-      const downloadAttachmentUrl = `/api/meta-cleaner/download?jobId=${encodeURIComponent(jobId)}&filename=${encodeURIComponent(outputFileName)}`;
-
-      let cachedBlob: Blob | null = null;
-      const shouldCacheInBrowserRam =
-        typeof finalState.outputSizeBytes === 'number' &&
-        finalState.outputSizeBytes > 0 &&
-        finalState.outputSizeBytes <= 25 * 1024 * 1024;
-      if (shouldCacheInBrowserRam) {
-        for (let dlAttempt = 1; dlAttempt <= 3; dlAttempt++) {
-          if (abortPollingRef.current) return;
-          try {
-            const dlRes = await fetch(inlineStreamUrl, {
-              cache: 'no-store',
-              credentials: 'include',
-              signal: AbortSignal.timeout(45000),
-            });
-            if (dlRes.ok) {
-              const candidateUint8 = new Uint8Array(await dlRes.arrayBuffer());
-              if (validateMp4Buffer(candidateUint8, sourceByteLength).valid) {
-                cachedBlob = new Blob([candidateUint8 as unknown as BlobPart], { type: 'video/mp4' });
-                setProcessedBlob(cachedBlob);
-                setPreviewUrlAfter(URL.createObjectURL(cachedBlob));
-                const inspectedAfter = await inspectVideoBuffer(candidateUint8, true, cameraProfile);
-                setAfterState((prev) =>
-                  prev.riskClean !== null
-                    ? { ...prev, hex: inspectedAfter.hex, containerType: inspectedAfter.containerType }
-                    : inspectedAfter
-                );
-                break;
-              }
-            }
-          } catch {
-            if (dlAttempt < 3) await new Promise((r) => setTimeout(r, dlAttempt * 1500));
-          }
-        }
-      }
-
-      setLastJobId(jobId);
-      setServerDownloadUrl(downloadAttachmentUrl);
-      setAutoCleanExpiresAt(expiresAtIso);
-      setIsServerCleanedUp(false);
-      setNetworkWarning(null);
-      if (!cachedBlob) setPreviewUrlAfter(inlineStreamUrl);
-
-      setCloudProgress({ ...finalState, stage: 'completed', percent: 100 });
-      setDisplayedPercent(100);
-      setProgressText('SELESAI 100%');
-      appendLog(
-        `✓ [AIO SELESAI 100%] Output terverifikasi (${((finalState.outputSizeBytes || 0) / (1024 * 1024)).toFixed(2)} MB).`,
-        'emerald'
-      );
+      await monitorAndCompleteJob({
+        jobId,
+        uploadId: activeUploadId,
+        fileName: currentFile.name,
+        cameraProfile,
+        upscale1080p,
+        fileForRecovery: currentFile,
+        sourceByteLength: currentFile.size,
+        allowAutoRecover: true,
+        initialState: initialQueuedState,
+      });
     } catch (serverErr: any) {
       if (abortPollingRef.current) return;
       const errMsg = serverErr?.message || 'Gagal menjalankan MetaCleaner AIO.';
@@ -1585,8 +2192,7 @@ export const MetaCleanerPro: React.FC = () => {
         prev ? { ...prev, stage: 'failed', message: `Gagal: ${errMsg}`, error: errMsg } : null
       );
       appendLog(`[ERROR] ${errMsg}`, 'rose');
-    } finally {
-      if (!abortPollingRef.current) setIsProcessing(false);
+      setIsProcessing(false);
     }
   };
 

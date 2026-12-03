@@ -23,7 +23,8 @@ export type CleanerStage =
   | 'pass2_remux'
   | 'binary_sanitize'
   | 'completed'
-  | 'failed';
+  | 'failed'
+  | 'lost';
 
 export interface CleanerProgressState {
   jobId: string;
@@ -40,6 +41,11 @@ export interface CleanerProgressState {
   engine: string;
   logs: string[];
   updatedAt: string;
+  createdAt?: string;
+  workerPid?: number;
+  childPid?: number;
+  missing?: boolean;
+  recoverable?: boolean;
   completedAt?: string;
   expiresAt?: string;
   ttlSeconds?: number;
@@ -59,6 +65,24 @@ export interface CleanerProgressState {
     totalBytesScrambled: number;
     targetedMarkers?: string[];
   };
+}
+
+const globalForJobs = globalThis as typeof globalThis & {
+  __metaCleanerActiveJobs?: Set<string>;
+};
+
+export const activeMetaCleanerJobs: Set<string> =
+  globalForJobs.__metaCleanerActiveJobs ??
+  (globalForJobs.__metaCleanerActiveJobs = new Set<string>());
+
+export function isProcessAlive(pid?: number | null): boolean {
+  if (!pid || !Number.isFinite(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err: any) {
+    return err?.code === 'EPERM';
+  }
 }
 
 export interface UploadedVideoMeta {

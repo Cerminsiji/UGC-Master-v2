@@ -11,10 +11,12 @@ import {
   CleanerStage,
   META_CLEANER_AUTO_CLEAN_MS,
   META_CLEANER_UPLOAD_IDLE_MS,
+  activeMetaCleanerJobs,
   cleanupJobArtifacts,
   findUploadedFile,
   getProgressFilePath,
   getResultFilePath,
+  isProcessAlive,
   readProgressSafe,
   sanitizeJobId,
   sanitizeVideoExtension,
@@ -36,12 +38,27 @@ export const maxDuration = 300;
 
 const execFileAsync = promisify(execFile);
 
-const globalForActiveJobs = globalThis as typeof globalThis & {
-  __metaCleanerActiveJobs?: Set<string>;
-};
-const activeJobsSet: Set<string> =
-  globalForActiveJobs.__metaCleanerActiveJobs ??
-  (globalForActiveJobs.__metaCleanerActiveJobs = new Set<string>());
+function getSafeCloudThreads(): { encThreads: string; filterThreads: string } {
+  let quotaCores = Math.max(2, os.cpus()?.length || 2);
+  try {
+    const cpuMax = fsSync.readFileSync('/sys/fs/cgroup/cpu.max', 'utf8').trim().split(/\s+/);
+    if (cpuMax.length === 2 && cpuMax[0] !== 'max') {
+      const q = Number(cpuMax[0]);
+      const p = Number(cpuMax[1]);
+      if (q > 0 && p > 0) quotaCores = q / p;
+    }
+  } catch {
+    try {
+      const q = Number(fsSync.readFileSync('/sys/fs/cgroup/cpu/cpu.cfs_quota_us', 'utf8').trim());
+      const p = Number(fsSync.readFileSync('/sys/fs/cgroup/cpu/cpu.cfs_period_us', 'utf8').trim());
+      if (q > 0 && p > 0) quotaCores = q / p;
+    } catch {}
+  }
+  const encThreads = String(Math.max(2, Math.min(4, Math.round(quotaCores) || 2)));
+  return { encThreads, filterThreads: '2' };
+}
+
+const { encThreads: CLOUD_ENC_THREADS, filterThreads: CLOUD_FILTER_THREADS } = getSafeCloudThreads();
 
 function resolveBinary(name: 'ffmpeg' | 'ffprobe'): string {
   const resolved = resolveMediaBinary(name);
@@ -167,7 +184,12 @@ async function runFfmpegWithProgress(
       writeProgressAtomicSync(progressCtx.state);
     }
 
-    const proc = spawn(bin, normalized, { env: getExecEnv() });
+    const proc = spawn(bin, normalized, { env: getExecEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+    if (progressCtx?.state.jobId) {
+      progressCtx.state.workerPid = process.pid;
+      progressCtx.state.childPid = proc.pid;
+      writeProgressAtomicSync(progressCtx.state);
+    }
     let stdout = '';
     let stderr = '';
     let lineBuf = '';
@@ -356,7 +378,20 @@ async function runPythonCleaner(
   }
 
   return new Promise((resolve) => {
-    const proc = spawn(pythonBin, args, { env: getExecEnv() });
+    const proc = spawn(pythonBin, args, { env: getExecEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+    if (jobId && progressFilePath) {
+      readProgressSafe(jobId)
+        .then((existing) => {
+          if (existing) {
+            return writeProgressAtomic({
+              ...existing,
+              workerPid: process.pid,
+              childPid: proc.pid,
+            });
+          }
+        })
+        .catch(() => {});
+    }
     let stdout = '';
     let stderr = '';
     let timedOut = false;
@@ -424,7 +459,7 @@ function computeTargetDimensions(width = 0, height = 0, upscale1080p = true): [n
   const evenH = Math.floor(height / 2) * 2;
   if (!upscale1080p) return [evenW, evenH];
   const shortSide = Math.min(evenW, evenH);
-  if (shortSide < 1080) {
+  if (shortSide !== 1080) {
     const scaleFactor = 1080 / shortSide;
     const targetW = Math.floor(Math.round(evenW * scaleFactor) / 2) * 2;
     const targetH = Math.floor(Math.round(evenH * scaleFactor) / 2) * 2;
@@ -1593,9 +1628,9 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
       'tv',
     ];
 
-    const bAdaptMode = '2';
+    const bAdaptMode = '1';
     const x264ParamString =
-      `ref=${jobProfile.refs}:bframes=${jobProfile.bframes}:b-adapt=${bAdaptMode}:b-pyramid=normal:weightp=1:psy-rd=${jobProfile.psyRd}:aq-mode=${jobProfile.aqMode}:aq-strength=${jobProfile.aqStrength}:deblock=${jobProfile.deblock}:no-dct-decimate=1:no-fast-pskip=1:deadzone-inter=10:deadzone-intra=8:pbratio=1.20:nal-hrd=none:force-cfr=1:open-gop=0:scenecut=40:keyint=${jobProfile.keyint}:min-keyint=${jobProfile.minKeyint}`;
+      `ref=${jobProfile.refs}:bframes=${jobProfile.bframes}:b-adapt=${bAdaptMode}:b-pyramid=normal:rc-lookahead=20:weightp=1:psy-rd=${jobProfile.psyRd}:aq-mode=${jobProfile.aqMode}:aq-strength=${jobProfile.aqStrength}:deblock=${jobProfile.deblock}:no-dct-decimate=1:no-fast-pskip=1:deadzone-inter=10:deadzone-intra=8:pbratio=1.20:nal-hrd=none:force-cfr=1:open-gop=0:scenecut=40:keyint=${jobProfile.keyint}:min-keyint=${jobProfile.minKeyint}`;
 
     const movflagsStr = '+faststart';
     const shouldUpscale = upscale1080p && cameraProfileField !== 'neutral';
@@ -1631,7 +1666,7 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
       const dynamicSynthIdVideoFilter = isAllInOne
         ? buildUnifiedVideoFilter(vidW, vidH, probedDurationSec, shouldUpscale, srcFps, pulldownDetected, effectiveFps, jobProfile, extraColorTail)
         : buildSafeModeVideoFilter(vidW, vidH, shouldUpscale, srcFps, pulldownDetected, effectiveFps, jobProfile, extraColorTail);
-      const encodePreset = probedDurationSec <= 12 ? 'fast' : 'faster';
+      const encodePreset = 'faster';
       const expectedOutDur =
         probedDurationSec > 0
           ? isAllInOne
@@ -1670,7 +1705,7 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
           '-preset',
           encodePreset,
           '-threads',
-          '0',
+          CLOUD_ENC_THREADS,
           '-profile:v',
           'high',
           '-level',
@@ -1712,9 +1747,9 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
         const aioWithAudioArgs = [
           '-y',
           '-threads',
-          '0',
+          CLOUD_ENC_THREADS,
           '-filter_threads',
-          '0',
+          CLOUD_FILTER_THREADS,
           '-i',
           effectiveInputPath,
           '-filter_complex',
@@ -1751,9 +1786,9 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
         const aioVideoOnlyArgs = [
           '-y',
           '-threads',
-          '0',
+          CLOUD_ENC_THREADS,
           '-filter_threads',
-          '0',
+          CLOUD_FILTER_THREADS,
           '-i',
           effectiveInputPath,
           '-map',
@@ -1835,9 +1870,9 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
         const pass1VideoOnlyArgs = [
           '-y',
           '-threads',
-          '0',
+          CLOUD_ENC_THREADS,
           '-filter_threads',
-          '0',
+          CLOUD_FILTER_THREADS,
           '-i',
           effectiveInputPath,
           '-map',
@@ -1853,7 +1888,7 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
           '-preset',
           encodePreset,
           '-threads',
-          '0',
+          CLOUD_ENC_THREADS,
           '-profile:v',
           'high',
           '-level',
@@ -1898,9 +1933,9 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
         const pass1WithAudioArgs = [
           '-y',
           '-threads',
-          '0',
+          CLOUD_ENC_THREADS,
           '-filter_threads',
-          '0',
+          CLOUD_FILTER_THREADS,
           '-i',
           effectiveInputPath,
           '-filter_complex',
@@ -1918,7 +1953,7 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
           '-preset',
           encodePreset,
           '-threads',
-          '0',
+          CLOUD_ENC_THREADS,
           '-profile:v',
           'high',
           '-level',
@@ -2301,6 +2336,10 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
       throw new Error('Output video terlalu kecil atau gagal diremux.');
     }
 
+    // Release temporary Pass-1 & pre-scrambled video copies from /tmp (RAM-backed tmpfs on Cloud Run) immediately
+    await fs.unlink(scrambledInputPath).catch(() => {});
+    await fs.unlink(pass1Path).catch(() => {});
+
     // Neutralize any residual udta, meta, ilst, or uuid boxes created by FFmpeg in-place into safe free padding
     nodeProgressState.stage = 'binary_sanitize';
     nodeProgressState.percent = Math.max(nodeProgressState.percent || 0, 93);
@@ -2623,21 +2662,24 @@ export async function POST(req: NextRequest) {
 
     progressFilePath = getProgressFilePath(activeJobId);
 
-    // Deduplicate concurrent/retried async POST requests for the exact same jobId so FFmpeg never restarts at 4%
+    // Deduplicate concurrent/retried async POST requests for the exact same jobId only if worker is genuinely active or already finished
     if (asyncMode) {
       const existingJob = await readProgressSafe(activeJobId);
       const existingAgeMs = existingJob?.updatedAt
         ? Math.max(0, Date.now() - Date.parse(existingJob.updatedAt))
         : Infinity;
+      const existingPidAlive =
+        isProcessAlive(existingJob?.workerPid) || isProcessAlive(existingJob?.childPid);
       const alreadyActiveOnDisk =
         Boolean(existingJob) &&
         existingJob?.stage !== 'failed' &&
+        existingJob?.stage !== 'lost' &&
         !existingJob?.expired &&
         (existingJob?.stage === 'completed' ||
           Boolean(existingJob?.resultReady) ||
-          existingAgeMs < 180_000);
+          (existingPidAlive && existingAgeMs < 180_000));
 
-      if (activeJobsSet.has(activeJobId) || alreadyActiveOnDisk) {
+      if (activeMetaCleanerJobs.has(activeJobId) || alreadyActiveOnDisk) {
         if (!keepInputPath) {
           await fs.unlink(inputPath).catch(() => {});
         }
@@ -2659,14 +2701,15 @@ export async function POST(req: NextRequest) {
           }
         );
       }
-      activeJobsSet.add(activeJobId);
+      activeMetaCleanerJobs.add(activeJobId);
     }
 
+    const nowIso = new Date().toISOString();
     const initialProgressState: CleanerProgressState = {
       jobId: activeJobId,
       uploadId,
       stage: 'probing',
-      message: 'Menginisialisasi Cloud FFmpeg di server (tanpa streaming)...',
+      message: 'Menginisialisasi Cloud FFmpeg di server...',
       percent: 4,
       frame: 0,
       totalFrames: 0,
@@ -2676,7 +2719,9 @@ export async function POST(req: NextRequest) {
       durationSec: 0,
       engine: 'Cloud Python FFmpeg Wrapper',
       logs: [],
-      updatedAt: new Date().toISOString(),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      workerPid: process.pid,
       ttlSeconds: Math.round(META_CLEANER_AUTO_CLEAN_MS / 1000),
     };
     await writeProgressAtomic(initialProgressState);
@@ -2713,7 +2758,7 @@ export async function POST(req: NextRequest) {
           console.error('Background MetaCleaner job error:', bgErr);
         })
         .finally(() => {
-          activeJobsSet.delete(activeJobId);
+          activeMetaCleanerJobs.delete(activeJobId);
         });
 
       return NextResponse.json(

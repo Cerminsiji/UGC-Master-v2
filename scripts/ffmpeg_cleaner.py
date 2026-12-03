@@ -77,6 +77,35 @@ def find_binary(name: str) -> str:
 FFMPEG_BIN = find_binary("ffmpeg")
 FFPROBE_BIN = find_binary("ffprobe")
 
+def _get_safe_cloud_threads() -> tuple[str, str]:
+    """Read container cgroup CPU quota so libx264 never over-allocates thread pools/RAM on Cloud Run."""
+    quota_cores = float(os.cpu_count() or 2)
+    try:
+        with open("/sys/fs/cgroup/cpu.max", "r", encoding="utf-8") as f:
+            parts = f.read().strip().split()
+            if len(parts) == 2 and parts[0] != "max":
+                quota = float(parts[0])
+                period = float(parts[1])
+                if period > 0 and quota > 0:
+                    quota_cores = quota / period
+    except Exception:
+        try:
+            with open("/sys/fs/cgroup/cpu/cpu.cfs_quota_us", "r", encoding="utf-8") as fq, open(
+                "/sys/fs/cgroup/cpu/cpu.cfs_period_us", "r", encoding="utf-8"
+            ) as fp:
+                q = float(fq.read().strip())
+                p = float(fp.read().strip())
+                if q > 0 and p > 0:
+                    quota_cores = q / p
+        except Exception:
+            pass
+    enc_threads = max(2, min(4, int(round(quota_cores)) or 2))
+    return str(enc_threads), "2"
+
+
+CLOUD_ENC_THREADS, CLOUD_FILTER_THREADS = _get_safe_cloud_threads()
+
+
 def _compute_target_dimensions(width: int, height: int, upscale_1080p: bool = True) -> tuple[int, int]:
     if width < 64 or height < 64:
         return 0, 0
@@ -85,7 +114,7 @@ def _compute_target_dimensions(width: int, height: int, upscale_1080p: bool = Tr
     if not upscale_1080p:
         return even_w, even_h
     short_side = min(even_w, even_h)
-    if short_side < 1080:
+    if short_side != 1080 and (short_side < 1080 or short_side > 1080):
         scale_factor = 1080.0 / float(short_side)
         target_w = (int(round(even_w * scale_factor)) // 2) * 2
         target_h = (int(round(even_h * scale_factor)) // 2) * 2
@@ -664,12 +693,16 @@ def run_ffmpeg_streaming(
     final_cmd = _with_stats_period(cmd)
     proc = subprocess.Popen(
         final_cmd,
-        stdout=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
         bufsize=0,
     )
+    tracker.update(
+        force=True,
+        childPid=proc.pid,
+    )
 
-    stderr_chunks = []
+    stderr_lines: list[str] = []
     line_buf = b""
     frame_re = re.compile(r"frame=\s*(\d+)")
     fps_re = re.compile(r"fps=\s*([\d.]+)")
@@ -680,92 +713,107 @@ def run_ffmpeg_streaming(
     stop_heartbeat = threading.Event()
 
     def _heartbeat_loop():
-        while not stop_heartbeat.wait(0.65):
+        while not stop_heartbeat.wait(0.85):
             if proc.poll() is not None:
                 break
             idle_sec = time.monotonic() - last_telemetry_ts[0]
-            if idle_sec < 0.75:
+            if idle_sec < 0.9:
                 continue
             cur_pct = tracker.max_percent
-            if cur_pct < end_pct - 1:
-                cur_stage = tracker.state.get("stage") or stage
-                if cur_stage == "pass2_remux":
-                    hb_msg = "Relokasi atom MOOV (+faststart) & sinkronisasi muxing MP4..."
-                elif tracker.state.get("frame", 0) > 0:
-                    hb_msg = f"{stage_label} — flushing B-frame buffer ({tracker.state.get('frame', 0)}/{expected_frames or '?'})..."
-                else:
-                    hb_msg = f"{stage_label} — inisialisasi filtergraph & encoder..."
-                tracker.update(
-                    force=True,
-                    stage=cur_stage,
-                    message=hb_msg,
-                    percent=min(end_pct - 1, cur_pct + 1),
-                )
-                last_telemetry_ts[0] = time.monotonic()
+            cur_stage = tracker.state.get("stage") or stage
+            if cur_stage == "pass2_remux":
+                hb_msg = "Relokasi atom MOOV (+faststart) & sinkronisasi muxing MP4..."
+            elif tracker.state.get("frame", 0) > 0:
+                hb_msg = f"{stage_label} — flushing B-frame buffer ({tracker.state.get('frame', 0)}/{expected_frames or '?'})..."
+            else:
+                hb_msg = f"{stage_label} — inisialisasi filtergraph & encoder..."
+            tracker.update(
+                force=True,
+                stage=cur_stage,
+                message=hb_msg,
+                percent=min(end_pct - 1, cur_pct + 1) if cur_pct < end_pct - 1 else cur_pct,
+                childPid=proc.pid,
+            )
+            last_telemetry_ts[0] = time.monotonic()
 
     hb_thread = threading.Thread(target=_heartbeat_loop, daemon=True)
     hb_thread.start()
 
+    def _handle_stderr_line(line: str):
+        if not line:
+            return
+        if len(stderr_lines) < 250 or not line.startswith("frame="):
+            stderr_lines.append(line)
+            if len(stderr_lines) > 350:
+                del stderr_lines[:50]
+        else:
+            # Keep most recent frame line without unbounded growth
+            stderr_lines[-1] = line
+
+        if line.startswith("frame="):
+            last_telemetry_ts[0] = time.monotonic()
+            fm = frame_re.search(line)
+            fpm = fps_re.search(line)
+            tm = time_re.search(line)
+            sm = speed_re.search(line)
+
+            cur_frame = int(fm.group(1)) if fm else tracker.state["frame"]
+            cur_fps = float(fpm.group(1)) if fpm else tracker.state["fps"]
+            cur_time = parse_time_to_sec(tm.group(1)) if tm else tracker.state["outTimeSec"]
+            cur_speed = sm.group(1) if sm else tracker.state["speed"]
+
+            time_ratio = min(1.0, cur_time / expected_duration) if (expected_duration > 0.1 and cur_time > 0) else 0.0
+            frame_ratio = min(1.0, cur_frame / float(expected_frames)) if (expected_frames > 0 and cur_frame > 0) else 0.0
+            ratio = max(time_ratio, frame_ratio)
+
+            encode_cap = max(start_pct, end_pct - 2)
+            pct = min(encode_cap, max(start_pct, int(start_pct + ratio * (encode_cap - start_pct))))
+            tracker.update(
+                force=False,
+                stage=stage,
+                message=f"{stage_label} (frame {cur_frame}{'/' + str(expected_frames) if expected_frames > 0 else ''} • {cur_speed})",
+                percent=pct,
+                frame=cur_frame,
+                totalFrames=expected_frames,
+                fps=cur_fps,
+                speed=cur_speed,
+                outTimeSec=round(cur_time, 2),
+                childPid=proc.pid,
+            )
+        elif "Starting second pass" in line:
+            last_telemetry_ts[0] = time.monotonic()
+            tracker.update(
+                force=True,
+                stage="pass2_remux",
+                message="Remuxing atom MOOV (+faststart) & Zero-SEI Container...",
+                percent=max(tracker.max_percent, max(start_pct, end_pct - 1)),
+                childPid=proc.pid,
+            )
+
     try:
-        while True:
-            byte = proc.stderr.read(1) if proc.stderr else b""
-            if not byte:
+        stderr_fd = proc.stderr.fileno() if proc.stderr else -1
+        while stderr_fd >= 0:
+            try:
+                chunk = os.read(stderr_fd, 4096)
+            except OSError:
                 break
-            stderr_chunks.append(byte)
-            if byte in (b"\r", b"\n"):
-                line = line_buf.decode("utf-8", errors="replace").strip()
-                line_buf = b""
-                if not line:
-                    continue
+            if not chunk:
+                break
+            line_buf += chunk
+            parts = line_buf.replace(b"\r", b"\n").split(b"\n")
+            line_buf = parts.pop()
+            for raw_part in parts:
+                _handle_stderr_line(raw_part.decode("utf-8", errors="replace").strip())
 
-                if line.startswith("frame="):
-                    last_telemetry_ts[0] = time.monotonic()
-                    fm = frame_re.search(line)
-                    fpm = fps_re.search(line)
-                    tm = time_re.search(line)
-                    sm = speed_re.search(line)
+        if line_buf:
+            _handle_stderr_line(line_buf.decode("utf-8", errors="replace").strip())
 
-                    cur_frame = int(fm.group(1)) if fm else tracker.state["frame"]
-                    cur_fps = float(fpm.group(1)) if fpm else tracker.state["fps"]
-                    cur_time = parse_time_to_sec(tm.group(1)) if tm else tracker.state["outTimeSec"]
-                    cur_speed = sm.group(1) if sm else tracker.state["speed"]
-
-                    time_ratio = min(1.0, cur_time / expected_duration) if (expected_duration > 0.1 and cur_time > 0) else 0.0
-                    frame_ratio = min(1.0, cur_frame / float(expected_frames)) if (expected_frames > 0 and cur_frame > 0) else 0.0
-                    ratio = max(time_ratio, frame_ratio)
-
-                    encode_cap = max(start_pct, end_pct - 2)
-                    pct = min(encode_cap, max(start_pct, int(start_pct + ratio * (encode_cap - start_pct))))
-                    tracker.update(
-                        force=False,
-                        stage=stage,
-                        message=f"{stage_label} (frame {cur_frame}{'/' + str(expected_frames) if expected_frames > 0 else ''} • {cur_speed})",
-                        percent=pct,
-                        frame=cur_frame,
-                        totalFrames=expected_frames,
-                        fps=cur_fps,
-                        speed=cur_speed,
-                        outTimeSec=round(cur_time, 2),
-                    )
-                elif "Starting second pass" in line:
-                    last_telemetry_ts[0] = time.monotonic()
-                    tracker.update(
-                        force=True,
-                        stage="pass2_remux",
-                        message="Remuxing atom MOOV (+faststart) & Zero-SEI Container...",
-                        percent=max(tracker.max_percent, max(start_pct, end_pct - 1)),
-                    )
-            else:
-                line_buf += byte
-
-        if proc.stdout:
-            proc.stdout.read()
         returncode = proc.wait()
     finally:
         stop_heartbeat.set()
         hb_thread.join(timeout=1.0)
 
-    full_stderr = b"".join(stderr_chunks).decode("utf-8", errors="replace")
+    full_stderr = "\n".join(stderr_lines)
     if returncode == 0:
         tracker.update(force=True, percent=end_pct)
     return returncode, full_stderr
@@ -1284,20 +1332,23 @@ def verify_cleaned_output(output_path: str, expect_audio: bool = False) -> dict:
     has_moov = False
     has_mdat = False
 
-    with open(output_path, "rb") as f:
-        data = f.read()
+    file_size = os.path.getsize(output_path)
 
-    def _scan_boxes(start: int, end: int, depth: int):
+    def _scan_boxes_seek(f, start: int, end: int, depth: int):
         nonlocal has_ftyp, has_moov, has_mdat
         if depth > 6:
             return
         pos = start
         while pos + 8 <= end:
-            sz = struct.unpack(">I", data[pos:pos + 4])[0]
-            tp = data[pos + 4:pos + 8].decode("latin-1", errors="replace")
+            f.seek(pos)
+            hdr_bytes = f.read(16)
+            if len(hdr_bytes) < 8:
+                break
+            sz = struct.unpack(">I", hdr_bytes[0:4])[0]
+            tp = hdr_bytes[4:8].decode("latin-1", errors="replace")
             hdr = 8
-            if sz == 1 and pos + 16 <= end:
-                sz = struct.unpack(">Q", data[pos + 8:pos + 16])[0]
+            if sz == 1 and len(hdr_bytes) >= 16:
+                sz = struct.unpack(">Q", hdr_bytes[8:16])[0]
                 hdr = 16
             elif sz == 0:
                 sz = end - pos
@@ -1313,10 +1364,12 @@ def verify_cleaned_output(output_path: str, expect_audio: bool = False) -> dict:
             if tp in bad_boxes and tp not in found_bad:
                 found_bad.append(tp)
             if tp in ("moov", "trak", "mdia", "minf", "stbl"):
-                _scan_boxes(pos + hdr, pos + sz, depth + 1)
+                _scan_boxes_seek(f, pos + hdr, pos + sz, depth + 1)
             pos += sz
 
-    _scan_boxes(0, len(data), 0)
+    with open(output_path, "rb") as f:
+        _scan_boxes_seek(f, 0, file_size, 0)
+
     if not (has_ftyp and has_moov and has_mdat):
         raise RuntimeError("Container MP4 tidak memiliki struktur ftyp/moov/mdat yang valid.")
     if found_bad:
@@ -1337,7 +1390,7 @@ def verify_cleaned_output(output_path: str, expect_audio: bool = False) -> dict:
         "has_video": has_v,
         "has_audio": any(st.get("codec_type") == "audio" for st in streams),
         "expected_audio": expect_audio,
-        "size_bytes": len(data),
+        "size_bytes": file_size,
     }
 
 def process_video(
@@ -1357,10 +1410,12 @@ def process_video(
     if mode in ("unified", "deep_synthid"):
         mode = "all_in_one"
     tracker = ProgressTracker(progress_file, job_id)
+    tracker.load_existing_if_present()
+    tracker.update(force=True, childPid=os.getpid())
     logs = []
     start_msg = f"[CLOUD PYTHON FFMPEG] Memulai pemrosesan video: {os.path.basename(input_path)}"
     logs.append(start_msg)
-    logs.append(f"   -> Binary: {FFMPEG_BIN}")
+    logs.append(f"   -> Binary: {FFMPEG_BIN} (threads={CLOUD_ENC_THREADS})")
     tracker.push_log(start_msg)
 
     metrics = probe_stream_metrics(input_path)
@@ -1468,12 +1523,13 @@ def process_video(
         a_handler = "SoundHandle"
 
     cam_meta: list[str] = []
-    encode_preset = "fast" if duration_sec <= 12.0 else "faster"
-    b_adapt_mode = "2"
+    encode_preset = "faster"
+    b_adapt_mode = "1"
     movflags_str = "+faststart"
 
     with tempfile.TemporaryDirectory() as temp_dir:
         effective_input_path = input_path
+        scrambled_in_path = None
         scramble_stats_payload = None
         if synthid_scramble != "off":
             scrambled_in_path = os.path.join(temp_dir, "pre_scrambled_input.mp4")
@@ -1514,7 +1570,7 @@ def process_video(
         ]
 
         x264_params = (
-            f"ref={job_profile['refs']}:bframes={job_profile['bframes']}:b-adapt={b_adapt_mode}:b-pyramid=normal:weightp=1:"
+            f"ref={job_profile['refs']}:bframes={job_profile['bframes']}:b-adapt={b_adapt_mode}:b-pyramid=normal:rc-lookahead=20:weightp=1:"
             f"psy-rd={job_profile['psy_rd']}:aq-mode={job_profile['aq_mode']}:aq-strength={job_profile['aq_strength']}:"
             f"deblock={job_profile['deblock']}:no-dct-decimate=1:no-fast-pskip=1:deadzone-inter=10:deadzone-intra=8:pbratio=1.20:"
             f"nal-hrd=none:force-cfr=1:"
@@ -1541,6 +1597,7 @@ def process_video(
                 "-video_track_timescale", "90000",
                 "-c:v", "libx264",
                 "-preset", encode_preset,
+                "-threads", CLOUD_ENC_THREADS,
                 "-profile:v", "high",
                 "-level", "4.1",
                 "-crf", job_profile["crf"],
@@ -1566,8 +1623,8 @@ def process_video(
                 cmd = [
                     FFMPEG_BIN,
                     "-y",
-                    "-threads", "0",
-                    "-filter_threads", "0",
+                    "-threads", CLOUD_ENC_THREADS,
+                    "-filter_threads", CLOUD_FILTER_THREADS,
                     "-i", effective_input_path,
                 ]
                 if include_audio:
@@ -1660,6 +1717,12 @@ def process_video(
             logs.append(done_p1)
             tracker.push_log(done_p1)
 
+            if scrambled_in_path and os.path.isfile(scrambled_in_path):
+                try:
+                    os.unlink(scrambled_in_path)
+                except Exception:
+                    pass
+
             aio_pass2_cmd = [
                 FFMPEG_BIN,
                 "-y",
@@ -1705,6 +1768,12 @@ def process_video(
                 err_msg2 = err2_aio.splitlines()[-1] if err2_aio else "All-in-One Pass 2 remux failed"
                 raise RuntimeError(f"FFmpeg Pass 2 Remux gagal: {err_msg2}")
 
+            if os.path.isfile(pass1_path):
+                try:
+                    os.unlink(pass1_path)
+                except Exception:
+                    pass
+
             logs.extend(extract_ffmpeg_telemetry(err2_aio, "ffmpeg-all-in-one-remux"))
             done_aio = "✓ [PASS 2/2 REMUX SELESAI] Zero-SEI Bitstream Scrub + MOOV +faststart Container Rewrite selesai."
             logs.append(done_aio)
@@ -1724,8 +1793,8 @@ def process_video(
                     cmd = [
                         FFMPEG_BIN,
                         "-y",
-                        "-threads", "0",
-                        "-filter_threads", "0",
+                        "-threads", CLOUD_ENC_THREADS,
+                        "-filter_threads", CLOUD_FILTER_THREADS,
                         "-i", effective_input_path,
                     ]
                     if include_audio:
@@ -1957,6 +2026,17 @@ def process_video(
             if rc2 != 0 or not os.path.isfile(output_path) or os.path.getsize(output_path) < 1024:
                 err_msg = err2.splitlines()[-1] if err2 else "Pass 2 failed"
                 raise RuntimeError(f"FFmpeg Pass 2 Gagal: {err_msg}")
+
+            if scrambled_in_path and os.path.isfile(scrambled_in_path):
+                try:
+                    os.unlink(scrambled_in_path)
+                except Exception:
+                    pass
+            if os.path.isfile(pass1_path):
+                try:
+                    os.unlink(pass1_path)
+                except Exception:
+                    pass
 
             logs.extend(extract_ffmpeg_telemetry(err2, "ffmpeg-remux"))
 

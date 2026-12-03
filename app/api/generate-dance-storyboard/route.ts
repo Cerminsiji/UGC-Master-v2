@@ -304,7 +304,7 @@ function buildDanceFallback(params: {
 
   const captionBody = isProductMode
     ? pickRandom([
-        `Ikutan trend ${danceStyle.split('&')[0].trim()} bareng ${safeProd.slice(0, 22)}! Cek ${isShopee ? 'keranjang oren' : 'keranjang bawah'} 💃`,
+        `Ikutan trend ${danceStyle.split('&')[0].trim()} bareng ${safeProd.slice(0, 22)}! Cek keranjang di bawah 💃`,
         `Gerak seaktif ini tetep nyaman pake ${safeProd.slice(0, 22)} 🔥 Yang mau kembaran cek keranjang!`,
       ])
     : pickRandom([

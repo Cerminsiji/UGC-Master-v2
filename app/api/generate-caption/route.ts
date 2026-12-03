@@ -69,11 +69,7 @@ async function handleGenerateCaptionRequest(body: any = {}) {
     const platform = typeof rawPlatform === 'string' ? rawPlatform.trim() : 'TikTok Shop';
     const isShopee = platform.toLowerCase().includes('shopee');
     const isTikTok = platform.toLowerCase().includes('tiktok');
-    const ctaCart = isShopee
-      ? 'keranjang oren / klik keranjang di bawah (DILARANG KERAS menyebut keranjang kuning)'
-      : isTikTok
-      ? 'keranjang kuning / klik keranjang di bawah'
-      : 'klik keranjang di bawah / link bio';
+    const ctaCart = 'klik keranjang di bawah / cek keranjang atau link di bawah';
 
     const catMatch = UGC_CATEGORIES.find(
       (c) =>
@@ -124,7 +120,7 @@ ANGLE VARIASI TAMBAHAN:
 ATURAN PALING KRUSIAL:
 1. TOTAL PANJANG KARAKTER MASING-MASING CAPTION TERMASUK HASHTAG DAN SPASI WAJIB MAKSIMAL 150 KARAKTER (<= 150 karakter)!
 2. JANGAN memotong kata atau hashtag di tengah. ${shopeeTagDirective}
-3. ${isShopee ? 'WAJIB gunakan "keranjang oren" atau "klik keranjang di bawah". DILARANG KERAS menulis "keranjang kuning"!' : 'Gunakan call-to-action yang relevan dengan platform.'}
+3. Gunakan call-to-action checkout universal yang relevan (seperti "cek keranjang di bawah", "klik keranjang", atau "tap link di bawah") tanpa terpaku warna keranjang tertentu.
 4. Pastikan setiap variasi terdengar seperti manusia/kreator asli Indonesia, tidak kaku dan tidak berulang polanya.`;
 
     const config = {

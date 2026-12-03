@@ -105,13 +105,7 @@ async function handleEnhanceSceneRequest(body: any) {
   - SFX: ${scene.soundEffect || '-'}`;
 
     const rawPlatform = targetPlatform || body.platform || '';
-    const isShopee = String(rawPlatform).toLowerCase().includes('shopee') || instruction.toLowerCase().includes('shopee');
-    const isTikTok = String(rawPlatform).toLowerCase().includes('tiktok');
-    const platformCtaRule = isShopee
-      ? `ATURAN PLATFORM SHOPEE: Jika adegan ini (terutama adegan terakhir) berisi CTA, WAJIB gunakan "Keranjang Oren" atau "Klik keranjang di bawah". DILARANG KERAS menulis "keranjang kuning"!`
-      : isTikTok
-      ? `ATURAN PLATFORM TIKTOK SHOP: Jika adegan ini berisi CTA, gunakan "Keranjang Kuning" atau "Klik keranjang di bawah".`
-      : `ATURAN CTA: Jika adegan ini berisi CTA, gunakan kalimat universal "Klik keranjang di bawah".`;
+    const platformCtaRule = `ATURAN CTA UNIVERSAL (${rawPlatform || 'Cross-Platform'}): Jika adegan ini (terutama adegan penutup) berisi CTA, gunakan ajakan checkout universal seperti "Klik keranjang di bawah", "Cek etalase/keranjang sekarang", atau "Tap link di keranjang", tanpa memaksakan warna keranjang oren atau kuning kecuali diminta khusus oleh instruksi pengguna.`;
 
     const toneDirective = getVoiceToneDirective(tone);
 
@@ -358,11 +352,11 @@ Tulis ulang adegan ini dalam format JSON yang ditingkatkan dan menyatu kuat deng
       ? resolvedIndex === 0
         ? pickRandom(['Lihat sendiri deh detail aslinya!', 'Sini ku-tunjukin buktinya.'])
         : pickRandom(['Dan bagian paling kerasa ada di tahap berikutnya.', 'Makanya efeknya langsung kelihatan.'])
-      : isShopee
-      ? pickRandom(['Langsung checkout di keranjang oren sekarang ya!', 'Amankan stoknya di keranjang oren mumpung promo!'])
-      : isTikTok
-      ? pickRandom(['Langsung cek keranjang kuning mumpung masih promo!', 'Klik keranjang kuning di bawah sebelum ludes!'])
-      : pickRandom(['Langsung cek di keranjang di bawah sekarang ya!', 'Klik link di bawah sebelum kehabisan!']);
+      : pickRandom([
+          'Langsung cek di keranjang di bawah sekarang ya!',
+          'Klik keranjang atau link di bawah sebelum kehabisan!',
+          'Amankan promonya lewat keranjang sekarang mumpung stok ready!',
+        ]);
 
     const baseVoClean = (scene.dialogVO || '').trim();
     const enhancedDialog = baseVoClean
@@ -383,11 +377,7 @@ Tulis ulang adegan ini dalam format JSON yang ditingkatkan dan menyatu kuat deng
 
     const popupCandidates = (
       !nextScene
-        ? isShopee
-          ? ['KLIK KERANJANG OREN SEKARANG! 🛒👇', 'PROMO KERANJANG OREN HARI INI 🔥']
-          : isTikTok
-          ? ['CEK KERANJANG KUNING SEKARANG! 🛒👇', 'VOUCHER KERANJANG KUNING AKTIF 🏷️']
-          : ['KLIK KERANJANG DI BAWAH SEKARANG! 🛒👇', 'AMANKAN PROMO HARI INI 🔥']
+        ? ['KLIK KERANJANG DI BAWAH SEKARANG! 🛒👇', 'CEK PROMO DI KERANJANG BAWAH 🔥', 'AMANKAN PROMO HARI INI 🏷️🛒']
         : resolvedIndex === 0
         ? ['DETIK KE-1 LANGSUNG KAGET 😳', 'AWALNYA KIRA GIMMICK... 🤨', 'TES REAL-TIME TANPA CUT 🔍']
         : ['DETAIL NYATA BUKAN FILTER ✨', '10 DETIK LANGSUNG TERASA ⚡', 'RINGAN & PRAKTIS DIPAKAI ✅', 'BUILD QUALITY 10/10 💎']

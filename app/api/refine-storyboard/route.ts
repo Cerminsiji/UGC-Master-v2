@@ -129,11 +129,7 @@ export async function POST(req: NextRequest) {
     };
     const focusNote = focusDirectiveMap[refinementFocus] || focusDirectiveMap.all;
 
-    const ctaRule = isShopee
-      ? 'Platform target adalah SHOPEE: gunakan CTA "Keranjang Oren" atau "Klik keranjang di bawah". DILARANG KERAS menyebut keranjang kuning!'
-      : isTikTok
-      ? 'Platform target adalah TIKTOK SHOP: gunakan CTA "Keranjang Kuning" atau "Klik keranjang di bawah".'
-      : `Platform target adalah ${platform}: gunakan CTA universal "Klik keranjang di bawah" / "Cek link di bawah".`;
+    const ctaRule = `Platform target adalah ${platform}: gunakan CTA checkout universal lintas platform seperti "Klik keranjang di bawah", "Cek keranjang / link sekarang", atau "Amankan di keranjang", tanpa memaksakan warna keranjang tertentu (oren/kuning) kecuali diminta khusus di instruksi.`;
 
     const prompt = `Kamu adalah Senior UGC Creative Director & Script Doctor.
 Tugasmu melakukan **AI REFINEMENT** terhadap storyboard di bawah ini berdasarkan instruksi spesifik pengguna.
