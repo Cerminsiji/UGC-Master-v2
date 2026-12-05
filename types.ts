@@ -146,6 +146,13 @@ export interface StoryboardProject {
   visualBible?: VisualContinuityBible; // DNA visual tetap (warna, label, talent, lighting) pengunci konsistensi
   creativeDirection?: CreativeDirection; // Arahan konsep visual, storytelling, pacing & strategi CTA adaptif AI
   generationSource?: 'gemini' | 'smart-template';
+  generationSourceReason?: string;
+  generationErrorCode?: number;
+  apiKeyPresent?: boolean;
+  configuredKeyCount?: number;
+  usedKeySlot?: number;
+  rolledKey?: boolean;
+  generationUsedModel?: string;
   lastRefinementSummary?: string;
   characterReferenceImage?: string; // Foto karakter tersimpan di Motion Control
   characterReferenceName?: string;

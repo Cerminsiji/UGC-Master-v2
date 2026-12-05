@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server';
-import { CANDIDATE_MODELS } from '@/lib/gemini-ugc';
+import { CANDIDATE_MODELS, getGeminiPoolHealth } from '@/lib/gemini-key-pool';
 
 export async function GET() {
+  const poolHealth = getGeminiPoolHealth();
   return NextResponse.json({
     status: 'ok',
-    hasApiKey: Boolean(process.env.GEMINI_API_KEY || process.env.API_KEY),
+    ...poolHealth,
     models: CANDIDATE_MODELS,
   });
 }

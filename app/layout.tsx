@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Script from 'next/script';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -30,6 +31,42 @@ export const metadata: Metadata = {
   },
 };
 
+const CHUNK_RECOVERY_SCRIPT = `
+(function () {
+  if (typeof window === 'undefined') return;
+  var KEY = 'ugc_chunk_reload_ts';
+  function tryRecover(msg, src) {
+    var text = String(msg || '');
+    var url = String(src || '');
+    var isChunkErr =
+      /Unexpected token\\s*['"]?<|ChunkLoadError|Loading chunk .* failed|Failed to fetch dynamically imported module|Importing a module script failed/i.test(text) ||
+      (url.indexOf('/_next/static/') !== -1 && (text === '' || /Script error/i.test(text)));
+    if (!isChunkErr) return;
+    try {
+      var now = Date.now();
+      var last = Number(window.sessionStorage.getItem(KEY) || '0');
+      if (!isFinite(last) || now - last > 15000) {
+        window.sessionStorage.setItem(KEY, String(now));
+        window.location.reload();
+      }
+    } catch (e) {}
+  }
+  window.addEventListener('error', function (ev) {
+    try {
+      var target = ev && ev.target;
+      var src = target && target.tagName === 'SCRIPT' ? target.src : (ev && ev.filename);
+      if (target && target.tagName === 'SCRIPT' && String(src || '').indexOf('/_next/static/') !== -1) {
+        tryRecover('ChunkLoadError', src);
+        return;
+      }
+      if (ev && ev.message) {
+        tryRecover(ev.message, src);
+      }
+    } catch (e) {}
+  }, true);
+})();
+`;
+
 export default function RootLayout({
   children,
 }: {
@@ -38,6 +75,9 @@ export default function RootLayout({
   return (
     <html lang="id">
       <body className="bg-[#070a12] text-slate-100 antialiased selection:bg-purple-600 selection:text-white" suppressHydrationWarning>
+        <Script id="ugc-chunk-recovery" strategy="beforeInteractive">
+          {CHUNK_RECOVERY_SCRIPT}
+        </Script>
         {children}
       </body>
     </html>

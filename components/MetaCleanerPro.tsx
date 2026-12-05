@@ -35,6 +35,7 @@ import type { ExternalProbeReport } from '@/lib/video-probe';
 import type { CleanerProgressState } from '@/lib/meta-cleaner-progress';
 import { WatermarkNoiseVisualizer } from './WatermarkNoiseVisualizer';
 import { analyzeVideoHumanization } from '@/lib/humanization-analyzer';
+import { safeJsonParse, safeParseJsonResponse } from '@/utils/helpers';
 
 interface LogEntry {
   id: string;
@@ -821,7 +822,7 @@ export const MetaCleanerPro: React.FC = () => {
         appendLog('⚠️ Gagal membersihkan file dormant pada server.', 'amber');
         return;
       }
-      const data = (await res.json()) as { removedCount?: number; freedBytes?: number };
+      const data = (await safeParseJsonResponse<{ removedCount?: number; freedBytes?: number }>(res)) || {};
       const count = data.removedCount ?? 0;
       const freedMb = ((data.freedBytes ?? 0) / (1024 * 1024)).toFixed(2);
       appendLog(
@@ -941,7 +942,7 @@ export const MetaCleanerPro: React.FC = () => {
               throw new Error('Sumber video probe tidak tersedia.');
             }
 
-            const json = await res.json();
+            const json = await safeParseJsonResponse<{ success?: boolean; probe?: ExternalProbeReport; error?: string }>(res);
             if (!res.ok || !json?.success || !json?.probe) {
               throw new Error(json?.error || `FFprobe status ${res.status}`);
             }
@@ -1119,7 +1120,7 @@ export const MetaCleanerPro: React.FC = () => {
             signal: buildVerifySignal(10000),
           });
           if (checkRes.ok) {
-            const checkData = await checkRes.json();
+            const checkData = await safeParseJsonResponse<any>(checkRes);
             if (checkData?.assembled) {
               setUploadedBytes(file.size);
               setUploadPercent(100);
@@ -1234,7 +1235,7 @@ export const MetaCleanerPro: React.FC = () => {
                   signal: buildVerifySignal(10000),
                 });
                 if (verifyRes.ok) {
-                  const vData = await verifyRes.json();
+                  const vData = await safeParseJsonResponse<any>(verifyRes);
                   if (vData?.assembled || (Array.isArray(vData?.receivedChunks) && vData.receivedChunks.includes(idx))) {
                     chunkUploaded = true;
                     break;
@@ -1373,7 +1374,7 @@ export const MetaCleanerPro: React.FC = () => {
               }
             );
             if (verifyJobRes.ok) {
-              const raw = await verifyJobRes.json();
+              const raw = await safeParseJsonResponse<any>(verifyJobRes);
               const existingState = (raw?.state ? raw.state : raw) as CleanerProgressState;
               if (
                 existingState?.stage &&
@@ -1409,7 +1410,7 @@ export const MetaCleanerPro: React.FC = () => {
             credentials: 'include',
             signal: AbortSignal.timeout(25000),
           });
-          const json = await startRes.json().catch(() => null);
+          const json = await safeParseJsonResponse<any>(startRes);
           if (!startRes.ok || !json?.accepted) {
             if (startRes.status === 404 && opts.fileForUploadRetry) {
               currentUploadId = await uploadVideoToServer(opts.fileForUploadRetry);
@@ -1600,7 +1601,10 @@ export const MetaCleanerPro: React.FC = () => {
         if (!res.ok) {
           throw new Error(`HTTP ${res.status}`);
         }
-        const rawJson = await res.json();
+        const rawJson = await safeParseJsonResponse<any>(res);
+        if (!rawJson) {
+          throw new Error('Respons server bukan JSON yang valid.');
+        }
         const pData = (rawJson?.state ? rawJson.state : rawJson) as CleanerProgressState;
         return {
           state: pData || null,
@@ -1719,7 +1723,7 @@ export const MetaCleanerPro: React.FC = () => {
             lastEventAt = Date.now();
             setNetworkWarning(null);
             try {
-              const pData = JSON.parse(ev.data) as CleanerProgressState;
+              const pData = safeJsonParse<CleanerProgressState>(ev.data);
               if (!pData || !pData.stage) return;
               if (pData.expired) {
                 finish({ kind: 'expired', state: pData });
@@ -2031,7 +2035,8 @@ export const MetaCleanerPro: React.FC = () => {
           }
         );
         if (!res.ok || cancelled) return;
-        const rawJson = await res.json();
+        const rawJson = await safeParseJsonResponse<any>(res);
+        if (!rawJson) return;
         const pData = (rawJson?.state ? rawJson.state : rawJson) as CleanerProgressState;
         if (cancelled || !pData) return;
 

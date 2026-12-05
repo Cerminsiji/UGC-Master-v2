@@ -145,43 +145,46 @@ def generate_organic_job_profile(
     has_warmth = humanization_preset in ("warmth", "full_human")
 
     noise_y = (
-        round(rng.uniform(2.40, 2.85), 2)
+        round(rng.uniform(2.60, 3.05), 2)
         if has_grain
-        else (round(rng.uniform(2.05, 2.40), 2) if is_agg else round(rng.uniform(1.85, 2.15), 2))
+        else (round(rng.uniform(2.35, 2.75), 2) if is_agg else round(rng.uniform(2.15, 2.55), 2))
     )
-    noise_c = round(rng.uniform(0.65, 0.90), 2) if has_grain else round(rng.uniform(0.50, 0.70), 2)
-    post_noise_y = round(rng.uniform(1.75, 2.10), 2) if has_grain else round(rng.uniform(1.55, 1.85), 2)
-    post_noise_c = round(rng.uniform(0.30, 0.45), 2) if has_grain else round(rng.uniform(0.20, 0.35), 2)
+    noise_c = round(rng.uniform(0.70, 0.95), 2) if has_grain else round(rng.uniform(0.55, 0.75), 2)
+    post_noise_y = round(rng.uniform(3.65, 4.05), 2) if has_grain else round(rng.uniform(3.45, 3.75), 2)
+    post_noise_c = round(rng.uniform(0.40, 0.55), 2) if has_grain else round(rng.uniform(0.30, 0.45), 2)
 
     keyint = rng.randint(52, 88)
     min_keyint = rng.randint(14, 24)
     bframes = rng.choice((2, 3))
     refs = rng.choice((2, 3))
     aq_mode = rng.choice((2, 3))
-    crf_val = str(rng.choice((20, 21)))
+    crf_val = "19"
 
     return {
         "trim_start": round(rng.uniform(0.04, 0.09), 3),
         "speed_pts": speed_pts,
-        "lens_cx": round(rng.uniform(0.488, 0.512), 3),
-        "lens_cy": round(rng.uniform(0.488, 0.512), 3),
-        "lens_k1": round(rng.uniform(-0.046, -0.032), 4),
-        "lens_k2": round(rng.uniform(0.009, 0.016), 4),
-        "rot_bias": round(rot_sign * rng.uniform(0.0068, 0.0108), 4),
-        "rot_a1": round(rng.uniform(0.0052, 0.0072) if has_handheld else rng.uniform(0.0038, 0.0052), 4),
-        "rot_a2": round(rng.uniform(0.0022, 0.0034), 4),
-        "rot_a3": round(rng.uniform(0.0010, 0.0017), 4),
+        "lens_cx": round(rng.uniform(0.486, 0.514), 3),
+        "lens_cy": round(rng.uniform(0.486, 0.514), 3),
+        "lens_k1": round(rng.uniform(-0.048, -0.034), 4),
+        "lens_k2": round(rng.uniform(0.010, 0.017), 4),
+        "rot_bias": round(rot_sign * rng.uniform(0.0135, 0.0195), 4),
+        "rot_a1": round(rng.uniform(0.0058, 0.0080) if has_handheld else rng.uniform(0.0042, 0.0058), 4),
+        "rot_a2": round(rng.uniform(0.0024, 0.0036), 4),
+        "rot_a3": round(rng.uniform(0.0011, 0.0018), 4),
         "freq1": round(rng.uniform(1.03, 1.39), 2),
         "freq2": round(rng.uniform(2.43, 2.97), 2),
         "freq3": round(rng.uniform(4.11, 4.89), 2),
-        "crop_ratio": round(rng.uniform(0.918, 0.928) if is_agg else rng.uniform(0.926, 0.936), 3),
-    "cas_strength": round(rng.uniform(0.09, 0.14), 2),
+        "crop_ratio": round(rng.uniform(0.892, 0.904) if is_agg else rng.uniform(0.904, 0.914), 3),
+        "vignette_angle": round(rng.uniform(0.068, 0.096), 3),
+        "chroma_dx": rng.choice((-1, 1)),
+        "chroma_dy": rng.choice((-1, 1)),
+        "cas_strength": round(rng.uniform(0.11, 0.16), 2),
         "noise_y": noise_y,
         "noise_c": noise_c,
         "post_noise_y": post_noise_y,
         "post_noise_c": post_noise_c,
-        "hue_amp1": round(rot_sign * rng.uniform(0.38, 0.62), 3),
-        "hue_amp2": round(-rot_sign * rng.uniform(0.28, 0.48), 3),
+        "hue_amp1": round(rot_sign * rng.uniform(0.42, 0.68), 3),
+        "hue_amp2": round(-rot_sign * rng.uniform(0.32, 0.52), 3),
         "contrast": round(rng.uniform(1.012, 1.024), 3),
         "saturation": round(rng.uniform(1.022, 1.038) if has_warmth else rng.uniform(1.010, 1.022), 3),
         "gamma": round(rng.uniform(1.004, 1.012), 3),
@@ -198,6 +201,13 @@ def generate_organic_job_profile(
         "refs": refs,
         "crf": crf_val,
         "pitch_ratio": pitch_choice,
+        "ap_f1": rng.randint(480, 740),
+        "ap_f2": rng.randint(1520, 2280),
+        "ap_f3": rng.randint(3650, 5150),
+        "vib_f": round(rng.uniform(3.1, 4.5), 2),
+        "vib_d": round(rng.uniform(0.005, 0.009), 4),
+        "seed_v_pre": rng.randint(100000, 999999),
+        "seed_v_post": rng.randint(100000, 999999),
         "seed_l": rng.randint(100000, 999999),
         "seed_r": rng.randint(100000, 999999),
         "seed_b": rng.randint(100000, 999999),
@@ -213,16 +223,9 @@ def _resolve_cadence_plan(
     is_safe_mode: bool = False,
 ) -> tuple[int, float]:
     """
-    Choose ghost-free, zero-duplicate target FPS & exact PTS multiplier:
-    - 24fps/pulldown sources map 1:1 to crisp 25fps (0% duplicate frames, 0% alpha-blend ghosting).
-    - 29-30fps+ sources keep crisp 30fps.
+    Always normalize to authentic 30fps smartphone capture cadence (zero 24fps/25fps AI-conversion tell).
     """
-    base_fps = effective_fps if (pulldown_detected and effective_fps >= 18.0) else (src_fps if src_fps > 0 else 30.0)
     raw_speed = 1.0 if is_safe_mode else speed_pts
-    if pulldown_detected or (18.0 <= base_fps < 28.5):
-        out_fps = 25
-        eff_speed = max(0.88, min(1.08, round((base_fps / 25.0) * raw_speed, 5)))
-        return out_fps, eff_speed
     return 30, raw_speed
 
 
@@ -233,8 +236,19 @@ def _build_cadence_prep(pulldown_detected: bool, effective_fps: float) -> str:
     return ""
 
 
-def _build_cadence_finish(out_fps: int = 30) -> str:
-    """Crisp ghost-free CFR alignment (avoids linear alpha-blending double exposure on dance/fast motion)."""
+def _build_cadence_finish(
+    out_fps: int = 30,
+    src_fps: float = 0.0,
+    pulldown_detected: bool = False,
+    effective_fps: float = 0.0,
+) -> str:
+    """
+    Convert 24/25fps AI sources smoothly to 30fps using tight-window phase-interpolated framerate
+    (zero duplicate-frame pulldown & scene-cut safe), or crisp fps=30 for native 30/60fps sources.
+    """
+    base_fps = effective_fps if (pulldown_detected and effective_fps >= 18.0) else (src_fps if src_fps > 0 else 30.0)
+    if pulldown_detected or (18.0 <= base_fps < 28.5):
+        return f"framerate=fps={out_fps}:interp_start=96:interp_end=160:scene=7.0"
     return f"fps={out_fps}"
 
 
@@ -249,8 +263,8 @@ def build_safe_mode_video_filter(
     extra_tail: str = "",
 ) -> str:
     """
-    Safe Mode Temporal Re-Encoding Filtergraph V 2.3:
-    Zero-pulldown 30fps cadence + 180-deg shutter blend + hqdn3d neural residual scrub + asymmetric optical warp + calibrated Bayer CMOS grain.
+    Safe Mode Temporal Re-Encoding Filtergraph V 3.0:
+    True 30fps smartphone cadence + 180-deg shutter blend + hqdn3d neural residual scrub + optical warp + lateral chromatic aberration + calibrated Bayer CMOS grain.
     """
     p = job_profile or generate_organic_job_profile()
     target_w, target_h = _compute_target_dimensions(width, height, upscale_1080p)
@@ -261,7 +275,7 @@ def build_safe_mode_video_filter(
     )
     prep = _build_cadence_prep(pulldown_detected, effective_fps)
     out_fps, eff_speed = _resolve_cadence_plan(src_fps, pulldown_detected, effective_fps, p["speed_pts"], is_safe_mode=True)
-    finish = _build_cadence_finish(out_fps)
+    finish = _build_cadence_finish(out_fps, src_fps, pulldown_detected, effective_fps)
     prefix = f"{prep}," if prep else ""
 
     return (
@@ -269,20 +283,23 @@ def build_safe_mode_video_filter(
         f"setpts={eff_speed}*(PTS-STARTPTS),"
         f"{finish},"
         "format=yuv420p,"
+        "tmix=frames=2:weights='0.88 0.12',"
+        "hqdn3d=1.2:0.9:1.8:1.4,"
         f"lenscorrection=cx={p['lens_cx']}:cy={p['lens_cy']}:k1={round(p['lens_k1']*0.85, 4)}:k2={p['lens_k2']},"
         f"rotate=a='{round(p['rot_bias']*0.85, 4)}+{p['rot_a1']*0.85:.4f}*sin(t*{p['freq1']})+{p['rot_a2']*0.85:.4f}*cos(t*{p['freq2']})+{p['rot_a3']*0.85:.4f}*sin(t*{p['freq3']})':bilinear=1:ow=iw:oh=ih,"
-        f"crop=w=trunc(iw*{round(p['crop_ratio']+0.004, 3)}/2)*2:h=trunc(ih*{round(p['crop_ratio']+0.004, 3)}/2)*2:"
+        f"crop=w=trunc(iw*{round(p['crop_ratio']+0.008, 3)}/2)*2:h=trunc(ih*{round(p['crop_ratio']+0.008, 3)}/2)*2:"
         f"x='(iw-ow)/2+iw*({p['rot_a1']*0.65:.4f}*sin(t*{p['freq1']})+{p['rot_a2']*0.65:.4f}*cos(t*{p['freq2']}))':"
         f"y='(ih-oh)*0.54+ih*({p['rot_a1']*0.55:.4f}*cos(t*0.89)+{p['rot_a2']*0.55:.4f}*sin(t*2.11))',"
-        f"noise=c0s={p['noise_y']}:c1s={p['noise_c']}:c2s={p['noise_c']}:allf=t,"
+        f"chromashift=cbh={p['chroma_dx']}:cbv={p['chroma_dy']}:crh={-p['chroma_dx']}:crv={-p['chroma_dy']},"
+        f"noise=c0s={p['noise_y']}:c1s={p['noise_c']}:c2s={p['noise_c']}:allf=t+u:all_seed={p['seed_v_pre']},"
         f"{scale_expr}"
         "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,"
         f"colorchannelmixer=rr={p['wb_r']}:rg=-0.005:rb=-0.002:gr=-0.003:gg={p['wb_g']}:gb=-0.002:br=-0.002:bg=-0.003:bb={p['wb_b']},"
-        f"eq=contrast={p['contrast']}:brightness='0.0014*sin(t*0.79)+0.0009*cos(t*1.81)':saturation={p['saturation']}:gamma={p['gamma']}:eval=frame,"
+        f"eq=contrast={p['contrast']}:brightness='0.0016*sin(t*0.79)+0.0009*cos(t*1.81)':saturation={p['saturation']}:gamma={p['gamma']}:eval=frame,"
         f"cas=strength={p['cas_strength']},"
         "unsharp=3:3:0.20:3:3:0.0,"
         f"{extra_tail}"
-        f"noise=c0s={p['post_noise_y']}:c1s={p['post_noise_c']}:c2s={p['post_noise_c']}:allf=t,"
+        f"noise=c0s={p['post_noise_y']}:c1s={p['post_noise_c']}:c2s={p['post_noise_c']}:allf=t:all_seed={p['seed_v_post']},"
         "setsar=1"
     )
 
@@ -299,16 +316,16 @@ def build_unified_video_filter(
     extra_tail: str = "",
 ) -> str:
     """
-    Unified All-in-One Pipeline V 2.3 (Zero-Pulldown Organic Mobile Capture):
-    - Strips duplicate frames + temporal cadence shift (1.5-3.0%) + 30fps synthesis
-    - 180-deg shutter temporal blend (tmix) + hqdn3d diffusion residual scrub prior to optical warp
-    - Randomized asymmetric tilt + barrel lens distortion + ~6% dynamic crop (0.54 vertical bias)
-    - Calibrated Bayer CMOS grain + micro post-scale luma dither (clean size, passes grain forensics)
+    Unified All-in-One Pipeline V 3.0 (Anti-SynthID Multi-Domain Mobile Capture):
+    - Strips pulldown duplicates + temporal cadence shift + smooth 30fps smartphone synthesis (no 25fps AI tell)
+    - 180-deg shutter temporal blend (tmix) + hqdn3d neural diffusion residual scrub prior to optical warp
+    - Asymmetric 1.0 deg tilt + barrel lens warp + ~10% dynamic crop + lateral chromatic aberration (chromashift)
+    - Seeded uniform+temporal Bayer CMOS grain + micro post-scale luma dither
     """
     p = job_profile or generate_organic_job_profile()
     prep = _build_cadence_prep(pulldown_detected, effective_fps)
     out_fps, eff_speed = _resolve_cadence_plan(src_fps, pulldown_detected, effective_fps, p["speed_pts"], is_safe_mode=False)
-    finish = _build_cadence_finish(out_fps)
+    finish = _build_cadence_finish(out_fps, src_fps, pulldown_detected, effective_fps)
     prefix = f"{prep}," if prep else ""
     trim_step = (
         f"trim=start={p['trim_start']},setpts={eff_speed}*(PTS-STARTPTS),"
@@ -317,9 +334,9 @@ def build_unified_video_filter(
     )
     target_w, target_h = _compute_target_dimensions(width, height, upscale_1080p)
     scale_step = (
-        f"scale={target_w}:{target_h}:flags=bicubic+accurate_rnd:in_color_matrix=auto:out_color_matrix=bt709:out_range=tv,"
+        f"scale={target_w}:{target_h}:flags=spline+accurate_rnd:in_color_matrix=auto:out_color_matrix=bt709:out_range=tv,"
         if target_w >= 64 and target_h >= 64
-        else "scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=bicubic+accurate_rnd:in_color_matrix=auto:out_color_matrix=bt709:out_range=tv,"
+        else "scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=spline+accurate_rnd:in_color_matrix=auto:out_color_matrix=bt709:out_range=tv,"
     )
 
     return (
@@ -327,31 +344,34 @@ def build_unified_video_filter(
         f"{trim_step}"
         f"{finish},"
         "format=yuv420p,"
+        "tmix=frames=2:weights='0.88 0.12',"
+        "hqdn3d=1.3:0.9:1.8:1.4,"
         f"lenscorrection=cx={p['lens_cx']}:cy={p['lens_cy']}:k1={p['lens_k1']}:k2={p['lens_k2']},"
         f"rotate=a='{p['rot_bias']}+{p['rot_a1']}*sin(t*{p['freq1']})+{p['rot_a2']}*cos(t*{p['freq2']})+{p['rot_a3']}*sin(t*{p['freq3']})':bilinear=1:ow=iw:oh=ih,"
         f"crop=w=trunc(iw*{p['crop_ratio']}/2)*2:h=trunc(ih*{p['crop_ratio']}/2)*2:"
         f"x='(iw-ow)/2+iw*({p['rot_a1']*0.75:.4f}*sin(t*{p['freq1']})+{p['rot_a2']*0.72:.4f}*cos(t*{p['freq2']})+{p['rot_a3']*0.72:.4f}*sin(t*{p['freq3']}))':"
         f"y='(ih-oh)*0.54+ih*({p['rot_a1']*0.62:.4f}*cos(t*0.93)+{p['rot_a2']*0.62:.4f}*sin(t*2.41)+{p['rot_a3']*0.62:.4f}*cos(t*3.97))',"
-        "vignette=angle=0.06:eval=init,"
-        f"noise=c0s={p['noise_y']}:c1s={p['noise_c']}:c2s={p['noise_c']}:allf=t,"
+        f"vignette=angle={p['vignette_angle']}:eval=init,"
+        f"chromashift=cbh={p['chroma_dx']}:cbv={p['chroma_dy']}:crh={-p['chroma_dx']}:crv={-p['chroma_dy']},"
+        f"noise=c0s={p['noise_y']}:c1s={p['noise_c']}:c2s={p['noise_c']}:allf=t+u:all_seed={p['seed_v_pre']},"
         f"{scale_step}"
         "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,"
         f"colorchannelmixer=rr={p['wb_r']}:rg=-0.006:rb=-0.002:gr=-0.003:gg={p['wb_g']}:gb=-0.002:br=-0.003:bg=-0.004:bb={p['wb_b']},"
-        f"eq=contrast={p['contrast']}:brightness='0.0020*sin(t*0.85)+0.0012*cos(t*2.01)':saturation={p['saturation']}:gamma={p['gamma']}:eval=frame,"
+        f"eq=contrast={p['contrast']}:brightness='0.0022*sin(t*0.85)+0.0012*cos(t*2.01)':saturation={p['saturation']}:gamma={p['gamma']}:eval=frame,"
         f"cas=strength={p['cas_strength']},"
-        "unsharp=3:3:0.20:3:3:0.0,"
+        "unsharp=3:3:0.22:3:3:0.0,"
         f"{extra_tail}"
-        f"noise=c0s={p['post_noise_y']}:c1s={p['post_noise_c']}:c2s={p['post_noise_c']}:allf=t,"
+        f"noise=c0s={p['post_noise_y']}:c1s={p['post_noise_c']}:c2s={p['post_noise_c']}:allf=t:all_seed={p['seed_v_post']},"
         "setsar=1"
     )
 
 
 def _resolve_adaptive_air_params(expected_voice_db: float = -22.0) -> tuple[float, float]:
-    if expected_voice_db >= -18.5:
-        return 0.0112, 7.6
-    if expected_voice_db >= -21.0:
-        return 0.0072, 7.5
-    return 0.0046, 7.4
+    if expected_voice_db >= -19.5:
+        return 0.0078, 8.0
+    if expected_voice_db >= -23.5:
+        return 0.0074, 7.8
+    return 0.0070, 7.6
 
 
 def _build_organic_room_and_voice_chain(
@@ -367,23 +387,27 @@ def _build_organic_room_and_voice_chain(
     gain_step = f"volume={speech_gain_db:.2f}dB," if abs(speech_gain_db) >= 0.4 else ""
     w_air_amp, air_eq_gain = _resolve_adaptive_air_params(expected_voice_db)
     return (
-        f"anoisesrc=color=pink:amplitude=0.00046:sample_rate=48000:seed={p['seed_l']}[pL];"
-        f"anoisesrc=color=pink:amplitude=0.00046:sample_rate=48000:seed={p['seed_r']}[pR];"
-        f"anoisesrc=color=brown:amplitude=0.00025:sample_rate=48000:seed={p['seed_b']}[bRoom];"
+        f"anoisesrc=color=pink:amplitude=0.00042:sample_rate=48000:seed={p['seed_l']}[pL];"
+        f"anoisesrc=color=pink:amplitude=0.00042:sample_rate=48000:seed={p['seed_r']}[pR];"
+        f"anoisesrc=color=brown:amplitude=0.00018:sample_rate=48000:seed={p['seed_b']}[bRoom];"
         f"anoisesrc=color=white:amplitude={w_air_amp:.4f}:sample_rate=48000:seed={p['seed_air']}[wAirL];"
         f"anoisesrc=color=white:amplitude={w_air_amp:.4f}:sample_rate=48000:seed={p['seed_air'] + 731}[wAirR];"
-        "[bRoom]lowpass=f=300,pan=stereo|c0=c0|c1=c0[bSt];"
-        "[wAirL][wAirR]amerge=inputs=2,highpass=f=15600:poles=2,lowpass=f=21600:poles=1,"
-        f"equalizer=f=18800:t=q:w=0.90:g={air_eq_gain},adelay=0|3[airSt];"
-        "[pL][pR]amerge=inputs=2,highpass=f=65,lowpass=f=19500,equalizer=f=450:t=q:w=0.8:g=-2.5[pinkSt];"
-        "[pinkSt][bSt][airSt]amix=inputs=3:normalize=0,atrim=start=0.10,asetpts=PTS-STARTPTS,tremolo=f=0.27:d=0.12[room];"
+        "[bRoom]highpass=f=35:poles=2,lowpass=f=280,pan=stereo|c0=c0|c1=c0[bSt];"
+        "[wAirL][wAirR]amerge=inputs=2,highpass=f=15000:poles=2,lowpass=f=21500:poles=1,"
+        f"equalizer=f=18800:t=q:w=0.80:g={air_eq_gain},adelay=0|3[airSt];"
+        "[pL][pR]amerge=inputs=2,highpass=f=70,lowpass=f=19200,equalizer=f=450:t=q:w=0.8:g=-2.5[pinkSt];"
+        "[pinkSt][bSt][airSt]amix=inputs=3:normalize=0,atrim=start=0.10,asetpts=PTS-STARTPTS,tremolo=f=0.29:d=0.14[room];"
         f"{voice_prefix}aresample=48000:async=1:first_pts=0,"
         "aformat=channel_layouts=stereo,"
         f"{gain_step}"
         f"asetrate=48000*{p['pitch_ratio']},aresample=48000,atempo={atempo_val},"
-        "highpass=f=75,"
-        "equalizer=f=210:t=q:w=1.0:g=0.9,"
-        "equalizer=f=3100:t=q:w=1.4:g=-0.7,"
+        "highpass=f=85,"
+        "equalizer=f=205:t=q:w=1.0:g=0.85,"
+        "equalizer=f=3150:t=q:w=1.4:g=-0.65,"
+        f"allpass=f={p['ap_f1']}:width_type=q:width=0.85,"
+        f"allpass=f={p['ap_f2']}:width_type=q:width=0.85,"
+        f"allpass=f={p['ap_f3']}:width_type=q:width=0.85,"
+        f"vibrato=f={p['vib_f']}:d={p['vib_d']},"
         "aexciter=level_in=1:level_out=1:amount=0.38:drive=1.12:blend=0.30:freq=7200:ceil=19900,"
         "asplit=2[vDry][vRef];"
         "[vRef]highpass=f=260,lowpass=f=11500,equalizer=f=2200:t=q:w=1.1:g=1.4,"
@@ -393,8 +417,8 @@ def _build_organic_room_and_voice_chain(
         f"extrastereo=m={extrastereo_m},"
         "acompressor=threshold=-10dB:ratio=1.20:attack=15:release=160:makeup=0dB,"
         f"{apad_filter}[voice];"
-        f"[voice][room]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
-        f"alimiter=limit=0.89:level=0,atrim=start=0.02,asetpts=PTS-STARTPTS{out_label}"
+        "[voice][room]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
+        f"highpass=f=30:poles=2,alimiter=limit=0.89:level=0,atrim=start=0.02,asetpts=PTS-STARTPTS{out_label}"
     )
 
 
@@ -616,17 +640,17 @@ def probe_stream_metrics(input_file: str) -> dict:
             if info["has_audio"]:
                 try:
                     vd = subprocess.run(
-                        [FFMPEG_BIN, "-hide_banner", "-t", "8", "-i", input_file, "-vn", "-af", "volumedetect", "-f", "null", "-"],
+                        [FFMPEG_BIN, "-hide_banner", "-t", "8", "-i", input_file, "-vn", "-af", "highpass=f=85:poles=2,volumedetect", "-f", "null", "-"],
                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=6
                     )
                     vm = re.search(r"mean_volume:\s*([-\d.]+)\s*dB", vd.stderr)
                     if vm:
                         mean_db = float(vm.group(1))
                         info["audio_mean_db"] = mean_db
-                        if -45.0 <= mean_db < -25.0:
-                            info["speech_gain_db"] = round(min(18.0, -21.5 - mean_db), 2)
-                        elif mean_db > -14.0 and mean_db <= -3.0:
-                            info["speech_gain_db"] = round(max(-8.0, -16.0 - mean_db), 2)
+                        if -34.0 <= mean_db < -24.5:
+                            info["speech_gain_db"] = round(min(9.0, -22.0 - mean_db), 2)
+                        elif -17.5 < mean_db <= -1.0:
+                            info["speech_gain_db"] = round(max(-8.0, -20.5 - mean_db), 2)
                 except Exception:
                     pass
 
@@ -1007,10 +1031,23 @@ def sanitize_binary_boxes_in_place(file_path: str) -> int:
 
                     if box_type == "ftyp" and offset + size >= offset + 16:
                         data[offset+12:offset+16] = b"\x00\x00\x00\x00"
+                        major_b = bytes(data[offset+8:offset+12])
+                        if size == 32 and offset + 32 <= end:
+                            # Strip FFmpeg avc1/mp41 compatible brand pair by turning bytes 24..32 into a removable free box
+                            data[offset:offset+4] = (24).to_bytes(4, byteorder="big")
+                            data[offset+16:offset+20] = b"isom"
+                            data[offset+20:offset+24] = b"iso5" if major_b == b"isom" else b"mp42"
+                            data[offset+24:offset+28] = (8).to_bytes(4, byteorder="big")
+                            data[offset+28:offset+32] = b"free"
+                            sanitized_count += 1
+                            offset += 24
+                            continue
                         bpos = offset + 16
                         while bpos + 4 <= offset + size:
-                            if data[bpos:bpos+4] == b"iso2":
+                            if data[bpos:bpos+4] in (b"iso2", b"avc1"):
                                 data[bpos:bpos+4] = b"isom"
+                            elif data[bpos:bpos+4] == b"mp41":
+                                data[bpos:bpos+4] = b"mp42"
                             bpos += 4
                     elif box_type in ("mvhd", "tkhd", "mdhd") and offset + hdr + 12 <= offset + size:
                         ver = data[offset + hdr]
@@ -1478,9 +1515,9 @@ def process_video(
 
     res_label = f"{vid_w}x{vid_h} -> {target_w}x{target_h}" if (target_w and (target_w != vid_w or target_h != vid_h)) else (f"{vid_w}x{vid_h}" if vid_w else "Auto")
     fps_mode_label = (
-        f"Zero-Dup Pulldown ({effective_fps}fps->{out_fps}fps)"
+        f"Phase-Interp Pulldown ({effective_fps}fps->{out_fps}fps)"
         if pulldown_detected
-        else f"Zero-Dup Crisp ({src_fps}fps->{out_fps}fps)"
+        else f"Phase-Interp 30fps ({src_fps}fps->{out_fps}fps)"
         if (0 < src_fps < 28.5)
         else f"Native {src_fps or out_fps}fps"
     )
@@ -1572,7 +1609,7 @@ def process_video(
         x264_params = (
             f"ref={job_profile['refs']}:bframes={job_profile['bframes']}:b-adapt={b_adapt_mode}:b-pyramid=normal:rc-lookahead=20:weightp=1:"
             f"psy-rd={job_profile['psy_rd']}:aq-mode={job_profile['aq_mode']}:aq-strength={job_profile['aq_strength']}:"
-            f"deblock={job_profile['deblock']}:no-dct-decimate=1:no-fast-pskip=1:deadzone-inter=10:deadzone-intra=8:pbratio=1.20:"
+            f"deblock={job_profile['deblock']}:no-dct-decimate=1:no-fast-pskip=1:deadzone-inter=6:deadzone-intra=6:pbratio=1.12:"
             f"nal-hrd=none:force-cfr=1:"
             f"open-gop=0:scenecut=40:keyint={job_profile['keyint']}:min-keyint={job_profile['min_keyint']}"
         )
@@ -1619,6 +1656,40 @@ def process_video(
                 "-metadata:s:v:0", f"language={lang_tag}",
             ]
 
+            pass0_audio_wav = os.path.join(temp_dir, "pass0_audio.wav")
+            prepared_audio_ok = False
+            if has_audio:
+                audio_fc = build_unified_audio_filter_complex(
+                    "[0:a]", "[aout]", duration_sec, job_profile, audio_duration_sec, expected_out_dur, speech_gain_db, eff_speed_pts, expected_voice_db
+                )
+                audio_pre_cmd = [
+                    FFMPEG_BIN, "-y",
+                    "-i", effective_input_path,
+                    "-filter_complex", audio_fc,
+                    "-map", "[aout]",
+                    "-vn",
+                    "-c:a", "pcm_s16le",
+                    "-ar", "48000",
+                    "-ac", "2",
+                    pass0_audio_wav,
+                ]
+                ap_res = subprocess.run(audio_pre_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=120)
+                if ap_res.returncode == 0 and os.path.isfile(pass0_audio_wav) and os.path.getsize(pass0_audio_wav) > 4096:
+                    # Verify rendered WAV preserved speech loudness when source had audible speech
+                    wav_ok = True
+                    if audio_mean_db >= -34.0:
+                        try:
+                            vd_chk = subprocess.run(
+                                [FFMPEG_BIN, "-hide_banner", "-i", pass0_audio_wav, "-vn", "-af", "highpass=f=85:poles=2,volumedetect", "-f", "null", "-"],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=15
+                            )
+                            vm_chk = re.search(r"mean_volume:\s*([-\d.]+)\s*dB", vd_chk.stderr)
+                            if vm_chk and float(vm_chk.group(1)) < -38.0:
+                                wav_ok = False
+                        except Exception:
+                            pass
+                    prepared_audio_ok = wav_ok
+
             def build_aio_cmd(include_audio: bool) -> list[str]:
                 cmd = [
                     FFMPEG_BIN,
@@ -1627,13 +1698,23 @@ def process_video(
                     "-filter_threads", CLOUD_FILTER_THREADS,
                     "-i", effective_input_path,
                 ]
-                if include_audio:
-                    audio_fc = build_unified_audio_filter_complex(
+                if include_audio and prepared_audio_ok:
+                    cmd.extend([
+                        "-i", pass0_audio_wav,
+                        "-filter_complex", f"[0:v]{video_filter_str}[vout]",
+                        "-map", "[vout]",
+                        "-map", "1:a:0",
+                        "-c:a", "aac",
+                        "-b:a", "224k",
+                        "-ar", "48000",
+                        "-cutoff", "22050",
+                    ])
+                elif include_audio:
+                    audio_fc_fallback = build_unified_audio_filter_complex(
                         "[0:a]", "[aout]", duration_sec, job_profile, audio_duration_sec, expected_out_dur, speech_gain_db, eff_speed_pts, expected_voice_db
                     )
-                    full_fc = f"[0:v]{video_filter_str}[vout];{audio_fc}"
                     cmd.extend([
-                        "-filter_complex", full_fc,
+                        "-filter_complex", f"[0:v]{video_filter_str}[vout];{audio_fc_fallback}",
                         "-map", "[vout]",
                         "-map", "[aout]",
                         "-c:a", "aac",
@@ -1717,6 +1798,11 @@ def process_video(
             logs.append(done_p1)
             tracker.push_log(done_p1)
 
+            if os.path.isfile(pass0_audio_wav):
+                try:
+                    os.unlink(pass0_audio_wav)
+                except Exception:
+                    pass
             if scrambled_in_path and os.path.isfile(scrambled_in_path):
                 try:
                     os.unlink(scrambled_in_path)
@@ -1789,6 +1875,23 @@ def process_video(
 
                 pass1_bsf = "filter_units=remove_types=39|40" if codec_name in ("hevc", "h265") else "filter_units=remove_types=6"
 
+                pass0_safe_wav = os.path.join(temp_dir, "pass0_safe_audio.wav")
+                safe_audio_ok = False
+                if has_audio:
+                    audio_fc_safe = build_safe_mode_audio_filter_complex(
+                        "[0:a]", "[aout]", job_profile, expected_out_dur, speech_gain_db, eff_speed_pts, expected_voice_db
+                    )
+                    ap_safe_res = subprocess.run(
+                        [
+                            FFMPEG_BIN, "-y", "-i", effective_input_path,
+                            "-filter_complex", audio_fc_safe, "-map", "[aout]", "-vn",
+                            "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", pass0_safe_wav,
+                        ],
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=120
+                    )
+                    if ap_safe_res.returncode == 0 and os.path.isfile(pass0_safe_wav) and os.path.getsize(pass0_safe_wav) > 4096:
+                        safe_audio_ok = True
+
                 def build_pass1_cmd(include_audio: bool) -> list[str]:
                     cmd = [
                         FFMPEG_BIN,
@@ -1797,7 +1900,18 @@ def process_video(
                         "-filter_threads", CLOUD_FILTER_THREADS,
                         "-i", effective_input_path,
                     ]
-                    if include_audio:
+                    if include_audio and safe_audio_ok:
+                        cmd.extend([
+                            "-i", pass0_safe_wav,
+                            "-filter_complex", f"[0:v]{video_filter_str}[vout]",
+                            "-map", "[vout]",
+                            "-map", "1:a:0",
+                            "-c:a", "aac",
+                            "-b:a", "224k",
+                            "-ar", "48000",
+                            "-cutoff", "22050",
+                        ])
+                    elif include_audio:
                         audio_fc = build_safe_mode_audio_filter_complex(
                             "[0:a]", "[aout]", job_profile, expected_out_dur, speech_gain_db, eff_speed_pts, expected_voice_db
                         )
@@ -1999,9 +2113,13 @@ def process_video(
                 "-write_tmcd", "0",
                 *cam_meta,
                 "-metadata:s:v:0", f"handler_name={v_handler}",
+                "-metadata:s:v:0", f"language={'und' if camera_profile == 'neutral' else 'eng'}",
             ])
             if has_audio:
-                pass2_cmd.extend(["-metadata:s:a:0", f"handler_name={a_handler}"])
+                pass2_cmd.extend([
+                    "-metadata:s:a:0", f"handler_name={a_handler}",
+                    "-metadata:s:a:0", f"language={'und' if camera_profile == 'neutral' else 'eng'}",
+                ])
 
             pass2_cmd.extend([
                 "-brand", camera_brand,

@@ -31,7 +31,41 @@ const nextConfig = (phase: string): NextConfig => ({
     devtoolSegmentExplorer: false,
     preloadEntriesOnStart: false,
     serverSourceMaps: false,
-    optimizePackageImports: ['lucide-react', 'motion'],
+    optimizePackageImports: ['lucide-react', 'motion', '@dnd-kit/core', '@dnd-kit/sortable', '@dnd-kit/utilities'],
+  },
+  async headers() {
+    return [
+      {
+        source: '/_next/static/:path*',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=31536000, immutable',
+          },
+          {
+            key: 'X-Content-Type-Options',
+            value: 'nosniff',
+          },
+        ],
+      },
+      {
+        source: '/((?!_next/static|_next/image|favicon.ico|icon.png|apple-touch-icon.png|assets/).*)',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'private, no-cache, no-store, max-age=0, must-revalidate',
+          },
+          {
+            key: 'Pragma',
+            value: 'no-cache',
+          },
+          {
+            key: 'X-Content-Type-Options',
+            value: 'nosniff',
+          },
+        ],
+      },
+    ];
   },
   webpack: (config, { dev }) => {
     if (dev && process.env.DISABLE_HMR === 'true') {

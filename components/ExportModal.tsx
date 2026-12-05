@@ -18,13 +18,13 @@ import {
   Image as ImageIcon
 } from 'lucide-react';
 import { Scene, HookVariant, ReferenceRole, VisualContinuityBible } from '../types';
-import { copyToClipboard, formatDuration } from '../utils/helpers';
+import { copyToClipboard, formatDuration, postJsonWithRetry } from '../utils/helpers';
 import {
   formatReferenceTagsForScene,
   getReferenceRoleLabel,
   POPULAR_SHOPEE_HASHTAGS,
   toggleHashtagInCaption,
-} from '../lib/gemini-ugc';
+} from '../lib/ugc-client-helpers';
 
 interface ExportModalProps {
   isOpen: boolean;
@@ -442,21 +442,21 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const handleGenerateCaption = async () => {
     setIsGeneratingCaption(true);
     try {
-      const res = await fetch('/api/generate-caption', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          productName: productName || title,
-          category: categoryName,
-          keySellingPoints:
-            keySellingPoints || scenes.map((s) => s.popupText).filter(Boolean).slice(0, 3).join(', '),
-          targetPlatform: targetPlatform || 'TikTok Shop',
-          tone: tone || '',
-          hookDialog: scenes[0]?.dialogVO || '',
-        }),
+      const data = await postJsonWithRetry<{
+        success?: boolean;
+        caption?: string;
+        variations?: string[];
+        hashtags?: string[];
+      }>('/api/generate-caption', {
+        productName: productName || title,
+        category: categoryName,
+        keySellingPoints:
+          keySellingPoints || scenes.map((s) => s.popupText).filter(Boolean).slice(0, 3).join(', '),
+        targetPlatform: targetPlatform || 'TikTok Shop',
+        tone: tone || '',
+        hookDialog: scenes[0]?.dialogVO || '',
       });
-      const data = await res.json();
-      if (data.success && data.caption) {
+      if (data?.success && data.caption) {
         setCaption(data.caption);
         if (Array.isArray(data.variations) && data.variations.length > 0) {
           setCaptionVariations(data.variations);

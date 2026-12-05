@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState, useRef } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
 import {
   Link2,
   Sparkles,
@@ -25,7 +24,12 @@ import {
 import { AutoDetectResult, ReferenceRole } from '@/types';
 import { extractUrlFromInput } from '@/lib/link-extractor';
 import { postJsonWithRetry, filesToReferenceImages } from '@/utils/helpers';
-import { heuristicAutoDetect, REFERENCE_ROLE_OPTIONS } from '@/lib/gemini-ugc';
+import {
+  heuristicAutoDetect,
+  REFERENCE_ROLE_OPTIONS,
+  classifyVisionFallbackReason,
+  VisionFallbackNotice,
+} from '@/lib/ugc-client-helpers';
 
 interface DirectLinkExtractorBarProps {
   onApplyToProject: (data: AutoDetectResult) => void;
@@ -87,6 +91,7 @@ export function DirectLinkExtractorBar({
   const [isExtracting, setIsExtracting] = useState(false);
   const [extractStep, setExtractStep] = useState('');
   const [extractedResult, setExtractedResult] = useState<AutoDetectResult | null>(null);
+  const [fallbackNotice, setFallbackNotice] = useState<VisionFallbackNotice | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isApplied, setIsApplied] = useState(false);
 
@@ -179,7 +184,17 @@ export function DirectLinkExtractorBar({
     }, 1300);
 
     try {
-      const json = await postJsonWithRetry<{ success?: boolean; data?: AutoDetectResult; error?: string }>(
+      setFallbackNotice(null);
+      const json = await postJsonWithRetry<{
+        success?: boolean;
+        data?: AutoDetectResult;
+        source?: 'gemini' | 'smart-heuristic';
+        apiKeyPresent?: boolean;
+        configuredKeyCount?: number;
+        aiError?: string;
+        aiErrorCode?: number;
+        error?: string;
+      }>(
         '/api/auto-detect-product',
         {
           input: raw,
@@ -190,6 +205,19 @@ export function DirectLinkExtractorBar({
 
       clearTimeout(timer1);
       clearTimeout(timer2);
+
+      if (json?.source === 'smart-heuristic') {
+        setFallbackNotice(
+          classifyVisionFallbackReason({
+            apiKeyPresent: json.apiKeyPresent,
+            configuredKeyCount: json.configuredKeyCount,
+            errorCode: json.aiErrorCode,
+            errorReason: json.aiError,
+          })
+        );
+      } else {
+        setFallbackNotice(null);
+      }
 
       const baseResult: AutoDetectResult =
         json && json.data
@@ -489,24 +517,17 @@ export function DirectLinkExtractorBar({
         </div>
 
         {/* Loading Progress Feedback */}
-        <AnimatePresence>
-          {isExtracting && (
-            <motion.div
-              initial={{ opacity: 0, y: -6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              className="flex items-center gap-2.5 p-3 rounded-xl bg-purple-950/40 border border-purple-500/40 text-xs text-purple-200"
-            >
-              <Loader2 className="w-4 h-4 animate-spin text-purple-400 shrink-0" />
-              <div className="flex-1">
-                <span className="font-semibold">{extractStep}</span>
-                <div className="w-full bg-purple-950/60 h-1 rounded-full overflow-hidden mt-1.5">
-                  <div className="bg-gradient-to-r from-purple-400 to-indigo-400 h-full w-2/3 animate-pulse" />
-                </div>
+        {isExtracting && (
+          <div className="flex items-center gap-2.5 p-3 rounded-xl bg-purple-950/40 border border-purple-500/40 text-xs text-purple-200 transition-all duration-200">
+            <Loader2 className="w-4 h-4 animate-spin text-purple-400 shrink-0" />
+            <div className="flex-1">
+              <span className="font-semibold">{extractStep}</span>
+              <div className="w-full bg-purple-950/60 h-1 rounded-full overflow-hidden mt-1.5">
+                <div className="bg-gradient-to-r from-purple-400 to-indigo-400 h-full w-2/3 animate-pulse" />
               </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+            </div>
+          </div>
+        )}
 
         {/* Error Feedback */}
         {errorMsg && (
@@ -520,14 +541,8 @@ export function DirectLinkExtractorBar({
         )}
 
         {/* Extracted Product Live Preview Card */}
-        <AnimatePresence>
-          {extractedResult && (
-            <motion.div
-              initial={{ opacity: 0, scale: 0.98, y: 8 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.98, y: 8 }}
-              className="p-4 rounded-xl bg-[#090e1a] border border-emerald-500/40 shadow-lg space-y-3"
-            >
+        {extractedResult && (
+          <div className="p-4 rounded-xl bg-[#090e1a] border border-emerald-500/40 shadow-lg space-y-3 transition-all duration-200">
               <div className="flex items-start justify-between gap-3">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
@@ -594,6 +609,21 @@ export function DirectLinkExtractorBar({
                   </button>
                 </div>
               </div>
+
+              {/* Fallback Diagnostic Notice when Vision AI hits quota/high demand */}
+              {fallbackNotice && (
+                <div className="flex items-start gap-2 rounded-lg bg-amber-950/40 border border-amber-700/50 px-2.5 py-2 text-[11px] text-amber-100">
+                  <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <div className="font-semibold text-amber-200">
+                      Ekstraksi Mode Heuristik ({fallbackNotice.badge}): {fallbackNotice.headline}
+                    </div>
+                    <div className="text-[10px] text-amber-200/80">
+                      {fallbackNotice.detail} {fallbackNotice.actionHint}
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* Specs & Highlights Grid (4 Columns) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-2 border-t border-[#192338] text-[11px]">
@@ -777,9 +807,8 @@ export function DirectLinkExtractorBar({
                   <ArrowRight className="w-3 h-3" />
                 </button>
               </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+            </div>
+        )}
       </div>
     </div>
   );

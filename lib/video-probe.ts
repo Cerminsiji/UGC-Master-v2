@@ -1078,7 +1078,9 @@ async function analyzeAudioVisualForensics(
   const majorBrand = String(fmtTags?.major_brand || '').toLowerCase();
   const minorVer = String(fmtTags?.minor_version || '');
   const vHandlerName = String(rawVideo?.tags?.handler_name || '').toLowerCase();
-  const hasFfmpegMuxerBrand = compatBrands.includes('iso2') && minorVer === '512';
+  const hasFfmpegMuxerBrand =
+    (compatBrands.includes('iso2') && minorVer === '512') ||
+    (compatBrands.includes('avc1') && compatBrands.includes('mp41'));
   const hasAppleMp4HandlerMismatch =
     vHandlerName.includes('core media') && majorBrand !== 'qt' && majorBrand !== 'qt  ';
 
@@ -1307,6 +1309,7 @@ async function analyzeAudioVisualForensics(
   const stereoSideGapDb = channels >= 2 ? Number((midRmsDb - sideRmsDb).toFixed(2)) : 99;
   const isAiFramerate =
     (fps >= 23.9 && fps <= 24.1) ||
+    (height > width && Math.abs(fps - 25) < 0.2) ||
     Math.abs(fps - 16) < 0.2 ||
     Math.abs(fps - 12) < 0.2 ||
     Math.abs(fps - 8) < 0.2 ||
@@ -1315,7 +1318,11 @@ async function analyzeAudioVisualForensics(
 
   const visualAiFlags: string[] = [];
   if (isAiFramerate) {
-    visualAiFlags.push(`Framerate khas AI Diffusion (${fps} fps)`);
+    visualAiFlags.push(
+      height > width && Math.abs(fps - 25) < 0.2
+        ? `Framerate 25fps CFR non-smartphone pada video vertikal (${fps} fps • ciri konversi 24fps AI)`
+        : `Framerate khas AI Diffusion (${fps} fps)`
+    );
   }
   if (isZeroBFrames) {
     visualAiFlags.push('Zero B-Frames (GOP Sintetik non-kamera)');
@@ -1373,7 +1380,8 @@ async function analyzeAudioVisualForensics(
       audioAiFlags.push(`Energi Udara >14kHz sangat rendah (${highBand14kDb} dB)`);
     }
     const hasSyntheticHiss =
-      noiseFloorDb >= -40.5 && (highBand14kDb >= -37 || overallRmsDb - noiseFloorDb < 11);
+      noiseFloorDb >= -38.5 &&
+      (highBand17kDb <= -49.5 || highBand14kDb >= -37 || overallRmsDb - noiseFloorDb < 11);
     if (noiseFloorDb <= -55) {
       audioAiFlags.push(`Noise Floor Audio Sintetik (${noiseFloorDb} dB)`);
     } else if (hasSyntheticHiss) {

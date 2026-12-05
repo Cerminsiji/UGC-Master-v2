@@ -33,7 +33,7 @@ import type {
   VisualContinuityBible,
 } from '@/types';
 import { copyToClipboard, postJsonWithRetry } from '@/utils/helpers';
-import { POPULAR_SHOPEE_HASHTAGS, toggleHashtagInCaption } from '@/lib/gemini-ugc';
+import { POPULAR_SHOPEE_HASHTAGS, toggleHashtagInCaption } from '@/lib/ugc-client-helpers';
 
 interface TikTokDanceStudioProps {
   currentProjectTitle: string;

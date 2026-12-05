@@ -32,7 +32,7 @@ import type { SyntheticListenerMap } from '@dnd-kit/core/dist/hooks/utilities';
 import { Scene, HookVariant, ReferenceRole, VisualContinuityBible } from '../types';
 import { copyToClipboard } from '../utils/helpers';
 import { scanTextCompliance } from '../utils/complianceChecker';
-import { formatReferenceTagsForScene, getReferenceRoleLabel } from '../lib/gemini-ugc';
+import { formatReferenceTagsForScene, getReferenceRoleLabel } from '../lib/ugc-client-helpers';
 import {
   CAMERA_ANGLE_PRESETS,
   SFX_PRESETS,

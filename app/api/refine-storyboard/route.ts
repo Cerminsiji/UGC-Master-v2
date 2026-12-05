@@ -8,8 +8,8 @@ import type {
   VisualContinuityBible,
 } from '@/types';
 import {
-  generateWithFallback,
-  getGeminiClient,
+  generateWithFallbackDetailed,
+  hasConfiguredGeminiKeys,
   parseSafeJson,
   buildNicheHashtags,
   fitCaptionWithHashtags,
@@ -44,8 +44,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const aiClient = getGeminiClient();
-    if (!aiClient) {
+    if (!hasConfiguredGeminiKeys()) {
       return NextResponse.json(
         { error: 'Konfigurasi GEMINI_API_KEY tidak tersedia di server untuk menjalankan AI Refinement.' },
         { status: 503 }
@@ -273,7 +272,7 @@ ${JSON.stringify(currentScenesCompact, null, 2)}
     const systemPrompt =
       'You are an elite UGC Storyboard Refinement Specialist. Refine and elevate the provided storyboard according to the user instructions while STRICTLY locking the product identity (productName, brandName, exactLabelText, packagingColors, productShapeMaterial) and the intent of all role-labeled reference images. Maintain physical realism, consistent lighting, raw 9:16 30fps smartphone cinematography, and zero AI clichés. Return strictly valid JSON matching the schema.';
 
-    const rawText = await generateWithFallback(
+    const aiResult = await generateWithFallbackDetailed(
       prompt,
       config,
       systemPrompt,
@@ -282,11 +281,15 @@ ${JSON.stringify(currentScenesCompact, null, 2)}
       normalizedRoles
     );
 
-    const parsed = parseSafeJson<any>(rawText);
+    const parsed = parseSafeJson<any>(aiResult.text);
     if (!parsed || !Array.isArray(parsed.scenes) || parsed.scenes.length === 0) {
+      const status = aiResult.errorCode === 429 ? 429 : 502;
+      const errMsg = aiResult.errorReason
+        ? `AI Refinement gagal (${aiResult.configuredKeyCount} key dicoba): ${aiResult.errorReason}`
+        : 'AI tidak mengembalikan struktur storyboard hasil refinement yang valid. Silakan coba ulangi.';
       return NextResponse.json(
-        { error: 'AI tidak mengembalikan struktur storyboard hasil refinement yang valid. Silakan coba ulangi.' },
-        { status: 502 }
+        { error: errMsg, configuredKeyCount: aiResult.configuredKeyCount },
+        { status }
       );
     }
 

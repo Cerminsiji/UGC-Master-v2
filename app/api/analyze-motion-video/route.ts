@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Type } from '@google/genai';
 import {
   extractVideoDataPart,
-  generateWithMultimodalParts,
-  getGeminiClient,
+  generateWithMultimodalPartsDetailed,
+  hasConfiguredGeminiKeys,
   parseSafeJson,
 } from '@/lib/gemini-ugc';
 
@@ -39,8 +39,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const ai = getGeminiClient();
-    if (!ai) {
+    if (!hasConfiguredGeminiKeys()) {
       return NextResponse.json(
         {
           error:
@@ -103,7 +102,7 @@ Tugas Anda:
       },
     };
 
-    const rawText = await generateWithMultimodalParts(
+    const aiResult = await generateWithMultimodalPartsDetailed(
       [
         {
           inlineData: {
@@ -118,14 +117,16 @@ Tugas Anda:
       38000
     );
 
-    const parsed = parseSafeJson<any>(rawText);
+    const parsed = parseSafeJson<any>(aiResult.text);
     if (!parsed || !parsed.danceStyle) {
+      const status = aiResult.errorCode === 429 ? 429 : 502;
       return NextResponse.json(
         {
-          error:
-            'Model AI gagal memproses video referensi saat ini. Coba potong video lebih singkat (3-10 detik, <= 12MB) lalu ulangi.',
+          error: aiResult.errorReason
+            ? `Analisis video AI gagal (${aiResult.configuredKeyCount} key dicoba): ${aiResult.errorReason}`
+            : 'Model AI gagal memproses video referensi saat ini. Coba potong video lebih singkat (3-10 detik, <= 12MB) lalu ulangi.',
         },
-        { status: 502 }
+        { status }
       );
     }
 

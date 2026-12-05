@@ -131,6 +131,28 @@ export function sanitizePayloadForJson<T extends Record<string, any>>(payload: T
   return clone as T;
 }
 
+export function safeJsonParse<T = any>(raw: string | null | undefined): T | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || (!trimmed.startsWith('{') && !trimmed.startsWith('['))) {
+    return null;
+  }
+  try {
+    return JSON.parse(trimmed) as T;
+  } catch {
+    return null;
+  }
+}
+
+export async function safeParseJsonResponse<T = any>(res: Response): Promise<T | null> {
+  try {
+    const text = await res.text();
+    return safeJsonParse<T>(text);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Resilient JSON API caller that handles Cloud Run / AI Studio Nginx 302 auth-cache redirects:
  * 1. Sends POST with credentials included (with full base64 referenceImages for multimodal Gemini).
@@ -144,19 +166,7 @@ export async function postJsonWithRetry<T = any>(
   const postBodyStr = JSON.stringify(payload);
   const getSafeBodyStr = JSON.stringify(sanitizePayloadForJson(payload));
 
-  const tryParseJson = async (res: Response): Promise<T | null> => {
-    const text = await res.text();
-    if (!text) return null;
-    const trimmed = text.trim();
-    if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
-      return null;
-    }
-    try {
-      return JSON.parse(trimmed) as T;
-    } catch {
-      return null;
-    }
-  };
+  const tryParseJson = safeParseJsonResponse<T>;
 
   // Attempt 1: Standard POST (includes full multimodal referenceImages)
   try {

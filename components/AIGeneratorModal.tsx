@@ -44,7 +44,12 @@ import {
 } from '../data/categories';
 import { AIGenerateParams, AutoDetectResult, ReferenceRole, TalentKitPreset, UGCPersona } from '../types';
 import { postJsonWithRetry, filesToReferenceImages } from '../utils/helpers';
-import { heuristicAutoDetect, REFERENCE_ROLE_OPTIONS } from '../lib/gemini-ugc';
+import {
+  heuristicAutoDetect,
+  REFERENCE_ROLE_OPTIONS,
+  classifyVisionFallbackReason,
+  VisionFallbackNotice,
+} from '../lib/ugc-client-helpers';
 import { loadTalentKits, saveTalentKit, deleteTalentKit } from '../utils/talentKitStorage';
 
 export interface AIGeneratorInitialProject {
@@ -156,6 +161,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
   const [isDetecting, setIsDetecting] = useState(false);
   const [detectStep, setDetectStep] = useState('Menganalisis...');
   const [detectSuccess, setDetectSuccess] = useState<string | null>(null);
+  const [detectFallbackNotice, setDetectFallbackNotice] = useState<VisionFallbackNotice | null>(null);
   const [detectTags, setDetectTags] = useState<string[]>([]);
   const [detectError, setDetectError] = useState<string | null>(null);
   const [highlightFields, setHighlightFields] = useState(false);
@@ -383,6 +389,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
     );
     setDetectError(null);
     setDetectSuccess(null);
+    setDetectFallbackNotice(null);
 
     const stepTimer1 = setTimeout(() => {
       setDetectStep('⚡ Mengekstrak Nama Produk, USP, & Spesifikasi...');
@@ -393,7 +400,16 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
     }, 1400);
 
     try {
-      const resData = await postJsonWithRetry<{ success?: boolean; data?: AutoDetectResult; error?: string }>(
+      const resData = await postJsonWithRetry<{
+        success?: boolean;
+        data?: AutoDetectResult;
+        source?: 'gemini' | 'smart-heuristic';
+        apiKeyPresent?: boolean;
+        configuredKeyCount?: number;
+        aiError?: string;
+        aiErrorCode?: number;
+        error?: string;
+      }>(
         '/api/auto-detect-product',
         {
           input: trimmedInput || productName,
@@ -404,6 +420,19 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
 
       clearTimeout(stepTimer1);
       clearTimeout(stepTimer2);
+
+      if (resData?.source === 'smart-heuristic') {
+        setDetectFallbackNotice(
+          classifyVisionFallbackReason({
+            apiKeyPresent: resData.apiKeyPresent,
+            configuredKeyCount: resData.configuredKeyCount,
+            errorCode: resData.aiErrorCode,
+            errorReason: resData.aiError,
+          })
+        );
+      } else {
+        setDetectFallbackNotice(null);
+      }
 
       const detected: AutoDetectResult =
         resData && resData.data
@@ -802,6 +831,20 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                         ))}
                       </>
                     )}
+                  </div>
+                </div>
+              )}
+
+              {detectFallbackNotice && (
+                <div className="flex items-start gap-2 p-2.5 rounded-xl bg-amber-950/50 border border-amber-600/40 text-xs text-amber-100">
+                  <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <div className="font-semibold text-amber-200">
+                      Analisis Heuristik Lokal ({detectFallbackNotice.badge}): {detectFallbackNotice.headline}
+                    </div>
+                    <div className="text-[11px] text-amber-200/80">
+                      {detectFallbackNotice.detail} {detectFallbackNotice.actionHint}
+                    </div>
                   </div>
                 </div>
               )}

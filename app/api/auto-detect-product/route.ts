@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Type } from '@google/genai';
 import type { ReferenceRole } from '@/types';
 import {
-  generateWithFallback,
+  generateWithFallbackDetailed,
   parseSafeJson,
   heuristicAutoDetect,
 } from '@/lib/gemini-ugc';
@@ -236,7 +236,7 @@ Tugas Anda:
     },
   };
 
-  const rawText = await generateWithFallback(
+  const aiResult = await generateWithFallbackDetailed(
     prompt,
     config,
     'You are a professional UGC Ecommerce strategist & Vision OCR packaging reader in Southeast Asia. Analyze input links, buyer pain points/reviews, and attached packaging photos to return pure JSON.',
@@ -245,7 +245,7 @@ Tugas Anda:
     mergedRoles
   );
 
-  const parsed = parseSafeJson<any>(rawText);
+  const parsed = parseSafeJson<any>(aiResult.text);
   if (parsed && parsed.productName) {
     const bestKnownName = shareIntel.shareProductName || linkData?.productName;
     if (
@@ -294,6 +294,10 @@ Tugas Anda:
       data: parsed,
       linkData: linkData || null,
       source: 'gemini',
+      usedModel: aiResult.usedModel,
+      usedKeySlot: aiResult.usedKeySlot,
+      rolledKey: Boolean(aiResult.rolledKey),
+      configuredKeyCount: aiResult.configuredKeyCount,
     });
   }
 
@@ -326,11 +330,22 @@ Tugas Anda:
     (heuristicData as any).platform = linkData.platform;
   }
 
+  const fallbackReason = !aiResult.apiKeyPresent
+    ? 'GEMINI_API_KEY belum terkonfigurasi di environment server.'
+    : aiResult.text && !parsed
+    ? 'Respons Vision AI tidak valid JSON atau terpotong.'
+    : aiResult.errorReason || 'Semua model Vision AI gagal merespons.';
+
   return NextResponse.json({
     success: true,
     data: heuristicData,
     linkData: linkData || null,
     source: 'smart-heuristic',
+    apiKeyPresent: aiResult.apiKeyPresent,
+    configuredKeyCount: aiResult.configuredKeyCount,
+    aiError: fallbackReason,
+    aiErrorCode: aiResult.errorCode,
+    aiAttempts: aiResult.attempts,
   });
 }
 

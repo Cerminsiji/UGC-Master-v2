@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { ThinkingLevel, Type } from '@google/genai';
 import type { CreativeDirection, ReferenceRole, VisualContinuityBible } from '@/types';
 import {
-  generateWithFallback,
+  generateWithFallbackDetailed,
   parseSafeJson,
   formatShortCaption,
   generateRichFallback,
@@ -19,6 +19,7 @@ import {
   selectSceneReferenceIndexes,
   formatReferenceTagsForScene,
   resolveAdaptiveCreativeMetrics,
+  getGeminiQuotaSummary,
 } from '@/lib/gemini-ugc';
 
 async function handleGenerateStoryboardRequest(body: any) {
@@ -385,7 +386,7 @@ Checklist Kualitas Akhir:
       ? 'You are an adaptive, world-class Indonesian UGC Creative Director and AI Video Prompt Architect. Never rely on rigid repetitive templates. Analyze the user brief, goal, category, audience, and attached role-tagged reference images first to output a strategic creativeDirection, then craft realistic, cohesive, non-cliché scenes with framing composition and Physics Consistency Check (realistic mass inertia, biomechanical constraint adherence, solid contact, single-source indoor lighting, raw smartphone 30fps). Never use "Stop scrolling", "Jangan skip dulu", or "3 alasan". Return strictly valid JSON matching the schema.'
       : 'You are an adaptive Indonesian UGC Creative Director and AI Video Prompt Architect. Analyze the brief, goal, audience, and reference images first, then build a cohesive, creative, realistic storyboard with consistent visualBible and composition framing. Return strictly valid JSON matching the schema.';
 
-    const rawText = await generateWithFallback(
+    const aiResult = await generateWithFallbackDetailed(
       prompt,
       config,
       systemPrompt,
@@ -394,7 +395,7 @@ Checklist Kualitas Akhir:
       normalizedRoles
     );
 
-    const parsedData = parseSafeJson<any>(rawText);
+    const parsedData = parseSafeJson<any>(aiResult.text);
     if (parsedData && Array.isArray(parsedData.scenes) && parsedData.scenes.length > 0) {
       if (!parsedData.caption || typeof parsedData.caption !== 'string') {
         parsedData.caption = formatShortCaption(productName, category, keySellingPoints, platform, tone);
@@ -631,6 +632,12 @@ Checklist Kualitas Akhir:
         success: true,
         data: parsedData,
         source: 'gemini',
+        usedModel: aiResult.usedModel,
+        usedKeySlot: aiResult.usedKeySlot,
+        usedKeySource: aiResult.usedKeySource,
+        rolledKey: Boolean(aiResult.rolledKey),
+        configuredKeyCount: aiResult.configuredKeyCount,
+        quotaSummary: getGeminiQuotaSummary(),
         physicsConsistencyCheck: enforcePhysicsCheck,
       });
     }
@@ -666,11 +673,23 @@ Checklist Kualitas Akhir:
       }
     );
 
+    const fallbackReason = !aiResult.apiKeyPresent
+      ? 'GEMINI_API_KEY belum terkonfigurasi di server.'
+      : aiResult.text && !parsedData
+      ? 'Respons Gemini AI tidak valid JSON atau terpotong.'
+      : aiResult.errorReason || 'Semua model Gemini AI gagal merespons.';
+
     return NextResponse.json({
       success: true,
       data: fallbackData,
       source: 'smart-template',
       imagesStrippedInTransport: Boolean(_imagesStrippedInTransport),
+      apiKeyPresent: aiResult.apiKeyPresent,
+      configuredKeyCount: aiResult.configuredKeyCount,
+      quotaSummary: getGeminiQuotaSummary(),
+      aiError: fallbackReason,
+      aiErrorCode: aiResult.errorCode,
+      aiAttempts: aiResult.attempts,
     });
   } catch (error: any) {
     console.error('Server error in generate-storyboard:', error);

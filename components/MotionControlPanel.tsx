@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import type { Scene, SceneMotionControl, ReferenceRole, VisualContinuityBible } from '@/types';
 import { copyToClipboard, filesToReferenceImages, postJsonWithRetry } from '@/utils/helpers';
-import { getReferenceRoleLabel } from '@/lib/gemini-ugc';
+import { getReferenceRoleLabel } from '@/lib/ugc-client-helpers';
 
 export const DANCE_STYLE_OPTIONS = [
   'Tanpa Dance (Demo Produk Natural)',
