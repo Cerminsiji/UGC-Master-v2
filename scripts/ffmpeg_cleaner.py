@@ -368,10 +368,10 @@ def build_unified_video_filter(
 
 def _resolve_adaptive_air_params(expected_voice_db: float = -22.0) -> tuple[float, float]:
     if expected_voice_db >= -19.5:
-        return 0.0078, 8.0
+        return 0.0072, 8.6
     if expected_voice_db >= -23.5:
-        return 0.0074, 7.8
-    return 0.0070, 7.6
+        return 0.0064, 8.4
+    return 0.0058, 8.2
 
 
 def _build_organic_room_and_voice_chain(
@@ -387,14 +387,14 @@ def _build_organic_room_and_voice_chain(
     gain_step = f"volume={speech_gain_db:.2f}dB," if abs(speech_gain_db) >= 0.4 else ""
     w_air_amp, air_eq_gain = _resolve_adaptive_air_params(expected_voice_db)
     return (
-        f"anoisesrc=color=pink:amplitude=0.00042:sample_rate=48000:seed={p['seed_l']}[pL];"
-        f"anoisesrc=color=pink:amplitude=0.00042:sample_rate=48000:seed={p['seed_r']}[pR];"
-        f"anoisesrc=color=brown:amplitude=0.00018:sample_rate=48000:seed={p['seed_b']}[bRoom];"
+        f"anoisesrc=color=pink:amplitude=0.00018:sample_rate=48000:seed={p['seed_l']}[pL];"
+        f"anoisesrc=color=pink:amplitude=0.00018:sample_rate=48000:seed={p['seed_r']}[pR];"
+        f"anoisesrc=color=brown:amplitude=0.00007:sample_rate=48000:seed={p['seed_b']}[bRoom];"
         f"anoisesrc=color=white:amplitude={w_air_amp:.4f}:sample_rate=48000:seed={p['seed_air']}[wAirL];"
         f"anoisesrc=color=white:amplitude={w_air_amp:.4f}:sample_rate=48000:seed={p['seed_air'] + 731}[wAirR];"
         "[bRoom]highpass=f=35:poles=2,lowpass=f=280,pan=stereo|c0=c0|c1=c0[bSt];"
-        "[wAirL][wAirR]amerge=inputs=2,highpass=f=15000:poles=2,lowpass=f=21500:poles=1,"
-        f"equalizer=f=18800:t=q:w=0.80:g={air_eq_gain},adelay=0|3[airSt];"
+        "[wAirL][wAirR]amerge=inputs=2,highpass=f=15400:poles=2,lowpass=f=21500:poles=1,"
+        f"equalizer=f=17800:t=q:w=0.85:g={air_eq_gain},adelay=0|3[airSt];"
         "[pL][pR]amerge=inputs=2,highpass=f=70,lowpass=f=19200,equalizer=f=450:t=q:w=0.8:g=-2.5[pinkSt];"
         "[pinkSt][bSt][airSt]amix=inputs=3:normalize=0,atrim=start=0.10,asetpts=PTS-STARTPTS,tremolo=f=0.29:d=0.14[room];"
         f"{voice_prefix}aresample=48000:async=1:first_pts=0,"
@@ -410,10 +410,10 @@ def _build_organic_room_and_voice_chain(
         f"vibrato=f={p['vib_f']}:d={p['vib_d']},"
         "aexciter=level_in=1:level_out=1:amount=0.38:drive=1.12:blend=0.30:freq=7200:ceil=19900,"
         "asplit=2[vDry][vRef];"
-        "[vRef]highpass=f=260,lowpass=f=11500,equalizer=f=2200:t=q:w=1.1:g=1.4,"
-        "pan=stereo|c0=0.26*c0|c1=-0.26*c1,adelay=0|5[vSide];"
+        "[vRef]highpass=f=180,lowpass=f=11500,equalizer=f=2200:t=q:w=1.1:g=1.2,"
+        "pan=stereo|c0=0.22*c0|c1=-0.22*c0,adelay=7|7[vSide];"
         "[vDry][vSide]amix=inputs=2:duration=first:normalize=0,"
-        "aecho=0.94:0.90:8:0.032,"
+        "aecho=0.94:0.90:11|17:0.032|0.021,"
         f"extrastereo=m={extrastereo_m},"
         "acompressor=threshold=-10dB:ratio=1.20:attack=15:release=160:makeup=0dB,"
         f"{apad_filter}[voice];"
@@ -440,7 +440,7 @@ def build_safe_mode_audio_filter_complex(
     atempo_val = max(0.5, min(2.0, round((1.0 / spd) / p["pitch_ratio"], 5)))
     apad_filter = f"apad=whole_dur={max(pad_target_dur + 0.35, 1.0):.3f}" if pad_target_dur > 0.2 else "apad=pad_dur=0.35"
     return _build_organic_room_and_voice_chain(
-        f"{voice_label}asetpts=PTS-STARTPTS,", out_label, p, atempo_val, apad_filter, 1.15, speech_gain_db, expected_voice_db
+        f"{voice_label}asetpts=PTS-STARTPTS,", out_label, p, atempo_val, apad_filter, 1.22, speech_gain_db, expected_voice_db
     )
 
 
@@ -472,7 +472,7 @@ def build_unified_audio_filter_complex(
     atempo_val = max(0.5, min(2.0, round((1.0 / spd) / p["pitch_ratio"], 5)))
     apad_filter = f"apad=whole_dur={max(pad_target_dur + 0.35, 1.0):.3f}" if pad_target_dur > 0.2 else "apad=pad_dur=0.35"
     return _build_organic_room_and_voice_chain(
-        f"{voice_label}{atrim_prefix}", out_label, p, atempo_val, apad_filter, 1.18, speech_gain_db, expected_voice_db
+        f"{voice_label}{atrim_prefix}", out_label, p, atempo_val, apad_filter, 1.25, speech_gain_db, expected_voice_db
     )
 
 class ProgressTracker:
@@ -647,10 +647,10 @@ def probe_stream_metrics(input_file: str) -> dict:
                     if vm:
                         mean_db = float(vm.group(1))
                         info["audio_mean_db"] = mean_db
-                        if -34.0 <= mean_db < -24.5:
-                            info["speech_gain_db"] = round(min(9.0, -22.0 - mean_db), 2)
-                        elif -17.5 < mean_db <= -1.0:
-                            info["speech_gain_db"] = round(max(-8.0, -20.5 - mean_db), 2)
+                        if -42.0 <= mean_db < -24.5:
+                            info["speech_gain_db"] = round(min(14.0, -22.0 - mean_db), 2)
+                        elif -18.5 < mean_db <= -1.0:
+                            info["speech_gain_db"] = round(max(-10.0, -21.0 - mean_db), 2)
                 except Exception:
                     pass
 

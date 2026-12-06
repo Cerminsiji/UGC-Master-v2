@@ -1365,6 +1365,8 @@ async function analyzeAudioVisualForensics(
   }
 
   const audioAiFlags: string[] = [];
+  let isContinuousNoPauseAudio = false;
+  let hasSyntheticHiss = false;
   if (hasAudio) {
     if (channels === 1) {
       audioAiFlags.push('Channel Audio Mono Tunggal (Ciri AI TTS / Non-Kamera Stereo)');
@@ -1379,9 +1381,18 @@ async function analyzeAudioVisualForensics(
     } else if (highBand14kDb <= -52) {
       audioAiFlags.push(`Energi Udara >14kHz sangat rendah (${highBand14kDb} dB)`);
     }
-    const hasSyntheticHiss =
-      noiseFloorDb >= -38.5 &&
-      (highBand17kDb <= -49.5 || highBand14kDb >= -37 || overallRmsDb - noiseFloorDb < 11);
+    isContinuousNoPauseAudio =
+      noiseFloorDb >= -34.5 &&
+      overallRmsDb - noiseFloorDb < 5.5 &&
+      lowBandRmsDb - highBand14kDb >= 8.0 &&
+      highBand14kDb < -37 &&
+      highBand17kDb > -54.5 &&
+      airCliffDb < 32.5;
+    hasSyntheticHiss =
+      !isContinuousNoPauseAudio &&
+      (noiseFloorDb >= -35.5 ||
+        (noiseFloorDb >= -38.5 &&
+          (highBand17kDb <= -54.5 || highBand14kDb >= -37 || overallRmsDb - noiseFloorDb < 11)));
     if (noiseFloorDb <= -55) {
       audioAiFlags.push(`Noise Floor Audio Sintetik (${noiseFloorDb} dB)`);
     } else if (hasSyntheticHiss) {
@@ -1407,11 +1418,7 @@ async function analyzeAudioVisualForensics(
   if (hasAudio && (channels === 1 || stereoSideGapDb >= 27.5)) riskScore += 16;
   if (hasAudio && digitalSilenceCount > 0) riskScore += 20;
   if (hasAudio && (highBand17kDb <= -56 || airCliffDb >= 32.5)) riskScore += 20;
-  if (
-    hasAudio &&
-    (noiseFloorDb <= -55 ||
-      (noiseFloorDb >= -40.5 && (highBand14kDb >= -37 || overallRmsDb - noiseFloorDb < 11)))
-  ) {
+  if (hasAudio && (noiseFloorDb <= -55 || hasSyntheticHiss)) {
     riskScore += 14;
   }
   riskScore = Math.min(100, riskScore);

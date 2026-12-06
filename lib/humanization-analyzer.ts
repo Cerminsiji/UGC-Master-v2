@@ -65,7 +65,7 @@ export function analyzeVideoHumanization(probe: any): HumanizationAnalysisReport
 
   if (cleanliness.overallClean) {
     metadataScore = 25;
-    entropyScore = 24;
+    entropyScore = 25;
     motionScore = 25;
     audioScore = 25;
   }
@@ -108,7 +108,7 @@ export function analyzeVideoHumanization(probe: any): HumanizationAnalysisReport
     });
   }
 
-  if (av.audio && (!av.audio.audioClean || av.audio.airCliffDb >= 30 || av.audio.highBand17kDb <= -54)) {
+  if (av.audio && (!av.audio.audioClean || av.audio.airCliffDb >= 32.0 || av.audio.highBand17kDb <= -55.5)) {
     suggestions.push({
       id: 's_warmth',
       category: 'warmth',

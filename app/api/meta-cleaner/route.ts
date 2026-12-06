@@ -752,12 +752,12 @@ function buildUnifiedVideoFilter(
  */
 function resolveAdaptiveAirParams(expectedVoiceDb = -22.0): { wAirAmp: number; airEqGain: number } {
   if (expectedVoiceDb >= -19.5) {
-    return { wAirAmp: 0.0078, airEqGain: 8.0 };
+    return { wAirAmp: 0.0072, airEqGain: 8.6 };
   }
   if (expectedVoiceDb >= -23.5) {
-    return { wAirAmp: 0.0074, airEqGain: 7.8 };
+    return { wAirAmp: 0.0064, airEqGain: 8.4 };
   }
-  return { wAirAmp: 0.0070, airEqGain: 7.6 };
+  return { wAirAmp: 0.0058, airEqGain: 8.2 };
 }
 
 function buildOrganicRoomAndVoiceChain(
@@ -773,18 +773,18 @@ function buildOrganicRoomAndVoiceChain(
   const gainStep = Math.abs(speechGainDb) >= 0.4 ? `volume=${speechGainDb.toFixed(2)}dB,` : '';
   const { wAirAmp, airEqGain } = resolveAdaptiveAirParams(expectedVoiceDb);
   return [
-    `anoisesrc=color=pink:amplitude=0.00042:sample_rate=48000:seed=${p.seedL}[pL]`,
-    `anoisesrc=color=pink:amplitude=0.00042:sample_rate=48000:seed=${p.seedR}[pR]`,
-    `anoisesrc=color=brown:amplitude=0.00018:sample_rate=48000:seed=${p.seedB}[bRoom]`,
+    `anoisesrc=color=pink:amplitude=0.00018:sample_rate=48000:seed=${p.seedL}[pL]`,
+    `anoisesrc=color=pink:amplitude=0.00018:sample_rate=48000:seed=${p.seedR}[pR]`,
+    `anoisesrc=color=brown:amplitude=0.00007:sample_rate=48000:seed=${p.seedB}[bRoom]`,
     `anoisesrc=color=white:amplitude=${wAirAmp.toFixed(4)}:sample_rate=48000:seed=${p.seedAir}[wAirL]`,
     `anoisesrc=color=white:amplitude=${wAirAmp.toFixed(4)}:sample_rate=48000:seed=${p.seedAir + 731}[wAirR]`,
     '[bRoom]highpass=f=35:poles=2,lowpass=f=280,pan=stereo|c0=c0|c1=c0[bSt]',
-    `[wAirL][wAirR]amerge=inputs=2,highpass=f=15000:poles=2,lowpass=f=21500:poles=1,equalizer=f=18800:t=q:w=0.80:g=${airEqGain},adelay=0|3[airSt]`,
+    `[wAirL][wAirR]amerge=inputs=2,highpass=f=15400:poles=2,lowpass=f=21500:poles=1,equalizer=f=17800:t=q:w=0.85:g=${airEqGain},adelay=0|3[airSt]`,
     '[pL][pR]amerge=inputs=2,highpass=f=70,lowpass=f=19200,equalizer=f=450:t=q:w=0.8:g=-2.5[pinkSt]',
     '[pinkSt][bSt][airSt]amix=inputs=3:normalize=0,atrim=start=0.10,asetpts=PTS-STARTPTS,tremolo=f=0.29:d=0.14[room]',
     `${voicePrefix}aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,${gainStep}asetrate=48000*${p.pitchRatio},aresample=48000,atempo=${atempoVal},highpass=f=85,equalizer=f=205:t=q:w=1.0:g=0.85,equalizer=f=3150:t=q:w=1.4:g=-0.65,allpass=f=${p.apF1}:width_type=q:width=0.85,allpass=f=${p.apF2}:width_type=q:width=0.85,allpass=f=${p.apF3}:width_type=q:width=0.85,vibrato=f=${p.vibF}:d=${p.vibD},aexciter=level_in=1:level_out=1:amount=0.38:drive=1.12:blend=0.30:freq=7200:ceil=19900,asplit=2[vDry][vRef]`,
-    '[vRef]highpass=f=260,lowpass=f=11500,equalizer=f=2200:t=q:w=1.1:g=1.4,pan=stereo|c0=0.26*c0|c1=-0.26*c1,adelay=0|5[vSide]',
-    `[vDry][vSide]amix=inputs=2:duration=first:normalize=0,aecho=0.94:0.90:8:0.032,extrastereo=m=${extrastereoM},acompressor=threshold=-10dB:ratio=1.20:attack=15:release=160:makeup=0dB,${apadFilter}[voice]`,
+    '[vRef]highpass=f=180,lowpass=f=11500,equalizer=f=2200:t=q:w=1.1:g=1.2,pan=stereo|c0=0.22*c0|c1=-0.22*c0,adelay=7|7[vSide]',
+    `[vDry][vSide]amix=inputs=2:duration=first:normalize=0,aecho=0.94:0.90:11|17:0.032|0.021,extrastereo=m=${extrastereoM},acompressor=threshold=-10dB:ratio=1.20:attack=15:release=160:makeup=0dB,${apadFilter}[voice]`,
     `[voice][room]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,highpass=f=30:poles=2,alimiter=limit=0.89:level=0,atrim=start=0.02,asetpts=PTS-STARTPTS${outLabel}`,
   ].join(';');
 }
@@ -809,7 +809,7 @@ function buildSafeModeAudioFilterComplex(
     p,
     atempoVal,
     apadFilter,
-    1.15,
+    1.22,
     speechGainDb,
     expectedVoiceDb
   );
@@ -841,7 +841,7 @@ function buildUnifiedAudioFilterComplex(
     p,
     atempoVal,
     apadFilter,
-    1.18,
+    1.25,
     speechGainDb,
     expectedVoiceDb
   );
@@ -1635,10 +1635,10 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
           const meanDb = Number(vm[1]);
           if (Number.isFinite(meanDb)) {
             audioMeanDb = meanDb;
-            if (meanDb >= -34.0 && meanDb < -24.5) {
-              speechGainDb = Number(Math.min(9.0, -22.0 - meanDb).toFixed(2));
-            } else if (meanDb > -17.5 && meanDb <= -1.0) {
-              speechGainDb = Number(Math.max(-8.0, -20.5 - meanDb).toFixed(2));
+            if (meanDb >= -42.0 && meanDb < -24.5) {
+              speechGainDb = Number(Math.min(14.0, -22.0 - meanDb).toFixed(2));
+            } else if (meanDb > -18.5 && meanDb <= -1.0) {
+              speechGainDb = Number(Math.max(-10.0, -21.0 - meanDb).toFixed(2));
             }
           }
         }
