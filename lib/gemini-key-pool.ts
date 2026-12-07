@@ -40,6 +40,8 @@ interface GeminiKeyPoolRuntimeState {
   authCooldowns: Record<string, KeyCooldownEntry>;
   modelCooldowns: Record<string, KeyCooldownEntry>;
   modelQuotaStats: Record<string, ModelQuotaObservation>;
+  modelOverloadUntil: Record<string, number>;
+  lastModelSuccessAt: Record<string, number>;
 }
 
 const KEY_POOL_GLOBAL_KEY = '__ugcGeminiKeyPoolStateV3__';
@@ -75,11 +77,38 @@ function getKeyPoolState(): GeminiKeyPoolRuntimeState {
       authCooldowns: {},
       modelCooldowns: {},
       modelQuotaStats: {},
+      modelOverloadUntil: {},
+      lastModelSuccessAt: {},
     };
   }
   const state = g[KEY_POOL_GLOBAL_KEY]!;
+  if (!state.modelOverloadUntil) state.modelOverloadUntil = {};
+  if (!state.lastModelSuccessAt) state.lastModelSuccessAt = {};
   ensureDailyQuotaStateCurrent(state);
   return state;
+}
+
+export function markModelOverloaded(model: string, durationMs = 25_000): void {
+  const state = getKeyPoolState();
+  const until = Date.now() + Math.max(5_000, durationMs);
+  state.modelOverloadUntil[model] = Math.max(state.modelOverloadUntil[model] || 0, until);
+}
+
+export function getOrderedCandidateModels(baseModels: string[] = CANDIDATE_MODELS): string[] {
+  const state = getKeyPoolState();
+  const now = Date.now();
+  const healthy: string[] = [];
+  const overloaded: string[] = [];
+  for (const m of baseModels) {
+    const ovUntil = state.modelOverloadUntil[m] || 0;
+    if (ovUntil > now) {
+      overloaded.push(m);
+    } else {
+      healthy.push(m);
+    }
+  }
+  overloaded.sort((a, b) => (state.modelOverloadUntil[a] || 0) - (state.modelOverloadUntil[b] || 0));
+  return [...healthy, ...overloaded];
 }
 
 export function modelCooldownKey(fingerprint: string, model: string): string {
@@ -343,6 +372,8 @@ export function getOrderedKeyPoolForModel(
 export function markKeyModelHealthy(slot: GeminiKeySlot, model: string, countUsage = true): void {
   const state = getKeyPoolState();
   state.lastHealthyFingerprintByModel[model] = slot.fingerprint;
+  state.lastModelSuccessAt[model] = Date.now();
+  delete state.modelOverloadUntil[model];
   delete state.authCooldowns[slot.fingerprint];
   delete state.modelCooldowns[modelCooldownKey(slot.fingerprint, model)];
   const prev = state.modelQuotaStats[model] || {
@@ -416,7 +447,7 @@ export function markKeyCooldown(
       lastUpdatedAt: new Date(now).toISOString(),
     };
   } else if (reason === '503') {
-    durationMs = 30_000;
+    durationMs = 15_000;
   }
 
   state.modelCooldowns[modelCooldownKey(slot.fingerprint, model)] = {

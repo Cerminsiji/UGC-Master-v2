@@ -9,6 +9,8 @@ import {
   getOrderedKeyPoolForModel,
   markKeyModelHealthy,
   markKeyCooldown,
+  markModelOverloaded,
+  getOrderedCandidateModels,
   hasConfiguredGeminiKeys,
   getGeminiQuotaSummary,
   getGeminiPoolHealth,
@@ -23,6 +25,8 @@ export {
   getOrderedKeyPoolForModel,
   markKeyModelHealthy,
   markKeyCooldown,
+  markModelOverloaded,
+  getOrderedCandidateModels,
   hasConfiguredGeminiKeys,
   getGeminiQuotaSummary,
   getGeminiPoolHealth,
@@ -281,6 +285,50 @@ export interface GeminiFallbackResult {
   attempts: GeminiAttemptTrace[];
 }
 
+function buildCompactMultimodalPayload(contentsPayload: any, maxImages = 2): {
+  payload: any;
+  compacted: boolean;
+} {
+  if (!contentsPayload || !Array.isArray(contentsPayload.parts)) {
+    return { payload: contentsPayload, compacted: false };
+  }
+  const parts = contentsPayload.parts as Array<any>;
+  const imageCount = parts.filter((pt) => Boolean(pt?.inlineData)).length;
+  if (imageCount <= maxImages) {
+    return { payload: contentsPayload, compacted: false };
+  }
+
+  const keptParts: any[] = [];
+  let keptImages = 0;
+  let pendingImageLabel: any = null;
+
+  for (const pt of parts) {
+    if (pt?.text && /^\[Reference Image #\d+/i.test(pt.text)) {
+      pendingImageLabel = pt;
+      continue;
+    }
+    if (pt?.inlineData) {
+      if (keptImages < maxImages) {
+        if (pendingImageLabel) keptParts.push(pendingImageLabel);
+        keptParts.push(pt);
+        keptImages++;
+      }
+      pendingImageLabel = null;
+      continue;
+    }
+    if (pendingImageLabel) {
+      keptParts.push(pendingImageLabel);
+      pendingImageLabel = null;
+    }
+    keptParts.push(pt);
+  }
+
+  return {
+    payload: { ...contentsPayload, parts: keptParts },
+    compacted: true,
+  };
+}
+
 export async function executeGeminiContentsWithKeyRolling(
   contentsPayload: any,
   config: any,
@@ -305,11 +353,14 @@ export async function executeGeminiContentsWithKeyRolling(
   let lastErrorCode: number | undefined;
   let initialKeySlot: number | undefined;
 
-  // Cap sequential keys tried per model per request so 40 keys never stall before falling back
+  const orderedModels = getOrderedCandidateModels(CANDIDATE_MODELS);
   const maxReadyKeysPerModel = Math.min(allSlots.length, Math.max(envGroups.length + 2, 8));
+  let had503OrTimeout = false;
+  let hadNonTransientFatal = false;
+  const triedSlotFingerprintsWave1 = new Set<string>();
 
-  for (let modelIdx = 0; modelIdx < CANDIDATE_MODELS.length; modelIdx++) {
-    const model = CANDIDATE_MODELS[modelIdx];
+  for (let modelIdx = 0; modelIdx < orderedModels.length; modelIdx++) {
+    const model = orderedModels[modelIdx];
     const requestConfig = buildModelConfig(model, config, systemInstruction);
     const { readyKeys, cooledKeys } = getOrderedKeyPoolForModel(allSlots, model, true);
 
@@ -324,16 +375,26 @@ export async function executeGeminiContentsWithKeyRolling(
     }
 
     const modelStartMs = Date.now();
-    const isLastModel = modelIdx === CANDIDATE_MODELS.length - 1;
-    const perModelElapsedCapMs = isLastModel ? effectiveTimeoutMs : Math.min(8000, effectiveTimeoutMs * 0.4);
+    const isLastModel = modelIdx === orderedModels.length - 1;
+    const perModelElapsedCapMs = isLastModel
+      ? Math.max(effectiveTimeoutMs, 24000)
+      : Math.min(6500, effectiveTimeoutMs * 0.35);
+    let consecutive503 = 0;
 
-    for (const slot of modelKeyQueue) {
+    for (let keyIdx = 0; keyIdx < modelKeyQueue.length; keyIdx++) {
+      const slot = modelKeyQueue[keyIdx];
+      triedSlotFingerprintsWave1.add(slot.fingerprint);
+
       if (Date.now() - modelStartMs > perModelElapsedCapMs) {
         console.warn(`[Gemini Key Pool] Model ${model} elapsed cap reached, escalating to next model.`);
         break;
       }
 
       const ai = getGeminiClientForKey(slot.apiKey);
+      const hasMoreKeysOrModels = keyIdx < modelKeyQueue.length - 1 || !isLastModel;
+      const perCallTimeoutMs = hasMoreKeysOrModels
+        ? Math.min(11500, effectiveTimeoutMs)
+        : effectiveTimeoutMs;
       const maxAttemptsOnTransient = modelKeyQueue.length > 1 ? 1 : 2;
 
       for (let attempt = 1; attempt <= maxAttemptsOnTransient; attempt++) {
@@ -345,7 +406,7 @@ export async function executeGeminiContentsWithKeyRolling(
               contents: contentsPayload,
               config: requestConfig,
             }),
-            effectiveTimeoutMs,
+            perCallTimeoutMs,
             `Timeout on model ${model}`
           );
 
@@ -378,6 +439,7 @@ export async function executeGeminiContentsWithKeyRolling(
               attempts,
             };
           }
+          consecutive503 = 0;
           lastErrorMsg = `Empty response from ${model}`;
           attempts.push({
             model,
@@ -424,39 +486,66 @@ export async function executeGeminiContentsWithKeyRolling(
           const isNotFound = statusNum === 404 || msg.includes('NOT_FOUND') || msg.includes('404');
 
           if (isAuthError) {
+            consecutive503 = 0;
             markKeyCooldown(slot, 'auth', model, msg);
             console.warn(
               `[Gemini Key Pool] Key #${slot.slotIndex} (${slot.sourceName}) rejected (${statusNum || 'auth'}), rolling to next key.`
             );
-            break; // Immediately roll to next API key
+            break;
           }
 
           if (isQuota) {
+            consecutive503 = 0;
             markKeyCooldown(slot, '429', model, msg);
             console.warn(
               `[Gemini Key Pool] Key #${slot.slotIndex} (${slot.sourceName}) hit 429 quota on ${model}, auto-rolling to next key.`
             );
-            break; // Immediately roll to next API key
+            break;
           }
 
           if (isNotFound) {
+            hadNonTransientFatal = true;
             console.warn(`[Gemini AI] Model ${model} not found (404), switching to next candidate.`);
             break;
           }
 
           const isTransient = isUnavailable || isTimeout;
-          if (isTransient && attempt < maxAttemptsOnTransient) {
-            const backoffMs = 800 * attempt + Math.floor(Math.random() * 300);
-            await new Promise((resolve) => setTimeout(resolve, backoffMs));
-            continue;
-          }
+          if (isTransient) {
+            had503OrTimeout = true;
+            if (isUnavailable) {
+              consecutive503 += 1;
+              markKeyCooldown(slot, '503', model, msg);
+              console.warn(
+                `[Gemini AI] Model ${model} temporarily unavailable (503) on Key #${slot.slotIndex}, rolling to next key.`
+              );
 
-          if (isUnavailable) {
-            markKeyCooldown(slot, '503', model, msg);
-            console.warn(
-              `[Gemini AI] Model ${model} temporarily unavailable (503) on Key #${slot.slotIndex}, rolling to next key.`
-            );
+              // Fast 2-strike circuit-breaker: don't burn 8s hitting 503 across many keys on an overloaded primary model
+              if (!isLastModel && consecutive503 >= 2) {
+                markModelOverloaded(model, 25_000);
+                console.warn(
+                  `[Gemini Circuit Breaker] ${model} hit ${consecutive503} consecutive 503s — escalating immediately to fallback model.`
+                );
+                keyIdx = modelKeyQueue.length; // Exit key loop for this overloaded model
+                break;
+              }
+            } else {
+              consecutive503 = 0;
+            }
+
+            if (attempt < maxAttemptsOnTransient) {
+              const backoffMs = 750 * attempt + Math.floor(Math.random() * 350);
+              await new Promise((resolve) => setTimeout(resolve, backoffMs));
+              continue;
+            }
+
+            // On last model, brief jittered spacing between keys prevents hammering the exact same 503 spike window
+            if (isLastModel && isUnavailable && keyIdx < modelKeyQueue.length - 1) {
+              const jitterMs = 350 + Math.floor(Math.random() * 350);
+              await new Promise((resolve) => setTimeout(resolve, jitterMs));
+            }
           } else {
+            consecutive503 = 0;
+            hadNonTransientFatal = true;
             console.warn(`[Gemini AI] Model ${model} fallback on Key #${slot.slotIndex}: ${msg}`);
           }
           break;
@@ -465,28 +554,108 @@ export async function executeGeminiContentsWithKeyRolling(
     }
   }
 
-  const uniqueModelSummaries = Array.from(
-    attempts
-      .reduce((map, a) => {
-        const keyTag = a.keySlot ? `Key#${a.keySlot}` : '';
-        const statusTag = a.status ? `HTTP ${a.status}` : (a.error || 'gagal').slice(0, 50);
-        const entry = `${a.model}${keyTag ? `[${keyTag}]` : ''}: ${statusTag}`;
-        map.set(`${a.model}_${a.keySlot || 0}`, entry);
-        return map;
-      }, new Map<string, string>())
-      .values()
-  );
+  // Wave-2 503 Rescue: wait briefly (~1s) and retry on fast fallback model using fresh keys + compacted images if needed
+  if (had503OrTimeout && !hadNonTransientFatal) {
+    const rescueModel = orderedModels.includes('gemini-3.1-flash-lite')
+      ? 'gemini-3.1-flash-lite'
+      : orderedModels[orderedModels.length - 1];
+    const { payload: compactPayload, compacted } = buildCompactMultimodalPayload(contentsPayload, 2);
+    const { readyKeys, cooledKeys } = getOrderedKeyPoolForModel(allSlots, rescueModel, true);
+    const freshSlots = [...readyKeys, ...cooledKeys].filter(
+      (s) => !triedSlotFingerprintsWave1.has(s.fingerprint)
+    );
+    const rescueQueue = (freshSlots.length > 0 ? freshSlots : [...readyKeys, ...cooledKeys]).slice(0, 3);
+
+    if (rescueQueue.length > 0) {
+      await new Promise((resolve) => setTimeout(resolve, 1050 + Math.floor(Math.random() * 350)));
+      const rescueConfig = buildModelConfig(rescueModel, config, systemInstruction);
+      for (const slot of rescueQueue) {
+        const ai = getGeminiClientForKey(slot.apiKey);
+        const t0 = Date.now();
+        try {
+          const response = await withTimeout(
+            ai.models.generateContent({
+              model: rescueModel,
+              contents: compacted ? compactPayload : contentsPayload,
+              config: rescueConfig,
+            }),
+            Math.min(14000, effectiveTimeoutMs),
+            `Timeout on rescue ${rescueModel}`
+          );
+          const text = response.text?.trim();
+          if (text) {
+            markKeyModelHealthy(slot, rescueModel);
+            attempts.push({
+              model: rescueModel,
+              keySlot: slot.slotIndex,
+              keySource: slot.sourceName,
+              attempt: 2,
+              elapsedMs: Date.now() - t0,
+            });
+            return {
+              text,
+              usedModel: rescueModel,
+              usedKeySlot: slot.slotIndex,
+              usedKeySource: slot.sourceName,
+              rolledKey: true,
+              configuredKeyCount: allSlots.length,
+              apiKeyPresent: true,
+              attempts,
+            };
+          }
+        } catch (err: any) {
+          const msg = String(err?.message || err || '');
+          const statusNum = Number(err?.status || err?.code) || undefined;
+          lastErrorMsg = msg;
+          lastErrorCode = statusNum || lastErrorCode;
+          attempts.push({
+            model: rescueModel,
+            keySlot: slot.slotIndex,
+            keySource: slot.sourceName,
+            attempt: 2,
+            elapsedMs: Date.now() - t0,
+            status: statusNum,
+            error: msg.slice(0, 220),
+          });
+          if (statusNum === 503 || msg.includes('503')) {
+            markKeyCooldown(slot, '503', rescueModel, msg);
+          }
+        }
+      }
+    }
+  }
+
+  // Group attempts cleanly by model so summary stays concise & never chops off "HTTP" mid-word
+  const byModel = new Map<string, { keys: string[]; statuses: Set<string> }>();
+  for (const a of attempts) {
+    const rec = byModel.get(a.model) || { keys: [], statuses: new Set<string>() };
+    if (a.keySlot && !rec.keys.includes(`#${a.keySlot}`)) {
+      rec.keys.push(`#${a.keySlot}`);
+    }
+    const statusLabel = a.status
+      ? `HTTP ${a.status}`
+      : (a.error || 'gagal').toLowerCase().includes('timeout')
+      ? 'Timeout'
+      : 'Gagal';
+    rec.statuses.add(statusLabel);
+    byModel.set(a.model, rec);
+  }
+
+  const compactSummaryParts = Array.from(byModel.entries()).map(([model, info]) => {
+    const keyPart = info.keys.length > 0 ? `[Key ${info.keys.slice(0, 4).join(',')}${info.keys.length > 4 ? `+${info.keys.length - 4}` : ''}]` : '';
+    return `${model}${keyPart}: ${Array.from(info.statuses).join('/')}`;
+  });
 
   const combinedReason =
-    uniqueModelSummaries.length > 0
-      ? `${uniqueModelSummaries.slice(0, 6).join(' | ')}${lastErrorMsg ? ` — ${lastErrorMsg.slice(0, 180)}` : ''}`
+    compactSummaryParts.length > 0
+      ? compactSummaryParts.join(' | ')
       : lastErrorMsg || 'Semua kandidat model & API key gagal merespons.';
 
   return {
     text: null,
     configuredKeyCount: allSlots.length,
     apiKeyPresent: true,
-    errorCode: lastErrorCode,
+    errorCode: lastErrorCode || (had503OrTimeout ? 503 : undefined),
     errorReason: combinedReason,
     attempts,
   };

@@ -234,7 +234,7 @@ Checklist Kualitas Akhir:
 5. Auto Caption (\`caption\`) termasuk hashtag relevan (${isShopee ? `${POPULAR_SHOPEE_HASHTAGS.slice(0, 4).join(' ')} #ShopeeVideo` : '#TikTokShop #fyp #gaknyeselbeliini'}) WAJIB maksimal 150 karakter total!`;
 
     const config = {
-      thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
+      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
       responseMimeType: 'application/json',
       responseSchema: {
         type: Type.OBJECT,

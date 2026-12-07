@@ -248,13 +248,21 @@ export function classifyVisionFallbackReason(params: {
     };
   }
 
+  const compactDetail = (reason: string, maxLen = 220): string => {
+    const clean = reason.replace(/\s+/g, ' ').trim();
+    if (clean.length <= maxLen) return clean;
+    const sliced = clean.slice(0, maxLen);
+    const lastSep = Math.max(sliced.lastIndexOf(' | '), sliced.lastIndexOf(' '));
+    return (lastSep > 80 ? sliced.slice(0, lastSep) : sliced).trim() + '…';
+  };
+
   if (has503) {
     return {
       kind: 'high-demand-503',
       badge: 'Server AI Padat (503)',
       headline: `GEMINI_API_KEY sudah aktif${keyCountLabel}, tetapi server model Gemini Vision sedang mengalami lonjakan trafik sementara (503/Timeout).`,
-      detail: errorReason ? `Detail: ${errorReason.slice(0, 180)}` : 'Template Lokal dipakai sementara.',
-      actionHint: 'Tunggu 5–10 detik lalu klik Generate Ulang AI, atau lengkapi Visual Continuity Bible di bawah.',
+      detail: errorReason ? `Detail: ${compactDetail(errorReason)}` : 'Template Lokal dipakai sementara.',
+      actionHint: 'Klik Coba Ulang AI untuk mencoba lagi dengan key/model tercepat, atau lengkapi Visual Continuity Bible di bawah.',
     };
   }
 
@@ -262,8 +270,8 @@ export function classifyVisionFallbackReason(params: {
     kind: 'unknown',
     badge: 'Fallback Template Lokal',
     headline: `GEMINI_API_KEY sudah aktif${keyCountLabel}, tetapi permintaan ke Vision AI gagal diselesaikan sehingga Template Lokal digunakan.`,
-    detail: errorReason ? `Penyebab: ${errorReason.slice(0, 180)}` : 'Piksel foto belum dianalisis otomatis.',
-    actionHint: 'Buka Visual Continuity Bible di bawah untuk mengunci ciri fisik produk, atau klik Generate Ulang AI.',
+    detail: errorReason ? `Penyebab: ${compactDetail(errorReason)}` : 'Piksel foto belum dianalisis otomatis.',
+    actionHint: 'Klik Coba Ulang AI atau lengkapi Visual Continuity Bible di bawah.',
   };
 }
 

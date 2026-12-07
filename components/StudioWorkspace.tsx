@@ -1633,7 +1633,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
         },
       });
 
-      const resData = await postJsonWithRetry<{
+      let resData = await postJsonWithRetry<{
         success?: boolean;
         data?: any;
         source?: 'gemini' | 'smart-template';
@@ -1659,6 +1659,25 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
         '/api/generate-storyboard',
         payloadToSend as unknown as Record<string, any>
       );
+
+      // Automatic 1x delayed retry if Gemini server hit a transient 503/Timeout traffic spike
+      const hitTransient503 =
+        resData?.source !== 'gemini' &&
+        resData?.apiKeyPresent !== false &&
+        !resData?.imagesStrippedInTransport &&
+        (resData?.aiErrorCode === 503 ||
+          /503|high demand|unavailable|timeout/i.test(String(resData?.aiError || '')));
+      if (hitTransient503) {
+        showToast('⏳ Server AI sedang padat (503), mencoba jalur model/key cadangan...');
+        await new Promise((r) => setTimeout(r, 2400));
+        const retryRes = await postJsonWithRetry<typeof resData>(
+          '/api/generate-storyboard',
+          payloadToSend as unknown as Record<string, any>
+        );
+        if (retryRes) {
+          resData = retryRes;
+        }
+      }
 
       console.log('[Storyboard Debug] /api/generate-storyboard response check:', {
         success: Boolean(resData?.success),
@@ -1960,6 +1979,42 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
     } finally {
       setIsGeneratingAI(false);
     }
+  };
+
+  const handleRetryCurrentProjectAI = () => {
+    const existingRefs =
+      currentProject.referenceImages && currentProject.referenceImages.length > 0
+        ? currentProject.referenceImages
+        : currentProject.referenceImage
+        ? [currentProject.referenceImage]
+        : [];
+    void handleGenerateStoryboard({
+      category: activeCategory?.name || currentProject.categoryId || 'Auto (AI Tentukan)',
+      productName: currentProject.productName || 'Produk Pilihan',
+      brandName: currentProject.brandName,
+      productUrl: currentProject.productUrl,
+      referenceImage: existingRefs[0],
+      referenceImages: existingRefs.length > 0 ? existingRefs : undefined,
+      referenceRoles: currentProject.referenceRoles,
+      exactLabelText: currentProject.visualBible?.exactLabelText,
+      packagingColors: currentProject.visualBible?.packagingColors,
+      productShapeMaterial: currentProject.visualBible?.productShapeMaterial,
+      productDescription: currentProject.productDescription,
+      keySellingPoints: currentProject.keySellingPoints,
+      videoGoal: currentProject.videoGoal || 'Auto (AI Tentukan)',
+      creativeBrief: currentProject.creativeBrief,
+      autoCreativeMode: currentProject.autoCreativeMode !== false,
+      persona: currentProject.persona || 'Auto / Sesuai Produk',
+      tone: currentProject.tone || 'Santai, Mengalir & Natural (Teman Curhat)',
+      cameraAngleStyle: currentProject.cameraAngleStyle || 'Dinamis & Multi-Angle (Viral Fast-Cut)',
+      preferredCameraAngles: currentProject.preferredCameraAngles || [],
+      targetPlatform: currentProject.targetPlatform || 'TikTok Shop',
+      targetDuration: currentProject.targetDuration || 0,
+      targetSceneCount: currentProject.scenes?.length || 0,
+      targetAudience: currentProject.targetAudience || '',
+      language: 'id',
+      physicsConsistencyCheck: currentProject.physicsConsistencyCheck !== false,
+    });
   };
 
   // 1-Click Continuity Audit across all scenes
@@ -3069,13 +3124,21 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
                                 </p>
                               </div>
                             </div>
-                            <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+                            <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center flex-wrap">
                               <button
                                 type="button"
                                 onClick={() => setIsVisualBibleOpen(true)}
                                 className="text-[10px] font-semibold text-amber-200 hover:text-white bg-amber-900/50 hover:bg-amber-800/70 border border-amber-600/50 px-2 py-1 rounded-lg transition-colors cursor-pointer"
                               >
                                 Isi Visual Bible
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isGeneratingAI}
+                                onClick={handleRetryCurrentProjectAI}
+                                className="text-[10px] font-bold text-white bg-purple-700 hover:bg-purple-600 disabled:opacity-50 border border-purple-500/60 px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
+                              >
+                                {isGeneratingAI ? 'Mencoba AI...' : 'Coba Ulang AI'}
                               </button>
                               <button
                                 type="button"
@@ -3105,9 +3168,9 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
                                   });
                                   setIsAIGeneratorOpen(true);
                                 }}
-                                className="text-[10px] font-bold text-white bg-purple-700 hover:bg-purple-600 border border-purple-500/60 px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
+                                className="text-[10px] font-semibold text-purple-200 hover:text-white bg-purple-950/60 hover:bg-purple-900/70 border border-purple-700/50 px-2 py-1 rounded-lg transition-colors cursor-pointer"
                               >
-                                Generate Ulang AI
+                                Edit Brief
                               </button>
                             </div>
                           </div>

@@ -130,14 +130,14 @@ def generate_organic_job_profile(
     rng = random.SystemRandom()
     rot_sign = rng.choice((-1.0, 1.0))
     speed_pts = (
-        round(rng.uniform(0.968, 0.985), 4)
+        round(rng.uniform(0.942, 0.962), 4)
         if rng.random() < 0.65
-        else round(rng.uniform(1.014, 1.028), 4)
+        else round(rng.uniform(1.034, 1.052), 4)
     )
     pitch_choice = (
-        round(rng.uniform(0.976, 0.986), 4)
+        round(rng.uniform(0.964, 0.978), 4)
         if rng.random() < 0.60
-        else round(rng.uniform(1.014, 1.024), 4)
+        else round(rng.uniform(1.020, 1.034), 4)
     )
     is_agg = synthid_scramble == "aggressive"
     has_grain = humanization_preset in ("grain", "full_human")
@@ -145,55 +145,57 @@ def generate_organic_job_profile(
     has_warmth = humanization_preset in ("warmth", "full_human")
 
     noise_y = (
-        round(rng.uniform(2.60, 3.05), 2)
+        round(rng.uniform(3.40, 3.95), 2)
         if has_grain
-        else (round(rng.uniform(2.35, 2.75), 2) if is_agg else round(rng.uniform(2.15, 2.55), 2))
+        else (round(rng.uniform(2.90, 3.40), 2) if is_agg else round(rng.uniform(2.55, 2.95), 2))
     )
-    noise_c = round(rng.uniform(0.70, 0.95), 2) if has_grain else round(rng.uniform(0.55, 0.75), 2)
-    post_noise_y = round(rng.uniform(3.65, 4.05), 2) if has_grain else round(rng.uniform(3.45, 3.75), 2)
-    post_noise_c = round(rng.uniform(0.40, 0.55), 2) if has_grain else round(rng.uniform(0.30, 0.45), 2)
+    noise_c = round(rng.uniform(2.75, 3.35), 2) if has_grain else round(rng.uniform(2.15, 2.65), 2)
+    post_noise_y = round(rng.uniform(4.25, 4.85), 2) if has_grain else round(rng.uniform(3.85, 4.30), 2)
+    post_noise_c = round(rng.uniform(2.40, 2.95), 2) if has_grain else round(rng.uniform(1.85, 2.35), 2)
 
-    keyint = rng.randint(52, 88)
-    min_keyint = rng.randint(14, 24)
-    bframes = rng.choice((2, 3))
+    keyint = rng.randint(48, 84)
+    min_keyint = rng.randint(12, 22)
+    bframes = rng.choice((1, 2))
     refs = rng.choice((2, 3))
     aq_mode = rng.choice((2, 3))
     crf_val = "19"
 
     return {
-        "trim_start": round(rng.uniform(0.04, 0.09), 3),
+        "trim_start": round(rng.uniform(0.05, 0.12), 3),
         "speed_pts": speed_pts,
-        "lens_cx": round(rng.uniform(0.486, 0.514), 3),
-        "lens_cy": round(rng.uniform(0.486, 0.514), 3),
-        "lens_k1": round(rng.uniform(-0.048, -0.034), 4),
-        "lens_k2": round(rng.uniform(0.010, 0.017), 4),
-        "rot_bias": round(rot_sign * rng.uniform(0.0135, 0.0195), 4),
-        "rot_a1": round(rng.uniform(0.0058, 0.0080) if has_handheld else rng.uniform(0.0042, 0.0058), 4),
-        "rot_a2": round(rng.uniform(0.0024, 0.0036), 4),
-        "rot_a3": round(rng.uniform(0.0011, 0.0018), 4),
+        "pre_resample_x": round(rng.uniform(1.046, 1.064), 3),
+        "pre_resample_y": round(rng.uniform(1.018, 1.032), 3),
+        "lens_cx": round(rng.uniform(0.478, 0.522), 3),
+        "lens_cy": round(rng.uniform(0.478, 0.522), 3),
+        "lens_k1": round(rng.uniform(-0.072, -0.048), 4),
+        "lens_k2": round(rng.uniform(0.015, 0.025), 4),
+        "rot_bias": round(rot_sign * rng.uniform(0.0320, 0.0440), 4),
+        "rot_a1": round(rng.uniform(0.0074, 0.0102) if has_handheld else rng.uniform(0.0052, 0.0072), 4),
+        "rot_a2": round(rng.uniform(0.0032, 0.0046), 4),
+        "rot_a3": round(rng.uniform(0.0016, 0.0025), 4),
         "freq1": round(rng.uniform(1.03, 1.39), 2),
         "freq2": round(rng.uniform(2.43, 2.97), 2),
         "freq3": round(rng.uniform(4.11, 4.89), 2),
-        "crop_ratio": round(rng.uniform(0.892, 0.904) if is_agg else rng.uniform(0.904, 0.914), 3),
-        "vignette_angle": round(rng.uniform(0.068, 0.096), 3),
+        "crop_ratio": round(rng.uniform(0.864, 0.878) if is_agg else rng.uniform(0.880, 0.892), 3),
+        "vignette_angle": round(rng.uniform(0.076, 0.108), 3),
         "chroma_dx": rng.choice((-1, 1)),
         "chroma_dy": rng.choice((-1, 1)),
-        "cas_strength": round(rng.uniform(0.11, 0.16), 2),
+        "cas_strength": round(rng.uniform(0.16, 0.23), 2),
         "noise_y": noise_y,
         "noise_c": noise_c,
         "post_noise_y": post_noise_y,
         "post_noise_c": post_noise_c,
-        "hue_amp1": round(rot_sign * rng.uniform(0.42, 0.68), 3),
-        "hue_amp2": round(-rot_sign * rng.uniform(0.32, 0.52), 3),
-        "contrast": round(rng.uniform(1.012, 1.024), 3),
-        "saturation": round(rng.uniform(1.022, 1.038) if has_warmth else rng.uniform(1.010, 1.022), 3),
-        "gamma": round(rng.uniform(1.004, 1.012), 3),
-        "wb_r": round(rng.uniform(1.014, 1.024) if has_warmth else rng.uniform(1.006, 1.012), 3),
-        "wb_g": round(rng.uniform(1.005, 1.010), 3),
-        "wb_b": round(rng.uniform(0.990, 0.999) if has_warmth else rng.uniform(1.004, 1.010), 3),
-        "psy_rd": f"{round(rng.uniform(0.95, 1.15), 2)},{round(rng.uniform(0.08, 0.14), 2)}",
+        "hue_amp1": round(rot_sign * rng.uniform(0.65, 0.98), 3),
+        "hue_amp2": round(-rot_sign * rng.uniform(0.48, 0.76), 3),
+        "contrast": round(rng.uniform(1.022, 1.036), 3),
+        "saturation": round(rng.uniform(1.026, 1.045) if has_warmth else rng.uniform(1.012, 1.026), 3),
+        "gamma": round(rng.uniform(1.006, 1.016), 3),
+        "wb_r": round(rng.uniform(1.016, 1.028) if has_warmth else rng.uniform(1.006, 1.014), 3),
+        "wb_g": round(rng.uniform(1.004, 1.010), 3),
+        "wb_b": round(rng.uniform(0.986, 0.996) if has_warmth else round(rng.uniform(1.004, 1.010), 3), 3),
+        "psy_rd": f"{round(rng.uniform(1.02, 1.22), 2)},{round(rng.uniform(0.08, 0.16), 2)}",
         "aq_mode": aq_mode,
-        "aq_strength": str(round(rng.uniform(1.05, 1.20), 2)),
+        "aq_strength": str(round(rng.uniform(1.05, 1.22), 2)),
         "deblock": f"-2,{rng.choice((-2, -1))}",
         "keyint": keyint,
         "min_keyint": min_keyint,
@@ -201,11 +203,13 @@ def generate_organic_job_profile(
         "refs": refs,
         "crf": crf_val,
         "pitch_ratio": pitch_choice,
-        "ap_f1": rng.randint(480, 740),
-        "ap_f2": rng.randint(1520, 2280),
-        "ap_f3": rng.randint(3650, 5150),
-        "vib_f": round(rng.uniform(3.1, 4.5), 2),
-        "vib_d": round(rng.uniform(0.005, 0.009), 4),
+        "ap_f1": rng.randint(260, 420),
+        "ap_f2": rng.randint(640, 980),
+        "ap_f3": rng.randint(1480, 2240),
+        "ap_f4": rng.randint(3100, 4400),
+        "ap_f5": rng.randint(5800, 7900),
+        "vib_f": round(rng.uniform(2.2, 3.5), 2),
+        "vib_d": round(rng.uniform(0.0020, 0.0034), 4),
         "seed_v_pre": rng.randint(100000, 999999),
         "seed_v_post": rng.randint(100000, 999999),
         "seed_l": rng.randint(100000, 999999),
@@ -283,11 +287,11 @@ def build_safe_mode_video_filter(
         f"setpts={eff_speed}*(PTS-STARTPTS),"
         f"{finish},"
         "format=yuv420p,"
-        "tmix=frames=2:weights='0.88 0.12',"
-        "hqdn3d=1.2:0.9:1.8:1.4,"
+        "tmix=frames=2:weights='0.86 0.14',"
+        f"scale=w=trunc(iw*{p['pre_resample_x']}/2)*2:h=trunc(ih*{p['pre_resample_y']}/2)*2:flags=lanczos+accurate_rnd,"
         f"lenscorrection=cx={p['lens_cx']}:cy={p['lens_cy']}:k1={round(p['lens_k1']*0.85, 4)}:k2={p['lens_k2']},"
         f"rotate=a='{round(p['rot_bias']*0.85, 4)}+{p['rot_a1']*0.85:.4f}*sin(t*{p['freq1']})+{p['rot_a2']*0.85:.4f}*cos(t*{p['freq2']})+{p['rot_a3']*0.85:.4f}*sin(t*{p['freq3']})':bilinear=1:ow=iw:oh=ih,"
-        f"crop=w=trunc(iw*{round(p['crop_ratio']+0.008, 3)}/2)*2:h=trunc(ih*{round(p['crop_ratio']+0.008, 3)}/2)*2:"
+        f"crop=w=trunc(iw*{round(p['crop_ratio']+0.012, 3)}/2)*2:h=trunc(ih*{round(p['crop_ratio']+0.012, 3)}/2)*2:"
         f"x='(iw-ow)/2+iw*({p['rot_a1']*0.65:.4f}*sin(t*{p['freq1']})+{p['rot_a2']*0.65:.4f}*cos(t*{p['freq2']}))':"
         f"y='(ih-oh)*0.54+ih*({p['rot_a1']*0.55:.4f}*cos(t*0.89)+{p['rot_a2']*0.55:.4f}*sin(t*2.11))',"
         f"chromashift=cbh={p['chroma_dx']}:cbv={p['chroma_dy']}:crh={-p['chroma_dx']}:crv={-p['chroma_dy']},"
@@ -295,9 +299,10 @@ def build_safe_mode_video_filter(
         f"{scale_expr}"
         "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,"
         f"colorchannelmixer=rr={p['wb_r']}:rg=-0.005:rb=-0.002:gr=-0.003:gg={p['wb_g']}:gb=-0.002:br=-0.002:bg=-0.003:bb={p['wb_b']},"
-        f"eq=contrast={p['contrast']}:brightness='0.0016*sin(t*0.79)+0.0009*cos(t*1.81)':saturation={p['saturation']}:gamma={p['gamma']}:eval=frame,"
+        "curves=all='0/0 0.24/0.228 0.52/0.532 0.78/0.796 1/1',"
+        f"eq=contrast={p['contrast']}:brightness='0.0018*sin(t*0.79)+0.0011*cos(t*1.81)':saturation={p['saturation']}:gamma={p['gamma']}:eval=frame,"
         f"cas=strength={p['cas_strength']},"
-        "unsharp=3:3:0.20:3:3:0.0,"
+        "unsharp=3:3:0.28:3:3:0.12,"
         f"{extra_tail}"
         f"noise=c0s={p['post_noise_y']}:c1s={p['post_noise_c']}:c2s={p['post_noise_c']}:allf=t:all_seed={p['seed_v_post']},"
         "setsar=1"
@@ -344,8 +349,8 @@ def build_unified_video_filter(
         f"{trim_step}"
         f"{finish},"
         "format=yuv420p,"
-        "tmix=frames=2:weights='0.88 0.12',"
-        "hqdn3d=1.3:0.9:1.8:1.4,"
+        "tmix=frames=2:weights='0.86 0.14',"
+        f"scale=w=trunc(iw*{p['pre_resample_x']}/2)*2:h=trunc(ih*{p['pre_resample_y']}/2)*2:flags=lanczos+accurate_rnd,"
         f"lenscorrection=cx={p['lens_cx']}:cy={p['lens_cy']}:k1={p['lens_k1']}:k2={p['lens_k2']},"
         f"rotate=a='{p['rot_bias']}+{p['rot_a1']}*sin(t*{p['freq1']})+{p['rot_a2']}*cos(t*{p['freq2']})+{p['rot_a3']}*sin(t*{p['freq3']})':bilinear=1:ow=iw:oh=ih,"
         f"crop=w=trunc(iw*{p['crop_ratio']}/2)*2:h=trunc(ih*{p['crop_ratio']}/2)*2:"
@@ -357,9 +362,10 @@ def build_unified_video_filter(
         f"{scale_step}"
         "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,"
         f"colorchannelmixer=rr={p['wb_r']}:rg=-0.006:rb=-0.002:gr=-0.003:gg={p['wb_g']}:gb=-0.002:br=-0.003:bg=-0.004:bb={p['wb_b']},"
-        f"eq=contrast={p['contrast']}:brightness='0.0022*sin(t*0.85)+0.0012*cos(t*2.01)':saturation={p['saturation']}:gamma={p['gamma']}:eval=frame,"
+        "curves=all='0/0 0.24/0.228 0.52/0.532 0.78/0.796 1/1',"
+        f"eq=contrast={p['contrast']}:brightness='0.0024*sin(t*0.85)+0.0014*cos(t*2.01)':saturation={p['saturation']}:gamma={p['gamma']}:eval=frame,"
         f"cas=strength={p['cas_strength']},"
-        "unsharp=3:3:0.22:3:3:0.0,"
+        "unsharp=5:5:0.36:3:3:0.18,"
         f"{extra_tail}"
         f"noise=c0s={p['post_noise_y']}:c1s={p['post_noise_c']}:c2s={p['post_noise_c']}:allf=t:all_seed={p['seed_v_post']},"
         "setsar=1"
@@ -368,10 +374,10 @@ def build_unified_video_filter(
 
 def _resolve_adaptive_air_params(expected_voice_db: float = -22.0) -> tuple[float, float]:
     if expected_voice_db >= -19.5:
-        return 0.0072, 8.6
+        return 0.0066, 8.2
     if expected_voice_db >= -23.5:
-        return 0.0064, 8.4
-    return 0.0058, 8.2
+        return 0.0062, 8.0
+    return 0.0056, 7.8
 
 
 def _build_organic_room_and_voice_chain(
@@ -387,14 +393,14 @@ def _build_organic_room_and_voice_chain(
     gain_step = f"volume={speech_gain_db:.2f}dB," if abs(speech_gain_db) >= 0.4 else ""
     w_air_amp, air_eq_gain = _resolve_adaptive_air_params(expected_voice_db)
     return (
-        f"anoisesrc=color=pink:amplitude=0.00018:sample_rate=48000:seed={p['seed_l']}[pL];"
-        f"anoisesrc=color=pink:amplitude=0.00018:sample_rate=48000:seed={p['seed_r']}[pR];"
-        f"anoisesrc=color=brown:amplitude=0.00007:sample_rate=48000:seed={p['seed_b']}[bRoom];"
+        f"anoisesrc=color=pink:amplitude=0.00010:sample_rate=48000:seed={p['seed_l']}[pL];"
+        f"anoisesrc=color=pink:amplitude=0.00010:sample_rate=48000:seed={p['seed_r']}[pR];"
+        f"anoisesrc=color=brown:amplitude=0.00004:sample_rate=48000:seed={p['seed_b']}[bRoom];"
         f"anoisesrc=color=white:amplitude={w_air_amp:.4f}:sample_rate=48000:seed={p['seed_air']}[wAirL];"
         f"anoisesrc=color=white:amplitude={w_air_amp:.4f}:sample_rate=48000:seed={p['seed_air'] + 731}[wAirR];"
         "[bRoom]highpass=f=35:poles=2,lowpass=f=280,pan=stereo|c0=c0|c1=c0[bSt];"
-        "[wAirL][wAirR]amerge=inputs=2,highpass=f=15400:poles=2,lowpass=f=21500:poles=1,"
-        f"equalizer=f=17800:t=q:w=0.85:g={air_eq_gain},adelay=0|3[airSt];"
+        "[wAirL][wAirR]amerge=inputs=2,highpass=f=14200:poles=2,lowpass=f=21500:poles=1,"
+        f"equalizer=f=17600:t=q:w=0.85:g={air_eq_gain},adelay=0|3[airSt];"
         "[pL][pR]amerge=inputs=2,highpass=f=70,lowpass=f=19200,equalizer=f=450:t=q:w=0.8:g=-2.5[pinkSt];"
         "[pinkSt][bSt][airSt]amix=inputs=3:normalize=0,atrim=start=0.10,asetpts=PTS-STARTPTS,tremolo=f=0.29:d=0.14[room];"
         f"{voice_prefix}aresample=48000:async=1:first_pts=0,"
@@ -402,18 +408,23 @@ def _build_organic_room_and_voice_chain(
         f"{gain_step}"
         f"asetrate=48000*{p['pitch_ratio']},aresample=48000,atempo={atempo_val},"
         "highpass=f=85,"
-        "equalizer=f=205:t=q:w=1.0:g=0.85,"
-        "equalizer=f=3150:t=q:w=1.4:g=-0.65,"
-        f"allpass=f={p['ap_f1']}:width_type=q:width=0.85,"
+        "equalizer=f=210:t=q:w=1.0:g=1.05,"
+        "equalizer=f=460:t=q:w=1.1:g=-0.75,"
+        "equalizer=f=2750:t=q:w=1.3:g=0.85,"
+        "equalizer=f=6200:t=q:w=1.4:g=0.65,"
+        f"allpass=f={p['ap_f1']}:width_type=q:width=0.75,"
         f"allpass=f={p['ap_f2']}:width_type=q:width=0.85,"
-        f"allpass=f={p['ap_f3']}:width_type=q:width=0.85,"
+        f"allpass=f={p['ap_f3']}:width_type=q:width=0.90,"
+        f"allpass=f={p['ap_f4']}:width_type=q:width=0.85,"
+        f"allpass=f={p['ap_f5']}:width_type=q:width=0.95,"
         f"vibrato=f={p['vib_f']}:d={p['vib_d']},"
-        "aexciter=level_in=1:level_out=1:amount=0.38:drive=1.12:blend=0.30:freq=7200:ceil=19900,"
+        "flanger=delay=1.1:depth=0.40:regen=0:width=32:speed=0.42:shape=triangular:phase=25,"
+        "aexciter=level_in=1:level_out=1:amount=0.62:drive=1.38:blend=0.42:freq=4600:ceil=19800,"
         "asplit=2[vDry][vRef];"
         "[vRef]highpass=f=180,lowpass=f=11500,equalizer=f=2200:t=q:w=1.1:g=1.2,"
-        "pan=stereo|c0=0.22*c0|c1=-0.22*c0,adelay=7|7[vSide];"
+        "pan=stereo|c0=0.14*c0|c1=-0.14*c0,adelay=7|7[vSide];"
         "[vDry][vSide]amix=inputs=2:duration=first:normalize=0,"
-        "aecho=0.94:0.90:11|17:0.032|0.021,"
+        "aecho=0.90:0.86:11|23|37:0.048|0.028|0.014,"
         f"extrastereo=m={extrastereo_m},"
         "acompressor=threshold=-10dB:ratio=1.20:attack=15:release=160:makeup=0dB,"
         f"{apad_filter}[voice];"
@@ -440,7 +451,7 @@ def build_safe_mode_audio_filter_complex(
     atempo_val = max(0.5, min(2.0, round((1.0 / spd) / p["pitch_ratio"], 5)))
     apad_filter = f"apad=whole_dur={max(pad_target_dur + 0.35, 1.0):.3f}" if pad_target_dur > 0.2 else "apad=pad_dur=0.35"
     return _build_organic_room_and_voice_chain(
-        f"{voice_label}asetpts=PTS-STARTPTS,", out_label, p, atempo_val, apad_filter, 1.22, speech_gain_db, expected_voice_db
+        f"{voice_label}asetpts=PTS-STARTPTS,", out_label, p, atempo_val, apad_filter, 1.14, speech_gain_db, expected_voice_db
     )
 
 
@@ -472,7 +483,7 @@ def build_unified_audio_filter_complex(
     atempo_val = max(0.5, min(2.0, round((1.0 / spd) / p["pitch_ratio"], 5)))
     apad_filter = f"apad=whole_dur={max(pad_target_dur + 0.35, 1.0):.3f}" if pad_target_dur > 0.2 else "apad=pad_dur=0.35"
     return _build_organic_room_and_voice_chain(
-        f"{voice_label}{atrim_prefix}", out_label, p, atempo_val, apad_filter, 1.25, speech_gain_db, expected_voice_db
+        f"{voice_label}{atrim_prefix}", out_label, p, atempo_val, apad_filter, 1.16, speech_gain_db, expected_voice_db
     )
 
 class ProgressTracker:
@@ -1561,7 +1572,7 @@ def process_video(
 
     cam_meta: list[str] = []
     encode_preset = "faster"
-    b_adapt_mode = "1"
+    b_adapt_mode = "2"
     movflags_str = "+faststart"
 
     with tempfile.TemporaryDirectory() as temp_dir:
@@ -1607,7 +1618,7 @@ def process_video(
         ]
 
         x264_params = (
-            f"ref={job_profile['refs']}:bframes={job_profile['bframes']}:b-adapt={b_adapt_mode}:b-pyramid=normal:rc-lookahead=20:weightp=1:"
+            f"ref={job_profile['refs']}:bframes={job_profile['bframes']}:b-adapt={b_adapt_mode}:b-pyramid=normal:rc-lookahead=24:weightp=1:"
             f"psy-rd={job_profile['psy_rd']}:aq-mode={job_profile['aq_mode']}:aq-strength={job_profile['aq_strength']}:"
             f"deblock={job_profile['deblock']}:no-dct-decimate=1:no-fast-pskip=1:deadzone-inter=6:deadzone-intra=6:pbratio=1.12:"
             f"nal-hrd=none:force-cfr=1:"
