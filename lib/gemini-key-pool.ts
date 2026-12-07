@@ -4,6 +4,9 @@ import { getPacificDayInfo } from './pacific-time';
 export const CANDIDATE_MODELS = [
   'gemini-4-hydrogen',
   'gemini-3.1-flash-lite',
+  'gemini-3-flash-preview',
+  'gemini-2.5-flash',
+  'gemini-flash-latest',
 ];
 
 export interface GeminiKeySlot {
