@@ -29,6 +29,8 @@ export type CleanerStage =
 export interface CleanerProgressState {
   jobId: string;
   uploadId?: string;
+  originalFileName?: string;
+  outputFileName?: string;
   stage: CleanerStage;
   message: string;
   percent: number;
@@ -107,6 +109,66 @@ export function sanitizeVideoExtension(rawNameOrExt: string | null | undefined):
   return ALLOWED_VIDEO_EXTENSIONS.has(clean) ? clean : 'mp4';
 }
 
+export function buildCleanOutputFilename(rawOriginalName: string | null | undefined): string {
+  const trimmed = (rawOriginalName || '').trim();
+  if (!trimmed) return 'video_output_bersih.mp4';
+
+  const baseOnly = path.posix.basename(trimmed.replace(/\\/g, '/'));
+  const withoutExt = baseOnly.replace(/\.[^/.]+$/, '');
+  const withoutSuffix = withoutExt.replace(/_output_bersih$/i, '');
+  const safeBase = withoutSuffix
+    .replace(/[\x00-\x1f\x7f/\\?%*:|"<>]/g, '_')
+    .replace(/\s+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 100);
+
+  return `${safeBase || 'video'}_output_bersih.mp4`;
+}
+
+export function sanitizeDownloadFilename(
+  rawRequestedName: string | null | undefined,
+  fallbackOriginalName?: string | null
+): string {
+  const trimmed = (rawRequestedName || '').trim();
+  const isGenericFallback =
+    !trimmed ||
+    trimmed.toLowerCase() === 'video_output_bersih.mp4' ||
+    trimmed.toLowerCase() === 'video_output_bersih';
+
+  if (isGenericFallback && fallbackOriginalName) {
+    return buildCleanOutputFilename(fallbackOriginalName);
+  }
+
+  if (!trimmed) {
+    return 'video_output_bersih.mp4';
+  }
+
+  const baseOnly = path.posix.basename(trimmed.replace(/\\/g, '/'));
+  const cleaned = baseOnly
+    .replace(/[\x00-\x1f\x7f/\\?%*:|"<>]/g, '_')
+    .replace(/\s+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 120);
+
+  if (!cleaned) {
+    return fallbackOriginalName
+      ? buildCleanOutputFilename(fallbackOriginalName)
+      : 'video_output_bersih.mp4';
+  }
+
+  return cleaned.toLowerCase().endsWith('.mp4') ? cleaned : `${cleaned}.mp4`;
+}
+
+export function buildContentDispositionHeader(isInline: boolean, safeFilename: string): string {
+  const type = isInline ? 'inline' : 'attachment';
+  const asciiFallback =
+    safeFilename
+      .replace(/[^\x20-\x7e]/g, '_')
+      .replace(/["\\]/g, '_') || 'video_output_bersih.mp4';
+  const encodedUtf8 = encodeURIComponent(safeFilename);
+  return `${type}; filename="${asciiFallback}"; filename*=UTF-8''${encodedUtf8}`;
+}
+
 export function resolveConfinedTmpPath(fileNameOrRel: string): string {
   const baseDir = path.resolve(os.tmpdir());
   const cleanName = path.basename(fileNameOrRel);
@@ -156,6 +218,18 @@ export async function writeUploadMeta(meta: UploadedVideoMeta): Promise<void> {
     try {
       await fs.unlink(tmpPath);
     } catch {}
+  }
+}
+
+export async function readUploadMetaRaw(uploadId: string): Promise<Partial<UploadedVideoMeta> | null> {
+  const safeId = sanitizeJobId(uploadId);
+  if (!safeId) return null;
+  const metaPath = getUploadMetaPath(safeId);
+  try {
+    const raw = await fs.readFile(metaPath, 'utf8');
+    return JSON.parse(raw) as Partial<UploadedVideoMeta>;
+  } catch {
+    return null;
   }
 }
 

@@ -602,6 +602,7 @@ export const MetaCleanerPro: React.FC = () => {
   const [displayedPercent, setDisplayedPercent] = useState<number>(0);
   const [serverDownloadUrl, setServerDownloadUrl] = useState<string | null>(null);
   const [lastJobId, setLastJobId] = useState<string | null>(null);
+  const [restoredFileName, setRestoredFileName] = useState<string | null>(null);
   const [supportsNativeShare, setSupportsNativeShare] = useState(false);
   const [networkWarning, setNetworkWarning] = useState<string | null>(null);
   const [autoCleanExpiresAt, setAutoCleanExpiresAt] = useState<string | null>(null);
@@ -1305,6 +1306,7 @@ export const MetaCleanerPro: React.FC = () => {
     if (previewUrlAfter?.startsWith('blob:')) URL.revokeObjectURL(previewUrlAfter);
 
     setCurrentFile(file);
+    setRestoredFileName(null);
     setProcessedBlob(null);
     setPreviewUrlAfter(null);
     setServerDownloadUrl(null);
@@ -1457,8 +1459,11 @@ export const MetaCleanerPro: React.FC = () => {
 
       let currentJobId = opts.jobId;
       let currentUploadId = opts.uploadId || serverUploadIdRef.current || undefined;
-      const baseName = opts.fileName.replace(/\.[^/.]+$/, '');
-      const outputFileName = `${baseName}_output_bersih.mp4`;
+      const initialCleanBase = opts.fileName
+        .replace(/\.[^/.]+$/, '')
+        .replace(/_output_bersih$/i, '')
+        .trim();
+      const outputFileName = `${initialCleanBase || 'video'}_output_bersih.mp4`;
       const sourceByteLength = opts.sourceByteLength ?? currentFileRef.current?.size ?? 0;
       let maxUiPercent = opts.initialState?.percent || 0;
       let recoveryCount = 0;
@@ -1908,23 +1913,45 @@ export const MetaCleanerPro: React.FC = () => {
         }
 
         const expiresAtIso = finalState.expiresAt || new Date(Date.now() + 5 * 60 * 1000).toISOString();
-        const inlineStreamUrl = `/api/meta-cleaner/download?jobId=${encodeURIComponent(currentJobId)}&inline=1&t=${Date.now()}`;
-        const downloadAttachmentUrl = `/api/meta-cleaner/download?jobId=${encodeURIComponent(currentJobId)}&filename=${encodeURIComponent(outputFileName)}`;
+        const finalOriginalName =
+          finalState.originalFileName ||
+          (opts.fileName && opts.fileName !== 'video_output_bersih.mp4' ? opts.fileName : undefined);
+        const finalBaseName = finalOriginalName
+          ? finalOriginalName
+              .replace(/\.[^/.]+$/, '')
+              .replace(/_output_bersih$/i, '')
+              .trim()
+          : '';
+        const resolvedOutputFileName =
+          finalState.outputFileName ||
+          (finalBaseName ? `${finalBaseName}_output_bersih.mp4` : outputFileName);
+
+        const inlineStreamUrl = `/api/meta-cleaner/download?jobId=${encodeURIComponent(currentJobId)}&inline=1&filename=${encodeURIComponent(resolvedOutputFileName)}&t=${Date.now()}`;
+        const downloadAttachmentUrl = `/api/meta-cleaner/download?jobId=${encodeURIComponent(currentJobId)}&filename=${encodeURIComponent(resolvedOutputFileName)}`;
 
         // Publish download & completion state immediately before optional probe / optional RAM caching
         setLastJobId(currentJobId);
+        if (finalOriginalName) {
+          setRestoredFileName(finalOriginalName);
+        }
         setServerDownloadUrl(downloadAttachmentUrl);
         setPreviewUrlAfter(inlineStreamUrl);
         setAutoCleanExpiresAt(expiresAtIso);
         setIsServerCleanedUp(false);
         setNetworkWarning(null);
-        setCloudProgress({ ...finalState, stage: 'completed', percent: 100 });
+        setCloudProgress({
+          ...finalState,
+          originalFileName: finalState.originalFileName || finalOriginalName,
+          outputFileName: resolvedOutputFileName,
+          stage: 'completed',
+          percent: 100,
+        });
         setDisplayedPercent(100);
         setProgressText('SELESAI 100%');
 
         if (downloadHeaderVerified) {
           setProgressText('AUDIT FORENSIK SERVER (99%)...');
-          await runExternalProbe({ jobId: currentJobId, filename: outputFileName }, 'after');
+          await runExternalProbe({ jobId: currentJobId, filename: resolvedOutputFileName }, 'after');
           if (abortPollingRef.current) return;
           setProgressText('SELESAI 100%');
         }
@@ -2045,16 +2072,32 @@ export const MetaCleanerPro: React.FC = () => {
           return;
         }
 
-        const recoveredName = parsed.fileName || 'video_output_bersih.mp4';
-        const outName = parsed.fileName
-          ? `${parsed.fileName.replace(/\.[^/.]+$/, '')}_output_bersih.mp4`
-          : 'video_output_bersih.mp4';
+        const persistedOriginal =
+          parsed.fileName && parsed.fileName !== 'video_output_bersih.mp4'
+            ? parsed.fileName
+            : undefined;
+        const resolvedOriginalName = persistedOriginal || pData.originalFileName;
+        const recoveredName = resolvedOriginalName || 'video_output_bersih.mp4';
+        const restoredBase = resolvedOriginalName
+          ? resolvedOriginalName
+              .replace(/\.[^/.]+$/, '')
+              .replace(/_output_bersih$/i, '')
+              .trim()
+          : '';
+        const outName =
+          pData.outputFileName ||
+          (restoredBase ? `${restoredBase}_output_bersih.mp4` : 'video_output_bersih.mp4');
 
         setLastJobId(parsed.jobId);
+        if (resolvedOriginalName) setRestoredFileName(resolvedOriginalName);
         if (parsed.uploadId) setServerUploadId(parsed.uploadId);
         if (parsed.cameraProfile) setCameraProfile(parsed.cameraProfile);
         if (typeof parsed.upscale1080p === 'boolean') setUpscale1080p(parsed.upscale1080p);
-        setCloudProgress(pData);
+        setCloudProgress({
+          ...pData,
+          originalFileName: resolvedOriginalName,
+          outputFileName: outName,
+        });
 
         if (pData.resultReady || (pData.stage === 'completed' && Boolean(pData.downloadUrl))) {
           setAutoCleanExpiresAt(pData.expiresAt || new Date(Date.now() + 5 * 60 * 1000).toISOString());
@@ -2063,7 +2106,7 @@ export const MetaCleanerPro: React.FC = () => {
             `/api/meta-cleaner/download?jobId=${encodeURIComponent(parsed.jobId)}&filename=${encodeURIComponent(outName)}`
           );
           setPreviewUrlAfter(
-            `/api/meta-cleaner/download?jobId=${encodeURIComponent(parsed.jobId)}&inline=1&t=${Date.now()}`
+            `/api/meta-cleaner/download?jobId=${encodeURIComponent(parsed.jobId)}&inline=1&filename=${encodeURIComponent(outName)}&t=${Date.now()}`
           );
           setProgressText('SELESAI 100%');
           setDisplayedPercent(100);
@@ -2201,8 +2244,21 @@ export const MetaCleanerPro: React.FC = () => {
     }
   };
 
-  const getOutputFileName = () =>
-    `${currentFile ? currentFile.name.replace(/\.[^/.]+$/, '') : 'video'}_output_bersih.mp4`;
+  const getOutputFileName = () => {
+    if (cloudProgress?.outputFileName) {
+      return cloudProgress.outputFileName;
+    }
+    const candidateName =
+      currentFile?.name || cloudProgress?.originalFileName || restoredFileName;
+    if (!candidateName || candidateName === 'video_output_bersih.mp4') {
+      return 'video_output_bersih.mp4';
+    }
+    const cleanBase = candidateName
+      .replace(/\.[^/.]+$/, '')
+      .replace(/_output_bersih$/i, '')
+      .trim();
+    return `${cleanBase || 'video'}_output_bersih.mp4`;
+  };
 
   const downloadFromMemoryBlob = () => {
     if (!processedBlob) return;

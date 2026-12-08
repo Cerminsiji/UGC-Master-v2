@@ -12,6 +12,7 @@ import {
   META_CLEANER_AUTO_CLEAN_MS,
   META_CLEANER_UPLOAD_IDLE_MS,
   activeMetaCleanerJobs,
+  buildCleanOutputFilename,
   cleanupJobArtifacts,
   findUploadedFile,
   getProgressFilePath,
@@ -1280,7 +1281,11 @@ interface CleanerJobResult {
   ttlSeconds: number;
 }
 
-function scheduleAutoCleanTimer(jobId: string, uploadId?: string): {
+function scheduleAutoCleanTimer(
+  jobId: string,
+  uploadId?: string,
+  originalFileName?: string
+): {
   downloadUrl: string;
   completedAt: string;
   expiresAt: string;
@@ -1290,6 +1295,7 @@ function scheduleAutoCleanTimer(jobId: string, uploadId?: string): {
   const completedAt = new Date(now).toISOString();
   const expiresAt = new Date(now + META_CLEANER_AUTO_CLEAN_MS).toISOString();
   const ttlSeconds = Math.round(META_CLEANER_AUTO_CLEAN_MS / 1000);
+  const resolvedOutputName = buildCleanOutputFilename(originalFileName);
 
   if (uploadId) {
     void setUploadAutoCleanDeadline(uploadId, META_CLEANER_AUTO_CLEAN_MS);
@@ -1303,7 +1309,7 @@ function scheduleAutoCleanTimer(jobId: string, uploadId?: string): {
   }, META_CLEANER_AUTO_CLEAN_MS);
 
   return {
-    downloadUrl: `/api/meta-cleaner/download?jobId=${encodeURIComponent(jobId)}`,
+    downloadUrl: `/api/meta-cleaner/download?jobId=${encodeURIComponent(jobId)}&filename=${encodeURIComponent(resolvedOutputName)}`,
     completedAt,
     expiresAt,
     ttlSeconds,
@@ -1313,19 +1319,21 @@ function scheduleAutoCleanTimer(jobId: string, uploadId?: string): {
 async function persistCleanedResultForDownload(
   jobId: string,
   cleanedBuffer: Buffer,
-  uploadId?: string
+  uploadId?: string,
+  originalFileName?: string
 ): Promise<{ downloadUrl: string; completedAt: string; expiresAt: string; ttlSeconds: number }> {
   const resultPath = getResultFilePath(jobId);
   const tmpPath = `${resultPath}.tmp.${process.pid}.${Date.now()}`;
   await fs.writeFile(tmpPath, cleanedBuffer);
   await fs.rename(tmpPath, resultPath);
-  return scheduleAutoCleanTimer(jobId, uploadId);
+  return scheduleAutoCleanTimer(jobId, uploadId, originalFileName);
 }
 
 async function persistCleanedFileForDownload(
   jobId: string,
   sourcePath: string,
-  uploadId?: string
+  uploadId?: string,
+  originalFileName?: string
 ): Promise<{ downloadUrl: string; completedAt: string; expiresAt: string; ttlSeconds: number }> {
   const resultPath = getResultFilePath(jobId);
   try {
@@ -1336,7 +1344,7 @@ async function persistCleanedFileForDownload(
     await fs.rename(tmpPath, resultPath);
     await fs.unlink(sourcePath).catch(() => {});
   }
-  return scheduleAutoCleanTimer(jobId, uploadId);
+  return scheduleAutoCleanTimer(jobId, uploadId, originalFileName);
 }
 
 async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobResult> {
@@ -1398,9 +1406,12 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
         const statPy = await fs.stat(outputPath).catch(() => null);
         if (statPy && statPy.size > 16384) {
           const existingBeforePersist = await readProgressSafe(activeJobId);
+          const resolvedOutputFileName = buildCleanOutputFilename(originalName);
           await writeProgressAtomic({
             ...(existingBeforePersist || nodeProgressState),
             uploadId,
+            originalFileName: originalName,
+            outputFileName: resolvedOutputFileName,
             stage: 'binary_sanitize',
             percent: Math.max(existingBeforePersist?.percent || 97, 98),
             message: 'Memverifikasi integritas atom MP4 & menyiapkan download aman...',
@@ -1417,7 +1428,12 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
 
           if (!returnBuffer) {
             // Python already ran sanitize_binary_boxes_in_place + verify_cleaned_output; persist directly without Node RAM re-read
-            persisted = await persistCleanedFileForDownload(activeJobId, outputPath, uploadId);
+            persisted = await persistCleanedFileForDownload(
+              activeJobId,
+              outputPath,
+              uploadId,
+              originalName
+            );
           } else {
             const rawCleanedBuffer = await fs.readFile(outputPath);
             cleanedBuffer = neutralizeContainerMetadataInPlace(rawCleanedBuffer);
@@ -1426,7 +1442,8 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
             persisted = await persistCleanedResultForDownload(
               activeJobId,
               cleanedBuffer,
-              uploadId
+              uploadId,
+              originalName
             );
           }
           const appliedFilter = 'strict_frame_by_frame_synthid_scrub + pass2_zero_sei_faststart';
@@ -1434,6 +1451,8 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
           await writeProgressAtomic({
             ...(await readProgressSafe(activeJobId) || nodeProgressState),
             uploadId,
+            originalFileName: originalName,
+            outputFileName: resolvedOutputFileName,
             stage: 'binary_sanitize',
             percent: 99,
             message: 'File hasil terverifikasi di disk — menyelesaikan status job...',
@@ -1443,6 +1462,8 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
           await writeProgressAtomic({
             ...(existingPyProgress || nodeProgressState),
             uploadId,
+            originalFileName: originalName,
+            outputFileName: resolvedOutputFileName,
             stage: 'completed',
             percent: 100,
             resultReady: true,
@@ -2519,7 +2540,12 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
       nodeProgressState.percent = Math.max(nodeProgressState.percent || 0, 97);
       nodeProgressState.message = 'Memverifikasi integritas atom MOOV/MDAT & menulis file akhir...';
       await writeProgressAtomic(nodeProgressState);
-      persisted = await persistCleanedFileForDownload(activeJobId, outputPath, uploadId);
+      persisted = await persistCleanedFileForDownload(
+        activeJobId,
+        outputPath,
+        uploadId,
+        originalName
+      );
     } else {
       const rawCleanedBuffer = await fs.readFile(outputPath);
       cleanedBuffer = neutralizeContainerMetadataInPlace(rawCleanedBuffer);
@@ -2531,11 +2557,14 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
       persisted = await persistCleanedResultForDownload(
         activeJobId,
         cleanedBuffer,
-        uploadId
+        uploadId,
+        originalName
       );
     }
 
     nodeProgressState.uploadId = uploadId;
+    nodeProgressState.originalFileName = originalName;
+    nodeProgressState.outputFileName = buildCleanOutputFilename(originalName);
     nodeProgressState.stage = 'completed';
     nodeProgressState.percent = 100;
     nodeProgressState.resultReady = true;
@@ -2844,6 +2873,9 @@ export async function POST(req: NextRequest) {
         if (!keepInputPath) {
           await fs.unlink(inputPath).catch(() => {});
         }
+        const dedupOutputName = buildCleanOutputFilename(
+          existingJob?.originalFileName || originalName
+        );
         return NextResponse.json(
           {
             success: true,
@@ -2851,8 +2883,10 @@ export async function POST(req: NextRequest) {
             deduplicated: true,
             jobId: activeJobId,
             uploadId: uploadId || existingJob?.uploadId || null,
+            originalFileName: existingJob?.originalFileName || originalName,
+            outputFileName: dedupOutputName,
             ttlSeconds: Math.round(META_CLEANER_AUTO_CLEAN_MS / 1000),
-            downloadUrl: `/api/meta-cleaner/download?jobId=${encodeURIComponent(activeJobId)}`,
+            downloadUrl: `/api/meta-cleaner/download?jobId=${encodeURIComponent(activeJobId)}&filename=${encodeURIComponent(dedupOutputName)}`,
           },
           {
             status: 202,
@@ -2866,9 +2900,12 @@ export async function POST(req: NextRequest) {
     }
 
     const nowIso = new Date().toISOString();
+    const expectedOutputName = buildCleanOutputFilename(originalName);
     const initialProgressState: CleanerProgressState = {
       jobId: activeJobId,
       uploadId,
+      originalFileName: originalName,
+      outputFileName: expectedOutputName,
       stage: 'probing',
       message: 'Menginisialisasi Cloud FFmpeg di server...',
       percent: 4,
@@ -2928,8 +2965,10 @@ export async function POST(req: NextRequest) {
           accepted: true,
           jobId: activeJobId,
           uploadId: uploadId || null,
+          originalFileName: originalName,
+          outputFileName: expectedOutputName,
           ttlSeconds: Math.round(META_CLEANER_AUTO_CLEAN_MS / 1000),
-          downloadUrl: `/api/meta-cleaner/download?jobId=${encodeURIComponent(activeJobId)}`,
+          downloadUrl: `/api/meta-cleaner/download?jobId=${encodeURIComponent(activeJobId)}&filename=${encodeURIComponent(expectedOutputName)}`,
         },
         {
           status: 202,

@@ -4,10 +4,13 @@ import * as fsSync from 'fs';
 import { Readable } from 'stream';
 import {
   META_CLEANER_AUTO_CLEAN_MS,
+  buildContentDispositionHeader,
   cleanupJobArtifacts,
   cleanupUploadArtifacts,
   getResultFilePath,
   readProgressSafe,
+  readUploadMetaRaw,
+  sanitizeDownloadFilename,
   sanitizeJobId,
   sweepDormantServerFiles,
   sweepExpiredMetaCleanerFiles,
@@ -15,14 +18,6 @@ import {
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-
-function sanitizeDownloadFilename(raw: string | null): string {
-  const cleaned = (raw || 'video_output_bersih.mp4')
-    .replace(/[\x00-\x1f\x7f/\\?%*:|"<>]/g, '_')
-    .replace(/\s+/g, '_')
-    .slice(0, 120);
-  return cleaned.toLowerCase().endsWith('.mp4') ? cleaned : `${cleaned}.mp4`;
-}
 
 export async function GET(req: NextRequest) {
   await sweepExpiredMetaCleanerFiles();
@@ -64,10 +59,18 @@ export async function GET(req: NextRequest) {
 
   const totalSize = stat.size;
   const isInline = url.searchParams.get('inline') === '1';
-  const safeFilename = sanitizeDownloadFilename(url.searchParams.get('filename'));
-  const disposition = isInline
-    ? `inline; filename="${safeFilename}"`
-    : `attachment; filename="${safeFilename}"`;
+  let fallbackOriginalName = progress?.outputFileName || progress?.originalFileName;
+  if (!fallbackOriginalName && progress?.uploadId) {
+    const uploadMeta = await readUploadMetaRaw(progress.uploadId);
+    if (uploadMeta?.filename) {
+      fallbackOriginalName = uploadMeta.filename;
+    }
+  }
+  const safeFilename = sanitizeDownloadFilename(
+    url.searchParams.get('filename'),
+    fallbackOriginalName
+  );
+  const disposition = buildContentDispositionHeader(isInline, safeFilename);
 
   const rangeHeader = req.headers.get('range');
   if (rangeHeader && rangeHeader.startsWith('bytes=')) {

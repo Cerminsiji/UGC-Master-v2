@@ -5,10 +5,12 @@ import {
   CleanerProgressState,
   META_CLEANER_AUTO_CLEAN_MS,
   activeMetaCleanerJobs,
+  buildCleanOutputFilename,
   cleanupJobArtifacts,
   getResultFilePath,
   isProcessAlive,
   readProgressSafe,
+  readUploadMetaRaw,
   sanitizeJobId,
   sweepExpiredMetaCleanerFiles,
   writeProgressAtomic,
@@ -113,12 +115,37 @@ async function reconcileStateWithDisk(jobId: string, opts?: { wakeAliveWorker?: 
     }
   } catch {}
 
+  let resolvedOriginalName = state.originalFileName;
+  if (!resolvedOriginalName && state.uploadId) {
+    const uploadMeta = await readUploadMetaRaw(state.uploadId);
+    if (uploadMeta?.filename) {
+      resolvedOriginalName = uploadMeta.filename;
+    }
+  }
+  const resolvedOutputName =
+    state.outputFileName ||
+    (resolvedOriginalName ? buildCleanOutputFilename(resolvedOriginalName) : undefined);
+
+  if (resolvedOriginalName && !state.originalFileName) {
+    state = {
+      ...state,
+      originalFileName: resolvedOriginalName,
+      outputFileName: resolvedOutputName,
+    };
+  }
+
+  const downloadUrlWithName = resolvedOutputName
+    ? `/api/meta-cleaner/download?jobId=${encodeURIComponent(jobId)}&filename=${encodeURIComponent(resolvedOutputName)}`
+    : `/api/meta-cleaner/download?jobId=${encodeURIComponent(jobId)}`;
+
   if (resultReady && state.stage !== 'completed') {
     const completedAt = state.completedAt || new Date().toISOString();
     const expiresAt =
       state.expiresAt || new Date(now + META_CLEANER_AUTO_CLEAN_MS).toISOString();
     state = {
       ...state,
+      originalFileName: resolvedOriginalName,
+      outputFileName: resolvedOutputName,
       stage: 'completed',
       missing: false,
       recoverable: false,
@@ -129,22 +156,24 @@ async function reconcileStateWithDisk(jobId: string, opts?: { wakeAliveWorker?: 
       ttlSeconds: Math.round(META_CLEANER_AUTO_CLEAN_MS / 1000),
       expired: false,
       outputSizeBytes: resultSize,
-      downloadUrl: `/api/meta-cleaner/download?jobId=${encodeURIComponent(jobId)}`,
+      downloadUrl: downloadUrlWithName,
       message: `Output siap (${(resultSize / (1024 * 1024)).toFixed(2)} MB) • Auto-Clean dalam 5 menit`,
       updatedAt: new Date().toISOString(),
     };
     await writeProgressAtomic(state);
   } else if (resultReady) {
+    const existingHasFilename = Boolean(state.downloadUrl && state.downloadUrl.includes('filename='));
     state = {
       ...state,
+      originalFileName: resolvedOriginalName,
+      outputFileName: resolvedOutputName,
       missing: false,
       recoverable: false,
       resultReady: true,
       expired: false,
       ttlSeconds: state.ttlSeconds || Math.round(META_CLEANER_AUTO_CLEAN_MS / 1000),
       outputSizeBytes: state.outputSizeBytes || resultSize,
-      downloadUrl:
-        state.downloadUrl || `/api/meta-cleaner/download?jobId=${encodeURIComponent(jobId)}`,
+      downloadUrl: existingHasFilename ? state.downloadUrl : downloadUrlWithName,
     };
   }
 
