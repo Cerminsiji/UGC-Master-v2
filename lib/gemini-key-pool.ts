@@ -3,19 +3,19 @@ import { getPacificDayInfo } from './pacific-time';
 // List of active supported Gemini models with automatic cascading fallback
 export const CANDIDATE_MODELS = [
   'gemini-4-hydrogen',
-  'gemini-3.1-flash-lite',
+  'gemini-3.5-flash-lite',
   'gemini-3-flash-preview',
-  'gemini-2.5-flash',
+  'gemini-3.1-flash-lite',
   'gemini-flash-latest',
 ];
 
 // Lightweight task routing: keeps gemini-4-hydrogen's 20 req/day/project Free Tier budget reserved for primary Vision/Storyboard generation
 export const LITE_FIRST_CANDIDATE_MODELS = [
+  'gemini-3.5-flash-lite',
   'gemini-3.1-flash-lite',
   'gemini-3-flash-preview',
   'gemini-flash-latest',
   'gemini-4-hydrogen',
-  'gemini-2.5-flash',
 ];
 
 export type GeminiModelTier = 'primary' | 'lite_first';

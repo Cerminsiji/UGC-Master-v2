@@ -216,7 +216,7 @@ export function classifyVisionFallbackReason(params: {
   }
 
   const has429 = errorCode === 429 || lower.includes('429') || lower.includes('quota') || lower.includes('resource_exhausted');
-  const has503 = errorCode === 503 || lower.includes('503') || lower.includes('high demand') || lower.includes('unavailable') || lower.includes('timeout');
+  const has503 = errorCode === 503 || errorCode === 504 || lower.includes('503') || lower.includes('504') || lower.includes('high demand') || lower.includes('unavailable') || lower.includes('timeout') || lower.includes('deadline');
 
   const ptReset = getPacificDayInfo();
 
