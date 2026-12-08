@@ -9,6 +9,17 @@ export const CANDIDATE_MODELS = [
   'gemini-flash-latest',
 ];
 
+// Lightweight task routing: keeps gemini-4-hydrogen's 20 req/day/project Free Tier budget reserved for primary Vision/Storyboard generation
+export const LITE_FIRST_CANDIDATE_MODELS = [
+  'gemini-3.1-flash-lite',
+  'gemini-3-flash-preview',
+  'gemini-flash-latest',
+  'gemini-4-hydrogen',
+  'gemini-2.5-flash',
+];
+
+export type GeminiModelTier = 'primary' | 'lite_first';
+
 export interface GeminiKeySlot {
   slotIndex: number; // 1-based slot number
   sourceName: string; // Env var name (never contains secret value)
@@ -112,6 +123,11 @@ export function getOrderedCandidateModels(baseModels: string[] = CANDIDATE_MODEL
   }
   overloaded.sort((a, b) => (state.modelOverloadUntil[a] || 0) - (state.modelOverloadUntil[b] || 0));
   return [...healthy, ...overloaded];
+}
+
+export function getCandidateModelsForTier(tier: GeminiModelTier = 'primary'): string[] {
+  const base = tier === 'lite_first' ? LITE_FIRST_CANDIDATE_MODELS : CANDIDATE_MODELS;
+  return getOrderedCandidateModels(base);
 }
 
 export function modelCooldownKey(fingerprint: string, model: string): string {

@@ -168,7 +168,8 @@ Format output JSON array of objects dengan field: type, formulaGroup, hookDialog
       'Anda adalah pakar UGC Viral Retention Strategist. Buat 10 variasi formula hook 3 detik yang sangat kontras, non-monoton, sesuai voice tone kreator dan Visual Continuity Bible, bebas klise "Stop scrolling" dan "3 alasan", serta mematuhi hukum fisika dunia nyata pada visualAction.',
       22000,
       allReferenceImages,
-      normalizedRoles
+      normalizedRoles,
+      { modelTier: 'lite_first', maxReferenceImages: visualBible ? 0 : 1 }
     );
     const parsedHooks = parseSafeJson<any[]>(rawText);
 

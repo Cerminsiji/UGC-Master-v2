@@ -37,8 +37,8 @@ export function copyToClipboard(text: string): Promise<boolean> {
  */
 export function compressImageFileToDataUrl(
   file: File,
-  maxDim = 960,
-  quality = 0.86
+  maxDim = 800,
+  quality = 0.82
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -221,5 +221,60 @@ export async function postJsonWithRetry<T = any>(
   } catch {}
 
   return null;
+}
+
+const AUTO_DETECT_CACHE_STORAGE_KEY = 'ugc_autodetect_cache_v1';
+const AUTO_DETECT_CACHE_TTL_MS = 30 * 60 * 1000;
+
+function fnv1aHash(str: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    hash ^= str.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+export function buildAutoDetectCacheKey(input: string, referenceImages?: string[]): string {
+  const imgSig = Array.isArray(referenceImages)
+    ? referenceImages
+        .slice(0, 6)
+        .map((img) => `${img.length}:${img.slice(0, 48)}:${img.slice(-24)}`)
+        .join('|')
+    : '';
+  return `ad_${fnv1aHash(`${input.trim().toLowerCase()}::${imgSig}`)}`;
+}
+
+export function getCachedAutoDetectResult<T = any>(cacheKey: string): T | null {
+  if (typeof window === 'undefined' || !window.sessionStorage) return null;
+  try {
+    const raw = window.sessionStorage.getItem(AUTO_DETECT_CACHE_STORAGE_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, { ts: number; data: T }>;
+    const entry = map?.[cacheKey];
+    if (!entry || !entry.data) return null;
+    if (Date.now() - Number(entry.ts || 0) > AUTO_DETECT_CACHE_TTL_MS) {
+      delete map[cacheKey];
+      window.sessionStorage.setItem(AUTO_DETECT_CACHE_STORAGE_KEY, JSON.stringify(map));
+      return null;
+    }
+    return entry.data;
+  } catch {
+    return null;
+  }
+}
+
+export function setCachedAutoDetectResult<T = any>(cacheKey: string, data: T): void {
+  if (typeof window === 'undefined' || !window.sessionStorage || !data) return;
+  try {
+    const raw = window.sessionStorage.getItem(AUTO_DETECT_CACHE_STORAGE_KEY);
+    const map: Record<string, { ts: number; data: T }> = raw ? JSON.parse(raw) : {};
+    map[cacheKey] = { ts: Date.now(), data };
+    const entries = Object.entries(map).sort((a, b) => (b[1]?.ts || 0) - (a[1]?.ts || 0));
+    const trimmed = Object.fromEntries(entries.slice(0, 20));
+    window.sessionStorage.setItem(AUTO_DETECT_CACHE_STORAGE_KEY, JSON.stringify(trimmed));
+  } catch {
+    // Ignore storage quota errors
+  }
 }
 

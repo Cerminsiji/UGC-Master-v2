@@ -43,7 +43,13 @@ import {
   ExtendedPersonaOption
 } from '../data/categories';
 import { AIGenerateParams, AutoDetectResult, ReferenceRole, TalentKitPreset, UGCPersona } from '../types';
-import { postJsonWithRetry, filesToReferenceImages } from '../utils/helpers';
+import {
+  postJsonWithRetry,
+  filesToReferenceImages,
+  buildAutoDetectCacheKey,
+  getCachedAutoDetectResult,
+  setCachedAutoDetectResult,
+} from '../utils/helpers';
 import {
   heuristicAutoDetect,
   REFERENCE_ROLE_OPTIONS,
@@ -373,13 +379,29 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
     const extractedUrl = urlMatch ? urlMatch[0] : productUrl;
     if (extractedUrl) setProductUrl(extractedUrl);
 
+    const detectInputText = trimmedInput || productName;
+    const cacheKey = buildAutoDetectCacheKey(detectInputText, referenceImages);
+    type AutoDetectApiResponse = {
+      success?: boolean;
+      data?: AutoDetectResult;
+      source?: 'gemini' | 'smart-heuristic';
+      apiKeyPresent?: boolean;
+      configuredKeyCount?: number;
+      aiError?: string;
+      aiErrorCode?: number;
+      error?: string;
+    };
+    const cachedResponse = getCachedAutoDetectResult<AutoDetectApiResponse>(cacheKey);
+
     setIsDetecting(true);
     const isTikTok = extractedUrl?.toLowerCase().includes('tiktok');
     const isTokopedia = extractedUrl?.toLowerCase().includes('tokopedia') || extractedUrl?.toLowerCase().includes('tkp.me');
     const isShopee = extractedUrl?.toLowerCase().includes('shopee') || extractedUrl?.toLowerCase().includes('shope.ee');
 
     setDetectStep(
-      isTikTok
+      cachedResponse
+        ? '⚡ Memakai hasil deteksi produk tersimpan dari cache lokal (hemat kuota AI)...'
+        : isTikTok
         ? '🔍 Mengakses link affiliate TikTok Shop & scraping info produk...'
         : isTokopedia
         ? '🔍 Mengakses link Tokopedia & scraping info produk...'
@@ -400,26 +422,36 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
     }, 1400);
 
     try {
-      const resData = await postJsonWithRetry<{
-        success?: boolean;
-        data?: AutoDetectResult;
-        source?: 'gemini' | 'smart-heuristic';
-        apiKeyPresent?: boolean;
-        configuredKeyCount?: number;
-        aiError?: string;
-        aiErrorCode?: number;
-        error?: string;
-      }>(
-        '/api/auto-detect-product',
-        {
-          input: trimmedInput || productName,
-          referenceImages: referenceImages.length > 0 ? referenceImages : undefined,
-          referenceRoles: referenceImages.length > 0 ? referenceRoles : undefined,
-        }
-      );
+      const skipDetectForSingleShot =
+        shouldAutoGenerateAfterDetect &&
+        !urlMatch?.[0] &&
+        !productUrl.trim() &&
+        referenceImages.length > 0 &&
+        (productName.trim().length >= 3 || trimmedInput.length >= 6) &&
+        !cachedResponse;
+
+      const resData: AutoDetectApiResponse | null = skipDetectForSingleShot
+        ? null
+        : cachedResponse ||
+          (await postJsonWithRetry<AutoDetectApiResponse>(
+            '/api/auto-detect-product',
+            {
+              input: detectInputText,
+              referenceImages: referenceImages.length > 0 ? referenceImages : undefined,
+              referenceRoles: referenceImages.length > 0 ? referenceRoles : undefined,
+            }
+          ));
 
       clearTimeout(stepTimer1);
       clearTimeout(stepTimer2);
+
+      if (resData && resData.source === 'gemini' && resData.data && !cachedResponse) {
+        setCachedAutoDetectResult(cacheKey, {
+          success: true,
+          data: resData.data,
+          source: resData.source,
+        });
+      }
 
       if (resData?.source === 'smart-heuristic') {
         setDetectFallbackNotice(
@@ -438,9 +470,9 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
         resData && resData.data
           ? resData.data
           : (heuristicAutoDetect(
-              trimmedInput || productName,
+              detectInputText,
               extractedUrl || '',
-              trimmedInput || productName
+              detectInputText
             ) as unknown as AutoDetectResult);
 
       // Apply detected values

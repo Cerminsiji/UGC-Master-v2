@@ -154,7 +154,11 @@ ATURAN PALING KRUSIAL:
     const raw = await generateWithFallback(
       prompt,
       config,
-      'You are an expert Indonesian social media UGC copywriter. Create varied, non-monotonous viral captions strictly <= 150 characters with balanced platform + niche hashtags. Never truncate hashtags mid-word.'
+      'You are an expert Indonesian social media UGC copywriter. Create varied, non-monotonous viral captions strictly <= 150 characters with balanced platform + niche hashtags. Never truncate hashtags mid-word.',
+      20000,
+      undefined,
+      undefined,
+      { modelTier: 'lite_first', maxReferenceImages: 0 }
     );
 
     const parsed = parseSafeJson<any>(raw);

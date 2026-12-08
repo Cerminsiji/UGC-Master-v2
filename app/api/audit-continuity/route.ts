@@ -241,7 +241,8 @@ Jaga jumlah item \`repairs\` TEPAT ${scenes.length} buah sesuai urutan adegan.`;
       'You are an elite Film & UGC Continuity Supervisor. Audit every scene sequentially so Start Pose -> End Pose transitions, camera angles, lighting direction, and Visual Continuity Bible remain 100% locked across the entire timeline.',
       24000,
       allReferenceImages,
-      normalizedRoles
+      normalizedRoles,
+      { modelTier: 'lite_first', maxReferenceImages: 0 }
     );
 
     const parsed = parseSafeJson<any>(rawText);

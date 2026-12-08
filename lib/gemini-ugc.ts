@@ -3,6 +3,8 @@ import type { ReferenceRole } from '../types';
 import { REFERENCE_ROLE_OPTIONS } from './ugc-client-helpers';
 import {
   CANDIDATE_MODELS,
+  LITE_FIRST_CANDIDATE_MODELS,
+  type GeminiModelTier,
   type GeminiKeySlot,
   collectGeminiApiKeyPoolWithMeta,
   collectGeminiApiKeyPool,
@@ -11,6 +13,7 @@ import {
   markKeyCooldown,
   markModelOverloaded,
   getOrderedCandidateModels,
+  getCandidateModelsForTier,
   hasConfiguredGeminiKeys,
   getGeminiQuotaSummary,
   getGeminiPoolHealth,
@@ -19,6 +22,8 @@ import {
 export * from './ugc-client-helpers';
 export {
   CANDIDATE_MODELS,
+  LITE_FIRST_CANDIDATE_MODELS,
+  type GeminiModelTier,
   type GeminiKeySlot,
   collectGeminiApiKeyPoolWithMeta,
   collectGeminiApiKeyPool,
@@ -27,10 +32,16 @@ export {
   markKeyCooldown,
   markModelOverloaded,
   getOrderedCandidateModels,
+  getCandidateModelsForTier,
   hasConfiguredGeminiKeys,
   getGeminiQuotaSummary,
   getGeminiPoolHealth,
 };
+
+export interface GeminiExecutionOptions {
+  modelTier?: GeminiModelTier;
+  maxReferenceImages?: number;
+}
 
 export function getGeminiClientForKey(apiKey: string): GoogleGenAI {
   return new GoogleGenAI({
@@ -343,7 +354,8 @@ export async function executeGeminiContentsWithKeyRolling(
   contentsPayload: any,
   config: any,
   systemInstruction?: string,
-  timeoutMs = 22000
+  timeoutMs = 22000,
+  options?: GeminiExecutionOptions
 ): Promise<GeminiFallbackResult> {
   const { slots: allSlots, envGroups } = collectGeminiApiKeyPoolWithMeta();
   if (allSlots.length === 0) {
@@ -363,8 +375,9 @@ export async function executeGeminiContentsWithKeyRolling(
   let lastErrorCode: number | undefined;
   let initialKeySlot: number | undefined;
 
-  const orderedModels = getOrderedCandidateModels(CANDIDATE_MODELS);
-  const maxReadyKeysPerModel = Math.min(allSlots.length, Math.max(envGroups.length + 2, 8));
+  const modelTier = options?.modelTier || 'primary';
+  const orderedModels = getCandidateModelsForTier(modelTier);
+  const maxReadyKeysPerModel = Math.min(allSlots.length, Math.max(envGroups.length + 2, 6));
   let had503OrTimeout = false;
   let hadFatalBadRequest = false;
   const triedSlotFingerprintsWave1 = new Set<string>();
@@ -375,7 +388,7 @@ export async function executeGeminiContentsWithKeyRolling(
     const { readyKeys, cooledKeys } = getOrderedKeyPoolForModel(allSlots, model, true);
 
     const isLastModel = modelIdx === orderedModels.length - 1;
-    const perModelQueueCap = isLastModel ? maxReadyKeysPerModel : Math.min(4, maxReadyKeysPerModel);
+    const perModelQueueCap = isLastModel ? maxReadyKeysPerModel : Math.min(3, maxReadyKeysPerModel);
     const modelKeyQueue =
       readyKeys.length > 0
         ? readyKeys.slice(0, perModelQueueCap)
@@ -586,7 +599,7 @@ export async function executeGeminiContentsWithKeyRolling(
     const freshSlots = [...readyKeys, ...cooledKeys].filter(
       (s) => !triedSlotFingerprintsWave1.has(s.fingerprint)
     );
-    const rescueQueue = (freshSlots.length > 0 ? freshSlots : [...readyKeys, ...cooledKeys]).slice(0, 3);
+    const rescueQueue = (freshSlots.length > 0 ? freshSlots : [...readyKeys, ...cooledKeys]).slice(0, 2);
 
     if (rescueQueue.length > 0) {
       await new Promise((resolve) => setTimeout(resolve, 950 + Math.floor(Math.random() * 350)));
@@ -683,13 +696,45 @@ export async function executeGeminiContentsWithKeyRolling(
   };
 }
 
+function selectPriorityReferenceEntries(
+  referenceImages: string[],
+  referenceRoles: ReferenceRole[] | undefined,
+  maxCount: number
+): Array<{ imgStr: string; originalIndex: number; role: ReferenceRole }> {
+  if (maxCount <= 0 || !Array.isArray(referenceImages) || referenceImages.length === 0) {
+    return [];
+  }
+  const allEntries = referenceImages.slice(0, 6).map((imgStr, idx) => ({
+    imgStr,
+    originalIndex: idx,
+    role: referenceRoles?.[idx] || (idx === 0 ? 'product' : 'detail'),
+  }));
+  if (allEntries.length <= maxCount) {
+    return allEntries;
+  }
+
+  const pickedIndexes = new Set<number>();
+  const rolePriority: ReferenceRole[] = ['product', 'detail', 'talent', 'environment', 'style'];
+  for (const targetRole of rolePriority) {
+    if (pickedIndexes.size >= maxCount) break;
+    const match = allEntries.find((e) => e.role === targetRole && !pickedIndexes.has(e.originalIndex));
+    if (match) pickedIndexes.add(match.originalIndex);
+  }
+  for (const entry of allEntries) {
+    if (pickedIndexes.size >= maxCount) break;
+    pickedIndexes.add(entry.originalIndex);
+  }
+  return allEntries.filter((e) => pickedIndexes.has(e.originalIndex));
+}
+
 export async function generateWithFallbackDetailed(
   prompt: string,
   config: any,
   systemInstruction?: string,
   timeoutMs = 22000,
   referenceImages?: string[],
-  referenceRoles?: ReferenceRole[]
+  referenceRoles?: ReferenceRole[],
+  options?: GeminiExecutionOptions
 ): Promise<GeminiFallbackResult> {
   if (!hasConfiguredGeminiKeys()) {
     return {
@@ -707,10 +752,13 @@ export async function generateWithFallbackDetailed(
     { text: string } | { inlineData: { mimeType: string; data: string } }
   > = [];
 
-  if (Array.isArray(referenceImages) && referenceImages.length > 0) {
-    const sliced = referenceImages.slice(0, 6);
+  const maxImages =
+    typeof options?.maxReferenceImages === 'number' ? Math.max(0, options.maxReferenceImages) : 6;
+
+  if (maxImages > 0 && Array.isArray(referenceImages) && referenceImages.length > 0) {
+    const selectedEntries = selectPriorityReferenceEntries(referenceImages, referenceRoles, maxImages);
     const resolvedImages = await Promise.all(
-      sliced.map(async (imgStr) => {
+      selectedEntries.map(async ({ imgStr }) => {
         if (typeof imgStr !== 'string') return null;
         const trimmed = imgStr.trim();
         if (trimmed.startsWith('data:image/')) {
@@ -757,10 +805,12 @@ export async function generateWithFallbackDetailed(
 
     resolvedImages.forEach((imgData, idx) => {
       if (!imgData) return;
-      const role = referenceRoles?.[idx] || (idx === 0 ? 'product' : 'detail');
+      const entry = selectedEntries[idx];
+      const originalNum = (entry?.originalIndex ?? idx) + 1;
+      const role = entry?.role || (originalNum === 1 ? 'product' : 'detail');
       const roleMeta = REFERENCE_ROLE_OPTIONS.find((r) => r.value === role) || REFERENCE_ROLE_OPTIONS[0];
       multimodalParts.push({
-        text: `[Reference Image #${idx + 1} | Role: ${roleMeta.label} (${roleMeta.promptHint}) — INSPECT EVERY PIXEL: exact body silhouette, color palette, metallic accents, buttons/screens, and printed logo/text MUST match this image strictly.]`,
+        text: `[Reference Image #${originalNum} | Role: ${roleMeta.label} (${roleMeta.promptHint}) — INSPECT EVERY PIXEL: exact body silhouette, color palette, metallic accents, buttons/screens, and printed logo/text MUST match this image strictly.]`,
       });
       multimodalParts.push({
         inlineData: {
@@ -773,7 +823,7 @@ export async function generateWithFallbackDetailed(
     if (typeof window === 'undefined') {
       const resolvedCount = resolvedImages.filter(Boolean).length;
       console.info(
-        `[Gemini Multimodal] Incoming referenceImages=${sliced.length}, decodedInlineParts=${resolvedCount}, roles=${JSON.stringify(referenceRoles?.slice(0, sliced.length) || [])}`
+        `[Gemini Multimodal] Incoming referenceImages=${referenceImages.length}, selected=${selectedEntries.length}/${maxImages}, decodedInlineParts=${resolvedCount}, tier=${options?.modelTier || 'primary'}`
       );
     }
   }
@@ -787,7 +837,8 @@ export async function generateWithFallbackDetailed(
     contentsPayload,
     config,
     systemInstruction,
-    Math.max(timeoutMs, 22000)
+    Math.max(timeoutMs, 22000),
+    options
   );
 }
 
@@ -799,7 +850,8 @@ export async function generateWithFallback(
   systemInstruction?: string,
   timeoutMs = 22000,
   referenceImages?: string[],
-  referenceRoles?: ReferenceRole[]
+  referenceRoles?: ReferenceRole[],
+  options?: GeminiExecutionOptions
 ): Promise<string | null> {
   const res = await generateWithFallbackDetailed(
     prompt,
@@ -807,7 +859,8 @@ export async function generateWithFallback(
     systemInstruction,
     timeoutMs,
     referenceImages,
-    referenceRoles
+    referenceRoles,
+    options
   );
   return res.text;
 }
@@ -833,13 +886,15 @@ export async function generateWithMultimodalParts(
   parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }>,
   config: any,
   systemInstruction?: string,
-  timeoutMs = 35000
+  timeoutMs = 35000,
+  options?: GeminiExecutionOptions
 ): Promise<string | null> {
   const res = await executeGeminiContentsWithKeyRolling(
     { role: 'user', parts },
     config,
     systemInstruction,
-    Math.max(timeoutMs, 25000)
+    Math.max(timeoutMs, 25000),
+    options
   );
   return res.text;
 }
@@ -848,13 +903,15 @@ export async function generateWithMultimodalPartsDetailed(
   parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }>,
   config: any,
   systemInstruction?: string,
-  timeoutMs = 35000
+  timeoutMs = 35000,
+  options?: GeminiExecutionOptions
 ): Promise<GeminiFallbackResult> {
   return await executeGeminiContentsWithKeyRolling(
     { role: 'user', parts },
     config,
     systemInstruction,
-    Math.max(timeoutMs, 25000)
+    Math.max(timeoutMs, 25000),
+    options
   );
 }
 

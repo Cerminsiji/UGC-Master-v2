@@ -168,7 +168,7 @@ ${JSON.stringify(currentScenesCompact, null, 2)}
 6. Caption maksimal 150 karakter termasuk hashtag relevan.`;
 
     const config = {
-      thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
+      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
       responseMimeType: 'application/json',
       responseSchema: {
         type: Type.OBJECT,
@@ -278,7 +278,8 @@ ${JSON.stringify(currentScenesCompact, null, 2)}
       systemPrompt,
       28000,
       allReferenceImages,
-      normalizedRoles
+      normalizedRoles,
+      { modelTier: 'lite_first', maxReferenceImages: 2 }
     );
 
     const parsed = parseSafeJson<any>(aiResult.text);

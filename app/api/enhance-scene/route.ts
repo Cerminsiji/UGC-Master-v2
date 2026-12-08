@@ -247,7 +247,8 @@ Tulis ulang adegan ini dalam format JSON yang ditingkatkan dan menyatu kuat deng
       'You are an elite UGC Creative Director. When polishing a specific scene, you strictly preserve the Visual Continuity Bible (exact packaging colors, label text, talent appearance, unified lighting), reference image roles, narrative continuity, and physical laws.',
       22000,
       allReferenceImages,
-      normalizedRoles
+      normalizedRoles,
+      { modelTier: 'lite_first', maxReferenceImages: visualBible ? 0 : 1 }
     );
     const parsedScene = parseSafeJson<any>(rawText);
 

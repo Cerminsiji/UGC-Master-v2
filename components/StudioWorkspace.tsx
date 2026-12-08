@@ -1633,7 +1633,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
         },
       });
 
-      let resData = await postJsonWithRetry<{
+      const resData = await postJsonWithRetry<{
         success?: boolean;
         data?: any;
         source?: 'gemini' | 'smart-template';
@@ -1659,25 +1659,6 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
         '/api/generate-storyboard',
         payloadToSend as unknown as Record<string, any>
       );
-
-      // Automatic 1x delayed retry if Gemini server hit a transient 503/Timeout traffic spike
-      const hitTransient503 =
-        resData?.source !== 'gemini' &&
-        resData?.apiKeyPresent !== false &&
-        !resData?.imagesStrippedInTransport &&
-        (resData?.aiErrorCode === 503 ||
-          /503|high demand|unavailable|timeout/i.test(String(resData?.aiError || '')));
-      if (hitTransient503) {
-        showToast('⏳ Server AI sedang padat (503), mencoba jalur model/key cadangan...');
-        await new Promise((r) => setTimeout(r, 2400));
-        const retryRes = await postJsonWithRetry<typeof resData>(
-          '/api/generate-storyboard',
-          payloadToSend as unknown as Record<string, any>
-        );
-        if (retryRes) {
-          resData = retryRes;
-        }
-      }
 
       console.log('[Storyboard Debug] /api/generate-storyboard response check:', {
         success: Boolean(resData?.success),
@@ -2037,7 +2018,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
         scenes: currentProject.scenes,
         productName: currentProject.productName || 'Produk Unggulan',
         visualBible: currentProject.visualBible,
-        referenceImages: refs,
+        referenceImages: currentProject.visualBible ? undefined : refs,
         referenceRoles: currentProject.referenceRoles,
         persona: currentProject.persona,
         tone: currentProject.tone,

@@ -490,7 +490,8 @@ Kembalikan JSON sesuai skema.`;
       'You are an elite TikTok Viral Dance Choreographer & Video Director. Create energetic, beat-synced pure visual dance storyboards locked to attached visual references, Visual Continuity Bible, and Seamless Loop framing with ZERO floating text overlays and ZERO voiceover dialogue.',
       22000,
       allReferenceImages,
-      normalizedRoles
+      normalizedRoles,
+      { modelTier: 'lite_first', maxReferenceImages: visualBible ? 2 : 3 }
     );
 
     const parsed = parseSafeJson<any>(raw);

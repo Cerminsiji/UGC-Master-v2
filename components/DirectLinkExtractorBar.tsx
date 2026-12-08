@@ -23,7 +23,13 @@ import {
 } from 'lucide-react';
 import { AutoDetectResult, ReferenceRole } from '@/types';
 import { extractUrlFromInput } from '@/lib/link-extractor';
-import { postJsonWithRetry, filesToReferenceImages } from '@/utils/helpers';
+import {
+  postJsonWithRetry,
+  filesToReferenceImages,
+  buildAutoDetectCacheKey,
+  getCachedAutoDetectResult,
+  setCachedAutoDetectResult,
+} from '@/utils/helpers';
 import {
   heuristicAutoDetect,
   REFERENCE_ROLE_OPTIONS,
@@ -159,14 +165,30 @@ export function DirectLinkExtractorBar({
     setErrorMsg(null);
     setIsApplied(false);
 
-    const detectedUrl = extractUrlFromInput(raw) || raw;
+    const actualUrl = extractUrlFromInput(raw);
+    const detectedUrl = actualUrl || raw;
     const lower = detectedUrl.toLowerCase();
     const isTikTok = lower.includes('tiktok');
     const isTokopedia = lower.includes('tokopedia') || lower.includes('tkp.me');
     const isShopee = lower.includes('shopee') || lower.includes('shope.ee');
 
+    const cacheKey = buildAutoDetectCacheKey(raw, referenceImages);
+    type AutoDetectApiResponse = {
+      success?: boolean;
+      data?: AutoDetectResult;
+      source?: 'gemini' | 'smart-heuristic';
+      apiKeyPresent?: boolean;
+      configuredKeyCount?: number;
+      aiError?: string;
+      aiErrorCode?: number;
+      error?: string;
+    };
+    const cachedResponse = getCachedAutoDetectResult<AutoDetectApiResponse>(cacheKey);
+
     setExtractStep(
-      isTikTok
+      cachedResponse
+        ? '⚡ Mengambil hasil deteksi produk tersimpan dari cache lokal (hemat kuota AI)...'
+        : isTikTok
         ? '🔍 Mengakses shortlink TikTok Shop & mengambil data video/produk...'
         : isTokopedia
         ? '🔍 Mengakses Tokopedia Affiliate & scraping metadata produk...'
@@ -185,26 +207,33 @@ export function DirectLinkExtractorBar({
 
     try {
       setFallbackNotice(null);
-      const json = await postJsonWithRetry<{
-        success?: boolean;
-        data?: AutoDetectResult;
-        source?: 'gemini' | 'smart-heuristic';
-        apiKeyPresent?: boolean;
-        configuredKeyCount?: number;
-        aiError?: string;
-        aiErrorCode?: number;
-        error?: string;
-      }>(
-        '/api/auto-detect-product',
-        {
-          input: raw,
-          referenceImages: referenceImages.length > 0 ? referenceImages : undefined,
-          referenceRoles: referenceImages.length > 0 ? referenceRoles : undefined,
-        }
-      );
+
+      // Single-Shot Optimization: if user clicked Direct Generate with uploaded photos + product name text and NO marketplace URL to scrape, skip redundant /api/auto-detect-product call so Vision OCR runs once inside /api/generate-storyboard
+      const skipDetectForSingleShot =
+        shouldAutoGenerate && !actualUrl && referenceImages.length > 0 && raw.length >= 4 && !cachedResponse;
+
+      const json: AutoDetectApiResponse | null = skipDetectForSingleShot
+        ? null
+        : cachedResponse ||
+          (await postJsonWithRetry<AutoDetectApiResponse>(
+            '/api/auto-detect-product',
+            {
+              input: raw,
+              referenceImages: referenceImages.length > 0 ? referenceImages : undefined,
+              referenceRoles: referenceImages.length > 0 ? referenceRoles : undefined,
+            }
+          ));
 
       clearTimeout(timer1);
       clearTimeout(timer2);
+
+      if (json && json.source === 'gemini' && json.data && !cachedResponse) {
+        setCachedAutoDetectResult(cacheKey, {
+          success: true,
+          data: json.data,
+          source: json.source,
+        });
+      }
 
       if (json?.source === 'smart-heuristic') {
         setFallbackNotice(
@@ -222,7 +251,7 @@ export function DirectLinkExtractorBar({
       const baseResult: AutoDetectResult =
         json && json.data
           ? json.data
-          : (heuristicAutoDetect(raw, detectedUrl, raw) as unknown as AutoDetectResult);
+          : (heuristicAutoDetect(raw, actualUrl || '', raw) as unknown as AutoDetectResult);
 
       const apiRefs =
         Array.isArray(baseResult.referenceImages) && baseResult.referenceImages.length > 0

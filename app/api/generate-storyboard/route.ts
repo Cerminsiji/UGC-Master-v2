@@ -386,13 +386,20 @@ Checklist Kualitas Akhir:
       ? 'You are an adaptive, world-class Indonesian UGC Creative Director and AI Video Prompt Architect. Never rely on rigid repetitive templates. Analyze the user brief, goal, category, audience, and attached role-tagged reference images first to output a strategic creativeDirection, then craft realistic, cohesive, non-cliché scenes with framing composition and Physics Consistency Check (realistic mass inertia, biomechanical constraint adherence, solid contact, single-source indoor lighting, raw smartphone 30fps). Never use "Stop scrolling", "Jangan skip dulu", or "3 alasan". Return strictly valid JSON matching the schema.'
       : 'You are an adaptive Indonesian UGC Creative Director and AI Video Prompt Architect. Analyze the brief, goal, audience, and reference images first, then build a cohesive, creative, realistic storyboard with consistent visualBible and composition framing. Return strictly valid JSON matching the schema.';
 
+    const hasLockedVisualHints = Boolean(
+      String(inputExactLabelText || '').trim() &&
+        String(inputPackagingColors || '').trim() &&
+        String(inputProductShapeMaterial || '').trim()
+    );
+
     const aiResult = await generateWithFallbackDetailed(
       prompt,
       config,
       systemPrompt,
       28000,
       allReferenceImages,
-      normalizedRoles
+      normalizedRoles,
+      { modelTier: 'primary', maxReferenceImages: hasLockedVisualHints ? 2 : 4 }
     );
 
     const parsedData = parseSafeJson<any>(aiResult.text);
