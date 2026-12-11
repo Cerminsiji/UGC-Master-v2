@@ -469,9 +469,80 @@ function computeTargetDimensions(width = 0, height = 0, upscale1080p = true): [n
   return [evenW, evenH];
 }
 
+function computeWarpDimensions(width = 0, height = 0): [number, number] {
+  if (width < 64 || height < 64) return [720, 1280];
+  const evenW = Math.floor(width / 2) * 2;
+  const evenH = Math.floor(height / 2) * 2;
+  const shortSide = Math.min(evenW, evenH);
+  if (shortSide > 720) {
+    const scaleFactor = 720 / shortSide;
+    return [
+      Math.floor(Math.round(evenW * scaleFactor) / 2) * 2,
+      Math.floor(Math.round(evenH * scaleFactor) / 2) * 2,
+    ];
+  }
+  return [evenW, evenH];
+}
+
+async function generateZeroCropWarpMaps(
+  xmapPath: string,
+  ymapPath: string,
+  warpW: number,
+  warpH: number,
+  p: OrganicJobProfile
+): Promise<boolean> {
+  if (warpW < 64 || warpH < 64) return false;
+  const mw = warpW <= warpH ? 180 : 320;
+  const mh = warpW <= warpH ? 320 : 180;
+  const xExpr =
+    `clip(round((X/${mw - 1})*${warpW - 1}+${p.warpAx.toFixed(3)}*sin(PI*X/${mw - 1})*sin(PI*Y/${mh - 1})` +
+    `*(sin(2.3*PI*X/${mw - 1}+${p.warpPh1.toFixed(3)})+0.55*cos(3.1*PI*Y/${mh - 1}+${p.warpPh2.toFixed(3)}))),0,${warpW - 1})`;
+  const yExpr =
+    `clip(round((Y/${mh - 1})*${warpH - 1}+${p.warpAy.toFixed(3)}*sin(PI*X/${mw - 1})*sin(PI*Y/${mh - 1})` +
+    `*(cos(2.1*PI*Y/${mh - 1}+${p.warpPh3.toFixed(3)})+0.55*sin(2.9*PI*X/${mw - 1}+${p.warpPh4.toFixed(3)}))),0,${warpH - 1})`;
+
+  try {
+    await runFfmpeg(
+      [
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        `nullsrc=s=${mw}x${mh},format=gray16le`,
+        '-filter_complex',
+        `[0:v]split=2[gx][gy];[gx]geq=lum='${xExpr}',scale=${warpW}:${warpH}:flags=bicubic,format=gray16le[xm];[gy]geq=lum='${yExpr}',scale=${warpW}:${warpH}:flags=bicubic,format=gray16le[ym]`,
+        '-map',
+        '[xm]',
+        '-frames:v',
+        '1',
+        xmapPath,
+        '-map',
+        '[ym]',
+        '-frames:v',
+        '1',
+        ymapPath,
+      ],
+      10000
+    );
+    const [sx, sy] = await Promise.all([fs.stat(xmapPath).catch(() => null), fs.stat(ymapPath).catch(() => null)]);
+    if (sx && sy && sx.size > 1024 && sy.size > 1024) {
+      return true;
+    }
+  } catch {}
+  await fs.unlink(xmapPath).catch(() => {});
+  await fs.unlink(ymapPath).catch(() => {});
+  return false;
+}
+
 interface OrganicJobProfile {
   trimStart: number;
   speedPts: number;
+  warpAx: number;
+  warpAy: number;
+  warpPh1: number;
+  warpPh2: number;
+  warpPh3: number;
+  warpPh4: number;
   lensCx: number;
   lensCy: number;
   lensK1: number;
@@ -537,6 +608,8 @@ function generateOrganicJobProfile(
   humanizationPreset = 'full_human'
 ): OrganicJobProfile {
   const rotSign = crypto.randomInt(0, 2) === 0 ? -1 : 1;
+  const warpSignX = crypto.randomInt(0, 2) === 0 ? -1 : 1;
+  const warpSignY = crypto.randomInt(0, 2) === 0 ? -1 : 1;
   const speedPts =
     crypto.randomInt(0, 100) < 65 ? randFloat(0.942, 0.962, 4) : randFloat(1.034, 1.052, 4);
   const pitchChoice =
@@ -552,14 +625,20 @@ function generateOrganicJobProfile(
       ? randFloat(2.90, 3.40, 2)
       : randFloat(2.55, 2.95, 2);
   const noiseC = hasGrain ? randFloat(2.75, 3.35, 2) : randFloat(2.15, 2.65, 2);
-  const postNoiseY = hasGrain ? randFloat(4.25, 4.85, 2) : randFloat(3.85, 4.30, 2);
-  const postNoiseC = hasGrain ? randFloat(2.40, 2.95, 2) : randFloat(1.85, 2.35, 2);
+  const postNoiseY = hasGrain ? randFloat(4.85, 5.45, 2) : randFloat(4.30, 4.80, 2);
+  const postNoiseC = hasGrain ? randFloat(2.60, 3.15, 2) : randFloat(2.05, 2.55, 2);
 
   return {
-    trimStart: randFloat(0.05, 0.12, 3),
+    trimStart: randFloat(0.018, 0.036, 3),
     speedPts,
-    preResampleX: randFloat(1.046, 1.064, 3),
-    preResampleY: randFloat(1.018, 1.032, 3),
+    preResampleX: randFloat(1.032, 1.048, 3),
+    preResampleY: randFloat(1.012, 1.024, 3),
+    warpAx: Number((warpSignX * randFloat(3.4, isAgg ? 4.6 : 3.9, 2)).toFixed(2)),
+    warpAy: Number((warpSignY * randFloat(3.0, isAgg ? 4.2 : 3.5, 2)).toFixed(2)),
+    warpPh1: randFloat(0.15, 2.95, 3),
+    warpPh2: randFloat(0.15, 2.95, 3),
+    warpPh3: randFloat(0.15, 2.95, 3),
+    warpPh4: randFloat(0.15, 2.95, 3),
     lensCx: randFloat(0.478, 0.522, 3),
     lensCy: randFloat(0.478, 0.522, 3),
     lensK1: randFloat(-0.072, -0.048, 4),
@@ -575,7 +654,7 @@ function generateOrganicJobProfile(
     vignetteAngle: randFloat(0.076, 0.108, 3),
     chromaDx: crypto.randomInt(0, 2) === 0 ? -1 : 1,
     chromaDy: crypto.randomInt(0, 2) === 0 ? -1 : 1,
-    casStrength: randFloat(0.16, 0.23, 2),
+    casStrength: randFloat(0.12, 0.17, 2),
     noiseY,
     noiseC,
     postNoiseY,
@@ -652,7 +731,7 @@ function buildCadenceFinish(
 ): string {
   const baseFps = pulldownDetected && effectiveFps >= 18.0 ? effectiveFps : srcFps > 0 ? srcFps : 30.0;
   if (pulldownDetected || (baseFps >= 18.0 && baseFps < 28.5)) {
-    return `framerate=fps=${outFps}:interp_start=96:interp_end=160:scene=7.0`;
+    return `framerate=fps=${outFps}:interp_start=102:interp_end=154:scene=7.0`;
   }
   return `fps=${outFps}`;
 }
@@ -665,10 +744,16 @@ function buildSafeModeVideoFilter(
   pulldownDetected = false,
   effectiveFps = 0,
   jobProfile?: OrganicJobProfile,
-  extraColorTail = ''
+  extraColorTail = '',
+  useRemap = false,
+  xmapIdx = 1,
+  ymapIdx = 2,
+  inLabel = '[0:v]',
+  outLabel = ''
 ): string {
   const p = jobProfile || generateOrganicJobProfile();
   const [targetW, targetH] = computeTargetDimensions(width, height, upscale1080p);
+  const [warpW, warpH] = computeWarpDimensions(width, height);
   const scaleStep =
     targetW >= 64 && targetH >= 64
       ? `scale=${targetW}:${targetH}:flags=bicubic+accurate_rnd:in_color_matrix=auto:out_color_matrix=bt709:out_range=tv`
@@ -678,29 +763,35 @@ function buildSafeModeVideoFilter(
   const { outFps, effSpeedPts } = resolveCadencePlan(srcFps, pulldownDetected, effectiveFps, p.speedPts, true);
   const finish = buildCadenceFinish(outFps, srcFps, pulldownDetected, effectiveFps);
 
-  return [
+  const preParts = [
     ...(prep ? [prep] : []),
     `setpts=${effSpeedPts}*(PTS-STARTPTS)`,
     finish,
     'format=yuv420p',
-    "tmix=frames=2:weights='0.86 0.14'",
+    'hqdn3d=1.3:0.9:1.8:1.3',
     `scale=w=trunc(iw*${p.preResampleX}/2)*2:h=trunc(ih*${p.preResampleY}/2)*2:flags=lanczos+accurate_rnd`,
-    `lenscorrection=cx=${p.lensCx}:cy=${p.lensCy}:k1=${(p.lensK1 * 0.85).toFixed(4)}:k2=${p.lensK2}`,
-    `rotate=a='${(p.rotBias * 0.85).toFixed(4)}+${(p.rotA1 * 0.85).toFixed(4)}*sin(t*${p.freq1})+${(p.rotA2 * 0.85).toFixed(4)}*cos(t*${p.freq2})+${(p.rotA3 * 0.85).toFixed(4)}*sin(t*${p.freq3})':bilinear=1:ow=iw:oh=ih`,
-    `crop=w=trunc(iw*${(p.cropRatio + 0.012).toFixed(3)}/2)*2:h=trunc(ih*${(p.cropRatio + 0.012).toFixed(3)}/2)*2:x='(iw-ow)/2+iw*(${(p.rotA1 * 0.65).toFixed(4)}*sin(t*${p.freq1})+${(p.rotA2 * 0.65).toFixed(4)}*cos(t*${p.freq2}))':y='(ih-oh)*0.54+ih*(${(p.rotA1 * 0.55).toFixed(4)}*cos(t*0.89)+${(p.rotA2 * 0.55).toFixed(4)}*sin(t*2.11))'`,
+  ];
+  let preStr = preParts.join(',');
+  if (useRemap) {
+    preStr += `,scale=${warpW}:${warpH}:flags=lanczos+accurate_rnd[vpre_s];[vpre_s][${xmapIdx}:v][${ymapIdx}:v]remap,format=yuv420p`;
+  } else if (warpW >= 64 && warpH >= 64) {
+    preStr += `,scale=${warpW}:${warpH}:flags=lanczos+accurate_rnd`;
+  }
+
+  const postParts = [
     `chromashift=cbh=${p.chromaDx}:cbv=${p.chromaDy}:crh=${-p.chromaDx}:crv=${-p.chromaDy}`,
-    `noise=c0s=${p.noiseY}:c1s=${p.noiseC}:c2s=${p.noiseC}:allf=t+u:all_seed=${p.seedVPre}`,
-    scaleStep,
-    'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv',
     `colorchannelmixer=rr=${p.wbR}:rg=-0.005:rb=-0.002:gr=-0.003:gg=${p.wbG}:gb=-0.002:br=-0.002:bg=-0.003:bb=${p.wbB}`,
     "curves=all='0/0 0.24/0.228 0.52/0.532 0.78/0.796 1/1'",
     `eq=contrast=${p.contrast}:brightness='0.0018*sin(t*0.79)+0.0011*cos(t*1.81)':saturation=${p.saturation}:gamma=${p.gamma}:eval=frame`,
-    `cas=strength=${p.casStrength}`,
-    'unsharp=3:3:0.28:3:3:0.12',
     ...(extraColorTail ? [extraColorTail] : []),
+    scaleStep,
+    'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv',
+    `cas=strength=${p.casStrength}`,
     `noise=c0s=${p.postNoiseY}:c1s=${p.postNoiseC}:c2s=${p.postNoiseC}:allf=t:all_seed=${p.seedVPost}`,
     'setsar=1',
-  ].join(',');
+  ];
+  const fullBody = `${preStr},${postParts.join(',')}`;
+  return useRemap || outLabel ? `${inLabel}${fullBody}${outLabel}` : fullBody;
 }
 
 function buildUnifiedVideoFilter(
@@ -712,7 +803,12 @@ function buildUnifiedVideoFilter(
   pulldownDetected = false,
   effectiveFps = 0,
   jobProfile?: OrganicJobProfile,
-  extraColorTail = ''
+  extraColorTail = '',
+  useRemap = false,
+  xmapIdx = 1,
+  ymapIdx = 2,
+  inLabel = '[0:v]',
+  outLabel = ''
 ): string {
   const p = jobProfile || generateOrganicJobProfile();
   const { outFps, effSpeedPts } = resolveCadencePlan(srcFps, pulldownDetected, effectiveFps, p.speedPts, false);
@@ -721,6 +817,7 @@ function buildUnifiedVideoFilter(
       ? `trim=start=${p.trimStart},setpts=${effSpeedPts}*(PTS-STARTPTS)`
       : `setpts=${effSpeedPts}*(PTS-STARTPTS)`;
   const [targetW, targetH] = computeTargetDimensions(width, height, upscale1080p);
+  const [warpW, warpH] = computeWarpDimensions(width, height);
   const scaleStep =
     targetW >= 64 && targetH >= 64
       ? `scale=${targetW}:${targetH}:flags=spline+accurate_rnd:in_color_matrix=auto:out_color_matrix=bt709:out_range=tv`
@@ -729,46 +826,50 @@ function buildUnifiedVideoFilter(
   const prep = buildCadencePrep(pulldownDetected, effectiveFps);
   const finish = buildCadenceFinish(outFps, srcFps, pulldownDetected, effectiveFps);
 
-  return [
+  const preParts = [
     ...(prep ? [prep] : []),
     trimPrefix,
     finish,
     'format=yuv420p',
-    "tmix=frames=2:weights='0.86 0.14'",
+    'hqdn3d=1.6:1.2:2.2:1.6',
     `scale=w=trunc(iw*${p.preResampleX}/2)*2:h=trunc(ih*${p.preResampleY}/2)*2:flags=lanczos+accurate_rnd`,
-    `lenscorrection=cx=${p.lensCx}:cy=${p.lensCy}:k1=${p.lensK1}:k2=${p.lensK2}`,
-    `rotate=a='${p.rotBias}+${p.rotA1}*sin(t*${p.freq1})+${p.rotA2}*cos(t*${p.freq2})+${p.rotA3}*sin(t*${p.freq3})':bilinear=1:ow=iw:oh=ih`,
-    `crop=w=trunc(iw*${p.cropRatio}/2)*2:h=trunc(ih*${p.cropRatio}/2)*2:x='(iw-ow)/2+iw*(${(p.rotA1 * 0.75).toFixed(4)}*sin(t*${p.freq1})+${(p.rotA2 * 0.72).toFixed(4)}*cos(t*${p.freq2})+${(p.rotA3 * 0.72).toFixed(4)}*sin(t*${p.freq3}))':y='(ih-oh)*0.54+ih*(${(p.rotA1 * 0.62).toFixed(4)}*cos(t*0.93)+${(p.rotA2 * 0.62).toFixed(4)}*sin(t*2.41)+${(p.rotA3 * 0.62).toFixed(4)}*cos(t*3.97))'`,
-    `vignette=angle=${p.vignetteAngle}:eval=init`,
+  ];
+  let preStr = preParts.join(',');
+  if (useRemap) {
+    preStr += `,scale=${warpW}:${warpH}:flags=lanczos+accurate_rnd[vpre_u];[vpre_u][${xmapIdx}:v][${ymapIdx}:v]remap,format=yuv420p`;
+  } else if (warpW >= 64 && warpH >= 64) {
+    preStr += `,scale=${warpW}:${warpH}:flags=lanczos+accurate_rnd`;
+  }
+
+  const postParts = [
     `chromashift=cbh=${p.chromaDx}:cbv=${p.chromaDy}:crh=${-p.chromaDx}:crv=${-p.chromaDy}`,
-    `noise=c0s=${p.noiseY}:c1s=${p.noiseC}:c2s=${p.noiseC}:allf=t+u:all_seed=${p.seedVPre}`,
-    scaleStep,
-    'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv',
     `colorchannelmixer=rr=${p.wbR}:rg=-0.006:rb=-0.002:gr=-0.003:gg=${p.wbG}:gb=-0.002:br=-0.003:bg=-0.004:bb=${p.wbB}`,
     "curves=all='0/0 0.24/0.228 0.52/0.532 0.78/0.796 1/1'",
-    `eq=contrast=${p.contrast}:brightness='0.0024*sin(t*0.85)+0.0014*cos(t*2.01)':saturation=${p.saturation}:gamma=${p.gamma}:eval=frame`,
-    `cas=strength=${p.casStrength}`,
-    'unsharp=5:5:0.36:3:3:0.18',
+    `eq=contrast=${p.contrast}:brightness='0.0022*sin(t*0.85)+0.0014*cos(t*2.01)':saturation=${p.saturation}:gamma=${p.gamma}:eval=frame`,
     ...(extraColorTail ? [extraColorTail] : []),
+    scaleStep,
+    'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv',
+    `cas=strength=${p.casStrength}`,
     `noise=c0s=${p.postNoiseY}:c1s=${p.postNoiseC}:c2s=${p.postNoiseC}:allf=t:all_seed=${p.seedVPost}`,
     'setsar=1',
-  ].join(',');
+  ];
+  const fullBody = `${preStr},${postParts.join(',')}`;
+  return useRemap || outLabel ? `${inLabel}${fullBody}${outLabel}` : fullBody;
 }
 
 /**
- * Multi-Domain Anti-SynthID & AI-TTS Audio Disruption Filtergraph V 3.5:
- * - True L/R stereo dual-mic field (11-18 dB Mid-Side gap, zero pseudo-stereo flag)
- * - 4.6-19.8kHz physical harmonic exciter + 3-tap room reflections + >14.2kHz mic air bed (pause floor <-40dB)
- * - 5-stage All-Pass phase scrambling + subtle STFT flanger dispersion + 0.89 anti-clipping ceiling
+ * Multi-Domain Anti-SynthID & AI-TTS Audio Disruption Filtergraph V 5.0:
+ * - True L/R stereo dual-mic field (12-20 dB Mid-Side gap, zero pseudo-stereo flag)
+ * - Calibrated >16.7kHz mic thermal air + quiet room floor (-39dB..-44dB, zero hiss flag)
  */
-function resolveAdaptiveAirParams(expectedVoiceDb = -22.0): { wAirAmp: number; airEqGain: number } {
-  if (expectedVoiceDb >= -19.5) {
-    return { wAirAmp: 0.0066, airEqGain: 8.2 };
+function resolveAdaptiveAirParams(expectedVoiceDb = -22.0): { wAirAmp: number; airEqGain: number; hpHz: number; eqHz: number } {
+  if (expectedVoiceDb >= -17.5) {
+    return { wAirAmp: 0.0066, airEqGain: 10.6, hpHz: 16100, eqHz: 17900 };
   }
-  if (expectedVoiceDb >= -23.5) {
-    return { wAirAmp: 0.0062, airEqGain: 8.0 };
+  if (expectedVoiceDb >= -20.8) {
+    return { wAirAmp: 0.0060, airEqGain: 10.2, hpHz: 16000, eqHz: 17900 };
   }
-  return { wAirAmp: 0.0056, airEqGain: 7.8 };
+  return { wAirAmp: 0.0056, airEqGain: 9.9, hpHz: 15900, eqHz: 17850 };
 }
 
 function buildOrganicRoomAndVoiceChain(
@@ -782,21 +883,21 @@ function buildOrganicRoomAndVoiceChain(
   expectedVoiceDb = -22.0
 ): string {
   const gainStep = Math.abs(speechGainDb) >= 0.4 ? `volume=${speechGainDb.toFixed(2)}dB,` : '';
-  const { wAirAmp, airEqGain } = resolveAdaptiveAirParams(expectedVoiceDb);
+  const { wAirAmp, airEqGain, hpHz, eqHz } = resolveAdaptiveAirParams(expectedVoiceDb);
   return [
-    `anoisesrc=color=pink:amplitude=0.00010:sample_rate=48000:seed=${p.seedL}[pL]`,
-    `anoisesrc=color=pink:amplitude=0.00010:sample_rate=48000:seed=${p.seedR}[pR]`,
-    `anoisesrc=color=brown:amplitude=0.00004:sample_rate=48000:seed=${p.seedB}[bRoom]`,
+    `anoisesrc=color=pink:amplitude=0.000008:sample_rate=48000:seed=${p.seedL}[pL]`,
+    `anoisesrc=color=pink:amplitude=0.000008:sample_rate=48000:seed=${p.seedR}[pR]`,
+    `anoisesrc=color=brown:amplitude=0.000004:sample_rate=48000:seed=${p.seedB}[bRoom]`,
     `anoisesrc=color=white:amplitude=${wAirAmp.toFixed(4)}:sample_rate=48000:seed=${p.seedAir}[wAirL]`,
     `anoisesrc=color=white:amplitude=${wAirAmp.toFixed(4)}:sample_rate=48000:seed=${p.seedAir + 731}[wAirR]`,
     '[bRoom]highpass=f=35:poles=2,lowpass=f=280,pan=stereo|c0=c0|c1=c0[bSt]',
-    `[wAirL][wAirR]amerge=inputs=2,highpass=f=14200:poles=2,lowpass=f=21500:poles=1,equalizer=f=17600:t=q:w=0.85:g=${airEqGain},adelay=0|3[airSt]`,
+    `[wAirL][wAirR]amerge=inputs=2,highpass=f=${hpHz}:poles=2,lowpass=f=21500:poles=1,equalizer=f=${eqHz}:t=q:w=1.1:g=${airEqGain},adelay=0|3[airSt]`,
     '[pL][pR]amerge=inputs=2,highpass=f=70,lowpass=f=19200,equalizer=f=450:t=q:w=0.8:g=-2.5[pinkSt]',
     '[pinkSt][bSt][airSt]amix=inputs=3:normalize=0,atrim=start=0.10,asetpts=PTS-STARTPTS,tremolo=f=0.29:d=0.14[room]',
-    `${voicePrefix}aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,${gainStep}asetrate=48000*${p.pitchRatio},aresample=48000,atempo=${atempoVal},highpass=f=85,equalizer=f=210:t=q:w=1.0:g=1.05,equalizer=f=460:t=q:w=1.1:g=-0.75,equalizer=f=2750:t=q:w=1.3:g=0.85,equalizer=f=6200:t=q:w=1.4:g=0.65,allpass=f=${p.apF1}:width_type=q:width=0.75,allpass=f=${p.apF2}:width_type=q:width=0.85,allpass=f=${p.apF3}:width_type=q:width=0.90,allpass=f=${p.apF4}:width_type=q:width=0.85,allpass=f=${p.apF5}:width_type=q:width=0.95,vibrato=f=${p.vibF}:d=${p.vibD},flanger=delay=1.1:depth=0.40:regen=0:width=32:speed=0.42:shape=triangular:phase=25,aexciter=level_in=1:level_out=1:amount=0.62:drive=1.38:blend=0.42:freq=4600:ceil=19800,asplit=2[vDry][vRef]`,
+    `${voicePrefix}aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,${gainStep}asetrate=48000*${p.pitchRatio},aresample=48000,atempo=${atempoVal},highpass=f=85,equalizer=f=210:t=q:w=1.0:g=1.05,equalizer=f=460:t=q:w=1.1:g=-0.75,equalizer=f=2750:t=q:w=1.3:g=0.85,equalizer=f=6200:t=q:w=1.4:g=0.65,allpass=f=${p.apF1}:width_type=q:width=0.75,allpass=f=${p.apF2}:width_type=q:width=0.85,allpass=f=${p.apF3}:width_type=q:width=0.90,allpass=f=${p.apF4}:width_type=q:width=0.85,allpass=f=${p.apF5}:width_type=q:width=0.95,vibrato=f=${p.vibF}:d=${p.vibD},flanger=delay=1.1:depth=0.40:regen=0:width=32:speed=0.42:shape=triangular:phase=25,aexciter=level_in=1:level_out=1:amount=0.65:drive=1.42:blend=0.45:freq=4600:ceil=19800,asplit=2[vDry][vRef]`,
     '[vRef]highpass=f=180,lowpass=f=11500,equalizer=f=2200:t=q:w=1.1:g=1.2,pan=stereo|c0=0.14*c0|c1=-0.14*c0,adelay=7|7[vSide]',
-    `[vDry][vSide]amix=inputs=2:duration=first:normalize=0,aecho=0.90:0.86:11|23|37:0.048|0.028|0.014,extrastereo=m=${extrastereoM},acompressor=threshold=-10dB:ratio=1.20:attack=15:release=160:makeup=0dB,${apadFilter}[voice]`,
-    `[voice][room]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,highpass=f=30:poles=2,alimiter=limit=0.89:level=0,atrim=start=0.02,asetpts=PTS-STARTPTS${outLabel}`,
+    `[vDry][vSide]amix=inputs=2:duration=first:normalize=0,aecho=0.96:0.94:9|19|29:0.032|0.018|0.009,extrastereo=m=${extrastereoM},acompressor=threshold=-12dB:ratio=1.22:attack=15:release=160:makeup=0dB,${apadFilter}[voice]`,
+    `[voice][room]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,highpass=f=30:poles=2,alimiter=limit=0.90:level=0,atrim=start=0.005,asetpts=PTS-STARTPTS${outLabel}`,
   ].join(';');
 }
 
@@ -839,7 +940,7 @@ function buildUnifiedAudioFilterComplex(
 ): string {
   const p = jobProfile || generateOrganicJobProfile();
   const spd = effectiveSpeedPts || p.speedPts;
-  const preTrim = Math.max(0, Number((p.trimStart - 0.02).toFixed(3)));
+  const preTrim = Math.max(0, Number((p.trimStart - 0.005).toFixed(3)));
   const canTrimAudio =
     durationSec > 2.0 && preTrim > 0 && (audioDurationSec <= 0 || audioDurationSec > preTrim + 0.15);
   const atrimPrefix = canTrimAudio ? `atrim=start=${preTrim},asetpts=PTS-STARTPTS,` : 'asetpts=PTS-STARTPTS,';
@@ -1377,6 +1478,8 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
   const nodeProgressState: CleanerProgressState = { ...initialProgressState };
   const scrambledInputPath = path.join(os.tmpdir(), `metacleaner_scrambled_${activeJobId}_${Date.now()}.mp4`);
   const pass0AudioWavPath = path.join(os.tmpdir(), `metacleaner_audio_${activeJobId}_${Date.now()}.wav`);
+  const warpXPath = path.join(os.tmpdir(), `metacleaner_wx_${activeJobId}_${Date.now()}.pgm`);
+  const warpYPath = path.join(os.tmpdir(), `metacleaner_wy_${activeJobId}_${Date.now()}.pgm`);
 
   try {
     // PRIMARY CLOUD ENGINE: Cloud Python FFmpeg Wrapper with Strict Frame-by-Frame Filtering
@@ -1666,10 +1769,10 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
           const meanDb = Number(vm[1]);
           if (Number.isFinite(meanDb)) {
             audioMeanDb = meanDb;
-            if (meanDb >= -42.0 && meanDb < -24.5) {
-              speechGainDb = Number(Math.min(14.0, -22.0 - meanDb).toFixed(2));
+            if (meanDb >= -42.0 && meanDb < -20.5) {
+              speechGainDb = Number(Math.min(14.0, -19.5 - meanDb).toFixed(2));
             } else if (meanDb > -18.5 && meanDb <= -1.0) {
-              speechGainDb = Number(Math.max(-10.0, -21.0 - meanDb).toFixed(2));
+              speechGainDb = Number(Math.max(-9.0, -19.5 - meanDb).toFixed(2));
             }
           }
         }
@@ -1733,9 +1836,17 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
         jobProfile.speedPts,
         isSafeMode
       );
+      const [warpW, warpH] = computeWarpDimensions(vidW, vidH);
+      const hasWarpMaps =
+        synthidScrambleMode !== 'off'
+          ? await generateZeroCropWarpMaps(warpXPath, warpYPath, warpW, warpH, jobProfile)
+          : false;
       const dynamicSynthIdVideoFilter = isAllInOne
-        ? buildUnifiedVideoFilter(vidW, vidH, probedDurationSec, shouldUpscale, srcFps, pulldownDetected, effectiveFps, jobProfile, extraColorTail)
-        : buildSafeModeVideoFilter(vidW, vidH, shouldUpscale, srcFps, pulldownDetected, effectiveFps, jobProfile, extraColorTail);
+        ? buildUnifiedVideoFilter(vidW, vidH, probedDurationSec, shouldUpscale, srcFps, pulldownDetected, effectiveFps, jobProfile, extraColorTail, hasWarpMaps, 1, 2, '[0:v]', hasWarpMaps ? '[vout]' : '')
+        : buildSafeModeVideoFilter(vidW, vidH, shouldUpscale, srcFps, pulldownDetected, effectiveFps, jobProfile, extraColorTail, hasWarpMaps, 1, 2, '[0:v]', hasWarpMaps ? '[vout]' : '');
+      const vFcNode = hasWarpMaps ? dynamicSynthIdVideoFilter : `[0:v]${dynamicSynthIdVideoFilter}[vout]`;
+      const warpInputArgs = hasWarpMaps ? ['-i', warpXPath, '-i', warpYPath] : [];
+      const audioInIdxNode = hasWarpMaps ? 3 : 1;
       const encodePreset = 'faster';
       const expectedOutDur =
         probedDurationSec > 0
@@ -1746,7 +1857,7 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
 
       if (isAllInOne) {
         serverLogs.push(
-          `[ALL-IN-ONE SINGLE PIPELINE V 2.6] ${pulldownDetected ? `Zero-Dup Pulldown (${effectiveFps}fps->${outFps}fps)` : `Crisp ${outFps}fps Zero-Ghosting (${srcFps || outFps}fps)`} + Warp + Calibrated CMOS Grain + AAC 192k 21.8kHz (CRF ${jobProfile.crf}, max ${maxrateK}, refs=${jobProfile.refs})...`
+          `[ALL-IN-ONE SINGLE PIPELINE V 5.0] ${pulldownDetected ? `Zero-Dup Pulldown (${effectiveFps}fps->${outFps}fps)` : `Crisp ${outFps}fps Zero-Ghosting (${srcFps || outFps}fps)`} + ${hasWarpMaps ? 'Zero-Crop Warp + ' : ''}Chromashift + CMOS Grain (CRF ${jobProfile.crf}, max ${maxrateK}, refs=${jobProfile.refs})...`
         );
 
         const langTag = cameraProfileField === 'neutral' ? 'und' : 'eng';
@@ -1801,7 +1912,7 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
           } catch {}
         }
 
-        const fullAudioVisualFilterComplex = `[0:v]${dynamicSynthIdVideoFilter}[vout];${aioAudioFc}`;
+        const fullAudioVisualFilterComplex = `${vFcNode};${aioAudioFc}`;
         const aioCommonTail = [
           '-dn',
           '-sn',
@@ -1865,14 +1976,15 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
                 CLOUD_FILTER_THREADS,
                 '-i',
                 effectiveInputPath,
+                ...warpInputArgs,
                 '-i',
                 pass0AudioWavPath,
                 '-filter_complex',
-                `[0:v]${dynamicSynthIdVideoFilter}[vout]`,
+                vFcNode,
                 '-map',
                 '[vout]',
                 '-map',
-                '1:a:0',
+                `${audioInIdxNode}:a:0`,
                 '-c:a',
                 'aac',
                 '-b:a',
@@ -1891,6 +2003,7 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
                 CLOUD_FILTER_THREADS,
                 '-i',
                 effectiveInputPath,
+                ...warpInputArgs,
                 '-filter_complex',
                 fullAudioVisualFilterComplex,
                 '-map',
@@ -1931,10 +2044,10 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
           CLOUD_FILTER_THREADS,
           '-i',
           effectiveInputPath,
-          '-map',
-          '0:v:0',
-          '-vf',
-          dynamicSynthIdVideoFilter,
+          ...warpInputArgs,
+          ...(hasWarpMaps
+            ? ['-filter_complex', vFcNode, '-map', '[vout]']
+            : ['-map', '0:v:0', '-vf', dynamicSynthIdVideoFilter]),
           '-an',
           ...aioCommonTail,
           '-brand',
@@ -2015,10 +2128,10 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
           CLOUD_FILTER_THREADS,
           '-i',
           effectiveInputPath,
-          '-map',
-          '0:v:0',
-          '-vf',
-          dynamicSynthIdVideoFilter,
+          ...warpInputArgs,
+          ...(hasWarpMaps
+            ? ['-filter_complex', vFcNode, '-map', '[vout]']
+            : ['-map', '0:v:0', '-vf', dynamicSynthIdVideoFilter]),
           '-r',
           String(outFps),
           '-fps_mode',
@@ -2109,7 +2222,7 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
           } catch {}
         }
 
-        const fullAudioVisualFilterComplex = `[0:v]${dynamicSynthIdVideoFilter}[vout];${safeAudioFc}`;
+        const fullAudioVisualFilterComplex = `${vFcNode};${safeAudioFc}`;
 
         const pass1WithAudioArgs = [
           '-y',
@@ -2119,8 +2232,9 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
           CLOUD_FILTER_THREADS,
           '-i',
           effectiveInputPath,
+          ...warpInputArgs,
           ...(preparedSafeAudioOk
-            ? ['-i', pass0AudioWavPath, '-filter_complex', `[0:v]${dynamicSynthIdVideoFilter}[vout]`, '-map', '[vout]', '-map', '1:a:0']
+            ? ['-i', pass0AudioWavPath, '-filter_complex', vFcNode, '-map', '[vout]', '-map', `${audioInIdxNode}:a:0`]
             : ['-filter_complex', fullAudioVisualFilterComplex, '-map', '[vout]', '-map', '[aout]']),
           '-r',
           String(outFps),
@@ -2629,6 +2743,8 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
     }
     await fs.unlink(scrambledInputPath).catch(() => {});
     await fs.unlink(pass0AudioWavPath).catch(() => {});
+    await fs.unlink(warpXPath).catch(() => {});
+    await fs.unlink(warpYPath).catch(() => {});
     await fs.unlink(intermediatePath).catch(() => {});
     await fs.unlink(pass1Path).catch(() => {});
     await fs.unlink(outputPath).catch(() => {});

@@ -47,16 +47,15 @@ Platform produksi konten **UGC (*User Generated Content*)** berbasis AI sekaligu
   - **Teleprompter Mode**, **Script Table View**, **Rate Card Calculator**, dan **Caption Generator**.
   - Ekspor ke JSON / Print / PDF (`ExportModal`) serta penyimpanan proyek otomatis di browser (*LocalStorage* + *IndexedDB*).
 
-### 2. MetaCleaner Pro & Audit Forensik AI (AIO Engine)
+### 2. MetaCleaner Pro & Audit Forensik AI (AIO V5 Engine)
 - **Real-Time Deep-Scan Metadata SEI**: Progress bar langsung untuk memindai kontainer MP4 dan bitstream video secara mendalam sebelum & sesudah pembersihan.
 - **Panel "Pemicu AI" (*AI Trigger Checklist*)**: Menampilkan elemen spesifik yang terdeteksi sebagai pemicu watermark/AI pada komponen *Audit Forensik & Log* (layer `SEI_NAL`, `C2PA_JUMBF`, `UUID_BOX`, `VENDOR_TAG`, dan `CONTAINER_MUXER`) lengkap dengan *offset hex*, *ASCII/hex preview*, alasan deteksi, serta langkah perbaikannya.
 - **CSPRNG Bitstream Scrambler & Zero-SEI Scrubbing**: Mengacak payload tersembunyi (SynthID, SEI NAL Unit Type 6 pada H.264 dan Type 39/40 pada HEVC) serta atom provenance (`uuid`, `c2pa`, `jumb`, `udta`, `meta`, `XMP_`) sebelum tahap re-encoding.
-- **Calibrated CMOS Sensor Grain Retention**:
-  - Injeksi *micro-grain* CMOS (luma & chroma) ditempatkan pada tahap akhir filter ISP (setelah `colorbalance` dan `hue`), dipadukan dengan tuning `libx264` (`no-dct-decimate=1`, `no-fast-pskip=1`, `deadzone-inter=10`, `deadzone-intra=8`, `pbratio=1.20`) serta batas minimum bitrate VBV yang terkalibrasi.
-  - Mempertahankan variasi piksel temporal alami pada latar belakang statis (`Static Delta >= 0.22`) sehingga bebas dari peringatan `[CONTAINER_MUXER] Latar Belakang Tanpa Sensor Grain CMOS (Ciri Diffusion/Over-Smooth)`.
-- **0% Duplikat Cadence & 180° Shutter Blend**: Perbaikan duplikat frame pulldown (`mpdecimate`) ke 30fps CFR, *lens correction*, dan *shutter blend* organik.
-- **Dual-Mic Stereo Room Air Audio**: Konversi audio mono/TTS menjadi stereo ruang alami dengan *high-band thermal mic air* (`>17kHz`) dan penghapusan jeda hening digital mutlak.
-- **Physical MP4 Box Compaction**: Menghapus fisik atom `free`/`skip` serta menghitung ulang tabel offset `stco`/`co64` MP4 agar bersih dari jejak *stripping* metadata.
+- **Zero-Crop Non-Linear Pixel Warp (`remap`)**: Mendispersi kisi piksel AI/SynthID di area interior menggunakan peta perpindahan sinusoidal multi-harmonik (`±3.4–4.6 px`) dengan pergeseran tepat `0 px` di seluruh tepi kanvas—tanpa *crop*, rotasi, atau distorsi tepi sehingga teks/caption di atas & bawah video tetap **100% utuh tanpa terpotong**.
+- **Zero-Ghosting Crisp 30fps Cadence**: Menghapus *frame blending* (`tmix`) yang menyebabkan bayangan berbayang (*shadow movement*) dan menormalkan frame AI (`24fps`/pulldown) via `mpdecimate` serta interpolasi fase jendela sempit (`102..154`) ke 30fps CFR yang tajam.
+- **Pre-Upscale ISP Grading & CAS-Before-Grain**: Rantai *diffusion residual scrub* (`hqdn3d`) + *asymmetric Lanczos resample* + `chromashift` + *color grading* (`colorchannelmixer`/`curves`/`eq`/`colorbalance`/`hue`) + upscale `1080p spline` + `cas` ringan sebelum injeksi temporal Gaussian Bayer CMOS *micro-grain* pada tahap akhir, menjaga `Static Delta >= 0.22` serta detail teks tetap tajam.
+- **Adaptive Speech Loudness & Calibrated Room Air Audio**: Normalisasi kenyaringan vokal otomatis (`-19.5 dB`), pelestarian jeda napas alami (`trim_start` `18–36 ms`), *dual-mic stereo acoustic reflection*, dan injeksi *adaptive thermal mic air* (`>16–18 kHz`) sehingga lolos pemeriksaan spektrum vocoder sekaligus bebas dari peringatan *white-noise hiss* (`noiseFloorDb <= -38 dB`).
+- **Dynamic Output Naming & Physical MP4 Box Compaction**: Penamaan file otomatis mempertahankan nama file asli (`<nama_asli>_output_bersih.mp4`), menghapus fisik atom `free`/`skip`, serta menghitung ulang tabel offset `stco`/`co64` MP4.
 
 ---
 
@@ -77,6 +76,7 @@ Platform produksi konten **UGC (*User Generated Content*)** berbasis AI sekaligu
 | Endpoint | Fungsi |
 |---|---|
 | `POST /api/generate-storyboard` | Generate storyboard UGC utama dari brief & referensi |
+| `POST /api/refine-storyboard` | Revisi & penyempurnaan lanjutan storyboard yang sudah ada |
 | `POST /api/generate-dance-storyboard` | Generate storyboard koreografi TikTok Dance |
 | `POST /api/analyze-motion-video` | Analisis video referensi untuk panduan *Motion Control* |
 | `POST /api/auto-detect-product` | Ekstraksi & deteksi produk otomatis dari link/input |
@@ -169,7 +169,8 @@ Platform produksi konten **UGC (*User Generated Content*)** berbasis AI sekaligu
 
 | Variabel | Wajib | Keterangan |
 |---|---|---|
-| `GEMINI_API_KEY` | Ya | API Key Google Gemini (hanya diakses di server-side API Routes). |
+| `GEMINI_API_KEY` | Ya | API Key utama Google Gemini (hanya diakses di server-side API Routes). |
+| `GEMINI_API_KEYS` | Tidak | Daftar API key tambahan dipisahkan koma (atau gunakan `GEMINI_API_KEY_2`, `GEMINI_API_KEY_3`, dst.) untuk rotasi otomatis saat terkena limit `429`. |
 | `APP_URL` | Ya | URL publik aplikasi (contoh: `http://localhost:3000` atau domain produksi). |
 | `PORT` | Tidak | Port HTTP server (default: `3000`). |
 | `HOSTNAME` | Tidak | Host binding (default: `0.0.0.0`). |
