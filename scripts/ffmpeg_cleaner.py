@@ -122,17 +122,18 @@ def _compute_target_dimensions(width: int, height: int, upscale_1080p: bool = Tr
     return even_w, even_h
 
 
-def _compute_warp_dimensions(width: int, height: int) -> tuple[int, int]:
-    """Compute even processing resolution (capped at 720p short-side) for fast pre-upscale color & zero-crop warp."""
-    if width < 64 or height < 64:
-        return 720, 1280
-    even_w = (width // 2) * 2
-    even_h = (height // 2) * 2
-    short_side = min(even_w, even_h)
-    if short_side > 720:
-        scale_factor = 720.0 / float(short_side)
-        return (int(round(even_w * scale_factor)) // 2) * 2, (int(round(even_h * scale_factor)) // 2) * 2
-    return even_w, even_h
+def _compute_warp_dimensions(width: int, height: int, upscale_1080p: bool = True) -> tuple[int, int]:
+    """
+    Compute 1.33x supersampled warp resolution (e.g. 1440x2560 for 1080x1920) so FFmpeg remap
+    anti-aliases cleanly when downsampled via Lanczos, eliminating stair-stepping and 1080p downscaling.
+    """
+    target_w, target_h = _compute_target_dimensions(width, height, upscale_1080p)
+    if target_w < 64 or target_h < 64:
+        return 1440, 2560
+    short_side = min(target_w, target_h)
+    warp_short = 1440 if short_side >= 1080 else min(1440, max(960, int(round(short_side * 1.35))))
+    scale_factor = float(warp_short) / float(short_side)
+    return (int(round(target_w * scale_factor)) // 2) * 2, (int(round(target_h * scale_factor)) // 2) * 2
 
 
 def _generate_zero_crop_warp_maps(
@@ -215,28 +216,28 @@ def generate_organic_job_profile(
     has_warmth = humanization_preset in ("warmth", "full_human")
 
     noise_y = (
-        round(rng.uniform(3.40, 3.95), 2)
+        round(rng.uniform(2.85, 3.35), 2)
         if has_grain
-        else (round(rng.uniform(2.90, 3.40), 2) if is_agg else round(rng.uniform(2.55, 2.95), 2))
+        else (round(rng.uniform(2.45, 2.85), 2) if is_agg else round(rng.uniform(2.15, 2.55), 2))
     )
-    noise_c = round(rng.uniform(2.75, 3.35), 2) if has_grain else round(rng.uniform(2.15, 2.65), 2)
-    post_noise_y = round(rng.uniform(4.85, 5.45), 2) if has_grain else round(rng.uniform(4.30, 4.80), 2)
-    post_noise_c = round(rng.uniform(2.60, 3.15), 2) if has_grain else round(rng.uniform(2.05, 2.55), 2)
+    noise_c = round(rng.uniform(1.30, 1.70), 2) if has_grain else round(rng.uniform(1.05, 1.35), 2)
+    post_noise_y = round(rng.uniform(2.95, 3.45), 2) if has_grain else round(rng.uniform(2.45, 2.85), 2)
+    post_noise_c = round(rng.uniform(1.30, 1.70), 2) if has_grain else round(rng.uniform(1.05, 1.35), 2)
 
     keyint = rng.randint(48, 84)
     min_keyint = rng.randint(12, 22)
     bframes = rng.choice((1, 2))
     refs = rng.choice((2, 3))
     aq_mode = rng.choice((2, 3))
-    crf_val = "19"
+    crf_val = "18"
 
     return {
         "trim_start": round(rng.uniform(0.018, 0.036), 3),
         "speed_pts": speed_pts,
         "pre_resample_x": round(rng.uniform(1.032, 1.048), 3),
         "pre_resample_y": round(rng.uniform(1.012, 1.024), 3),
-        "warp_ax": round(rng.choice((-1.0, 1.0)) * rng.uniform(3.4, 4.6 if is_agg else 3.9), 2),
-        "warp_ay": round(rng.choice((-1.0, 1.0)) * rng.uniform(3.0, 4.2 if is_agg else 3.5), 2),
+        "warp_ax": round(rng.choice((-1.0, 1.0)) * rng.uniform(2.4, 3.3 if is_agg else 2.8), 2),
+        "warp_ay": round(rng.choice((-1.0, 1.0)) * rng.uniform(2.1, 2.9 if is_agg else 2.5), 2),
         "warp_ph1": round(rng.uniform(0.15, 2.95), 3),
         "warp_ph2": round(rng.uniform(0.15, 2.95), 3),
         "warp_ph3": round(rng.uniform(0.15, 2.95), 3),
@@ -256,7 +257,7 @@ def generate_organic_job_profile(
         "vignette_angle": round(rng.uniform(0.076, 0.108), 3),
         "chroma_dx": rng.choice((-1, 1)),
         "chroma_dy": rng.choice((-1, 1)),
-        "cas_strength": round(rng.uniform(0.12, 0.17), 2),
+        "cas_strength": round(rng.uniform(0.18, 0.24), 2),
         "noise_y": noise_y,
         "noise_c": noise_c,
         "post_noise_y": post_noise_y,
@@ -269,10 +270,10 @@ def generate_organic_job_profile(
         "wb_r": round(rng.uniform(1.016, 1.028) if has_warmth else rng.uniform(1.006, 1.014), 3),
         "wb_g": round(rng.uniform(1.004, 1.010), 3),
         "wb_b": round(rng.uniform(0.986, 0.996) if has_warmth else round(rng.uniform(1.004, 1.010), 3), 3),
-        "psy_rd": f"{round(rng.uniform(1.02, 1.22), 2)},{round(rng.uniform(0.08, 0.16), 2)}",
+        "psy_rd": f"{round(rng.uniform(1.02, 1.15), 2)},{round(rng.uniform(0.06, 0.12), 2)}",
         "aq_mode": aq_mode,
-        "aq_strength": str(round(rng.uniform(1.05, 1.22), 2)),
-        "deblock": f"-2,{rng.choice((-2, -1))}",
+        "aq_strength": str(round(rng.uniform(1.04, 1.14), 2)),
+        "deblock": f"-1,{rng.choice((-1, 0))}",
         "keyint": keyint,
         "min_keyint": min_keyint,
         "bframes": bframes,
@@ -349,17 +350,18 @@ def build_safe_mode_video_filter(
     out_label: str = "",
 ) -> str:
     """
-    Safe Mode Temporal Re-Encoding Filtergraph V 5.0:
-    True 30fps smartphone cadence + diffusion residual scrub + optional zero-crop sinusoidal warp +
-    chromashift + ISP color grading & CAS + Bayer CMOS grain (zero ghosting, zero text crop).
+    Safe Mode Temporal Re-Encoding Filtergraph V 5.1 (Crystal-HD):
+    True 30fps smartphone cadence + pre-upscale ISP color grading + 1.33x supersampled zero-crop warp ->
+    Lanczos anti-aliased 1080p downsample + CAS + fine Bayer CMOS grain (zero blur, zero jaggy text, zero ghosting).
     """
     p = job_profile or generate_organic_job_profile()
     target_w, target_h = _compute_target_dimensions(width, height, upscale_1080p)
-    warp_w, warp_h = _compute_warp_dimensions(width, height)
+    warp_w, warp_h = _compute_warp_dimensions(width, height, upscale_1080p)
+    down_flags = "lanczos+accurate_rnd" if use_remap else "spline+accurate_rnd"
     scale_expr = (
-        f"scale={target_w}:{target_h}:flags=bicubic+accurate_rnd:in_color_matrix=auto:out_color_matrix=bt709:out_range=tv,"
+        f"scale={target_w}:{target_h}:flags={down_flags}:in_color_matrix=auto:out_color_matrix=bt709:out_range=tv,"
         if target_w >= 64 and target_h >= 64
-        else "scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=bicubic+accurate_rnd:in_color_matrix=auto:out_color_matrix=bt709:out_range=tv,"
+        else f"scale=trunc(iw/2)*2:trunc(ih/2)*2:flags={down_flags}:in_color_matrix=auto:out_color_matrix=bt709:out_range=tv,"
     )
     prep = _build_cadence_prep(pulldown_detected, effective_fps)
     out_fps, eff_speed = _resolve_cadence_plan(src_fps, pulldown_detected, effective_fps, p["speed_pts"], is_safe_mode=True)
@@ -371,20 +373,15 @@ def build_safe_mode_video_filter(
         f"setpts={eff_speed}*(PTS-STARTPTS),"
         f"{finish},"
         "format=yuv420p,"
-        "hqdn3d=1.3:0.9:1.8:1.3,"
-        f"scale=w=trunc(iw*{p['pre_resample_x']}/2)*2:h=trunc(ih*{p['pre_resample_y']}/2)*2:flags=lanczos+accurate_rnd,"
-    )
-    if use_remap:
-        pre_chain += f"scale={warp_w}:{warp_h}:flags=lanczos+accurate_rnd[vpre_s];[vpre_s][{xmap_idx}:v][{ymap_idx}:v]remap,format=yuv420p,"
-    elif warp_w >= 64 and warp_h >= 64:
-        pre_chain += f"scale={warp_w}:{warp_h}:flags=lanczos+accurate_rnd,"
-
-    post_chain = (
-        f"chromashift=cbh={p['chroma_dx']}:cbv={p['chroma_dy']}:crh={-p['chroma_dx']}:crv={-p['chroma_dy']},"
         f"colorchannelmixer=rr={p['wb_r']}:rg=-0.005:rb=-0.002:gr=-0.003:gg={p['wb_g']}:gb=-0.002:br=-0.002:bg=-0.003:bb={p['wb_b']},"
-        "curves=all='0/0 0.24/0.228 0.52/0.532 0.78/0.796 1/1',"
+        "curves=all='0/0 0.24/0.232 0.52/0.528 0.78/0.790 1/1',"
         f"eq=contrast={p['contrast']}:brightness='0.0018*sin(t*0.79)+0.0011*cos(t*1.81)':saturation={p['saturation']}:gamma={p['gamma']}:eval=frame,"
         f"{extra_tail}"
+    )
+    if use_remap:
+        pre_chain += f"scale={warp_w}:{warp_h}:flags=spline+accurate_rnd[vpre_s];[vpre_s][{xmap_idx}:v][{ymap_idx}:v]remap,format=yuv420p,"
+
+    post_chain = (
         f"{scale_expr}"
         "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,"
         f"cas=strength={p['cas_strength']},"
@@ -413,10 +410,11 @@ def build_unified_video_filter(
     out_label: str = "",
 ) -> str:
     """
-    Unified All-in-One Pipeline V 5.0 (Anti-AI & Anti-SynthID Clean Smartphone Capture):
+    Unified All-in-One Pipeline V 5.1 (Crystal-HD Anti-AI & Anti-SynthID Clean Smartphone Capture):
     - Strips pulldown duplicates + tight-window 30fps crisp cadence (zero tmix ghosting)
-    - Light diffusion residual scrub (hqdn3d) + asymmetric Lanczos resample + zero-crop sinusoidal warp (remap) + chromashift
-    - Pre-upscale ISP color grading + 1080p spline upscale + CAS + unsharpened Bayer CMOS sensor noise
+    - Pre-upscale ISP color grading (zero hqdn3d smear, zero chromashift fringing)
+    - 1.33x supersampled zero-crop sinusoidal warp (remap@1440p) + Lanczos 1080p downsample (zero stair-stepping)
+    - Crisp CAS edge recovery + fine temporal Bayer CMOS sensor grain
     - Zero border crop/rotation/lenscorrection (100% full canvas & edge text retention)
     """
     p = job_profile or generate_organic_job_profile()
@@ -430,11 +428,12 @@ def build_unified_video_filter(
         else f"setpts={eff_speed}*(PTS-STARTPTS),"
     )
     target_w, target_h = _compute_target_dimensions(width, height, upscale_1080p)
-    warp_w, warp_h = _compute_warp_dimensions(width, height)
+    warp_w, warp_h = _compute_warp_dimensions(width, height, upscale_1080p)
+    down_flags = "lanczos+accurate_rnd" if use_remap else "spline+accurate_rnd"
     scale_step = (
-        f"scale={target_w}:{target_h}:flags=spline+accurate_rnd:in_color_matrix=auto:out_color_matrix=bt709:out_range=tv,"
+        f"scale={target_w}:{target_h}:flags={down_flags}:in_color_matrix=auto:out_color_matrix=bt709:out_range=tv,"
         if target_w >= 64 and target_h >= 64
-        else "scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=spline+accurate_rnd:in_color_matrix=auto:out_color_matrix=bt709:out_range=tv,"
+        else f"scale=trunc(iw/2)*2:trunc(ih/2)*2:flags={down_flags}:in_color_matrix=auto:out_color_matrix=bt709:out_range=tv,"
     )
 
     pre_chain = (
@@ -442,20 +441,15 @@ def build_unified_video_filter(
         f"{trim_step}"
         f"{finish},"
         "format=yuv420p,"
-        "hqdn3d=1.6:1.2:2.2:1.6,"
-        f"scale=w=trunc(iw*{p['pre_resample_x']}/2)*2:h=trunc(ih*{p['pre_resample_y']}/2)*2:flags=lanczos+accurate_rnd,"
+        f"colorchannelmixer=rr={p['wb_r']}:rg=-0.005:rb=-0.002:gr=-0.003:gg={p['wb_g']}:gb=-0.002:br=-0.002:bg=-0.003:bb={p['wb_b']},"
+        "curves=all='0/0 0.24/0.232 0.52/0.528 0.78/0.790 1/1',"
+        f"eq=contrast={p['contrast']}:brightness='0.0018*sin(t*0.85)+0.0011*cos(t*2.01)':saturation={p['saturation']}:gamma={p['gamma']}:eval=frame,"
+        f"{extra_tail}"
     )
     if use_remap:
-        pre_chain += f"scale={warp_w}:{warp_h}:flags=lanczos+accurate_rnd[vpre_u];[vpre_u][{xmap_idx}:v][{ymap_idx}:v]remap,format=yuv420p,"
-    elif warp_w >= 64 and warp_h >= 64:
-        pre_chain += f"scale={warp_w}:{warp_h}:flags=lanczos+accurate_rnd,"
+        pre_chain += f"scale={warp_w}:{warp_h}:flags=spline+accurate_rnd[vpre_u];[vpre_u][{xmap_idx}:v][{ymap_idx}:v]remap,format=yuv420p,"
 
     post_chain = (
-        f"chromashift=cbh={p['chroma_dx']}:cbv={p['chroma_dy']}:crh={-p['chroma_dx']}:crv={-p['chroma_dy']},"
-        f"colorchannelmixer=rr={p['wb_r']}:rg=-0.006:rb=-0.002:gr=-0.003:gg={p['wb_g']}:gb=-0.002:br=-0.003:bg=-0.004:bb={p['wb_b']},"
-        "curves=all='0/0 0.24/0.228 0.52/0.532 0.78/0.796 1/1',"
-        f"eq=contrast={p['contrast']}:brightness='0.0022*sin(t*0.85)+0.0014*cos(t*2.01)':saturation={p['saturation']}:gamma={p['gamma']}:eval=frame,"
-        f"{extra_tail}"
         f"{scale_step}"
         "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,"
         f"cas=strength={p['cas_strength']},"
@@ -1587,9 +1581,9 @@ def process_video(
     target_w, target_h = _compute_target_dimensions(vid_w, vid_h, use_upscale)
 
     if use_upscale:
-        target_max_bps = max(5_200_000, min(6_800_000, int((src_bitrate or 5_200_000) * 1.05)))
+        target_max_bps = max(9_000_000, min(13_500_000, int((src_bitrate or 6_000_000) * 1.9)))
     else:
-        target_max_bps = max(3_800_000, min(5_200_000, int((src_bitrate or 4_000_000) * 1.0)))
+        target_max_bps = max(5_500_000, min(9_000_000, int((src_bitrate or 4_500_000) * 1.35)))
     maxrate_k = f"{max(2000, target_max_bps // 1000)}k"
     bufsize_k = f"{max(4000, (target_max_bps * 2) // 1000)}k"
 
@@ -1710,12 +1704,12 @@ def process_video(
         x264_params = (
             f"ref={job_profile['refs']}:bframes={job_profile['bframes']}:b-adapt={b_adapt_mode}:b-pyramid=normal:rc-lookahead=24:weightp=1:"
             f"psy-rd={job_profile['psy_rd']}:aq-mode={job_profile['aq_mode']}:aq-strength={job_profile['aq_strength']}:"
-            f"deblock={job_profile['deblock']}:no-dct-decimate=1:no-fast-pskip=1:deadzone-inter=6:deadzone-intra=6:pbratio=1.12:"
+            f"deblock={job_profile['deblock']}:no-dct-decimate=1:no-fast-pskip=1:deadzone-inter=10:deadzone-intra=8:pbratio=1.18:"
             f"nal-hrd=none:force-cfr=1:"
             f"open-gop=0:scenecut=40:keyint={job_profile['keyint']}:min-keyint={job_profile['min_keyint']}"
         )
 
-        warp_w, warp_h = _compute_warp_dimensions(vid_w, vid_h)
+        warp_w, warp_h = _compute_warp_dimensions(vid_w, vid_h, use_upscale)
         xmap_path, ymap_path = (None, None)
         if mode in ("all_in_one", "safe_mode") and synthid_scramble != "off":
             xmap_path, ymap_path = _generate_zero_crop_warp_maps(temp_dir, warp_w, warp_h, job_profile)

@@ -469,19 +469,16 @@ function computeTargetDimensions(width = 0, height = 0, upscale1080p = true): [n
   return [evenW, evenH];
 }
 
-function computeWarpDimensions(width = 0, height = 0): [number, number] {
-  if (width < 64 || height < 64) return [720, 1280];
-  const evenW = Math.floor(width / 2) * 2;
-  const evenH = Math.floor(height / 2) * 2;
-  const shortSide = Math.min(evenW, evenH);
-  if (shortSide > 720) {
-    const scaleFactor = 720 / shortSide;
-    return [
-      Math.floor(Math.round(evenW * scaleFactor) / 2) * 2,
-      Math.floor(Math.round(evenH * scaleFactor) / 2) * 2,
-    ];
-  }
-  return [evenW, evenH];
+function computeWarpDimensions(width = 0, height = 0, upscale1080p = true): [number, number] {
+  const [targetW, targetH] = computeTargetDimensions(width, height, upscale1080p);
+  if (targetW < 64 || targetH < 64) return [1440, 2560];
+  const shortSide = Math.min(targetW, targetH);
+  const warpShort = shortSide >= 1080 ? 1440 : Math.min(1440, Math.max(960, Math.round(shortSide * 1.35)));
+  const scaleFactor = warpShort / shortSide;
+  return [
+    Math.floor(Math.round(targetW * scaleFactor) / 2) * 2,
+    Math.floor(Math.round(targetH * scaleFactor) / 2) * 2,
+  ];
 }
 
 async function generateZeroCropWarpMaps(
@@ -620,21 +617,21 @@ function generateOrganicJobProfile(
   const hasWarmth = humanizationPreset === 'warmth' || humanizationPreset === 'full_human';
 
   const noiseY = hasGrain
-    ? randFloat(3.40, 3.95, 2)
+    ? randFloat(2.85, 3.35, 2)
     : isAgg
-      ? randFloat(2.90, 3.40, 2)
-      : randFloat(2.55, 2.95, 2);
-  const noiseC = hasGrain ? randFloat(2.75, 3.35, 2) : randFloat(2.15, 2.65, 2);
-  const postNoiseY = hasGrain ? randFloat(4.85, 5.45, 2) : randFloat(4.30, 4.80, 2);
-  const postNoiseC = hasGrain ? randFloat(2.60, 3.15, 2) : randFloat(2.05, 2.55, 2);
+      ? randFloat(2.45, 2.85, 2)
+      : randFloat(2.15, 2.55, 2);
+  const noiseC = hasGrain ? randFloat(1.30, 1.70, 2) : randFloat(1.05, 1.35, 2);
+  const postNoiseY = hasGrain ? randFloat(2.95, 3.45, 2) : randFloat(2.45, 2.85, 2);
+  const postNoiseC = hasGrain ? randFloat(1.30, 1.70, 2) : randFloat(1.05, 1.35, 2);
 
   return {
     trimStart: randFloat(0.018, 0.036, 3),
     speedPts,
     preResampleX: randFloat(1.032, 1.048, 3),
     preResampleY: randFloat(1.012, 1.024, 3),
-    warpAx: Number((warpSignX * randFloat(3.4, isAgg ? 4.6 : 3.9, 2)).toFixed(2)),
-    warpAy: Number((warpSignY * randFloat(3.0, isAgg ? 4.2 : 3.5, 2)).toFixed(2)),
+    warpAx: Number((warpSignX * randFloat(2.4, isAgg ? 3.3 : 2.8, 2)).toFixed(2)),
+    warpAy: Number((warpSignY * randFloat(2.1, isAgg ? 2.9 : 2.5, 2)).toFixed(2)),
     warpPh1: randFloat(0.15, 2.95, 3),
     warpPh2: randFloat(0.15, 2.95, 3),
     warpPh3: randFloat(0.15, 2.95, 3),
@@ -654,7 +651,7 @@ function generateOrganicJobProfile(
     vignetteAngle: randFloat(0.076, 0.108, 3),
     chromaDx: crypto.randomInt(0, 2) === 0 ? -1 : 1,
     chromaDy: crypto.randomInt(0, 2) === 0 ? -1 : 1,
-    casStrength: randFloat(0.12, 0.17, 2),
+    casStrength: randFloat(0.18, 0.24, 2),
     noiseY,
     noiseC,
     postNoiseY,
@@ -667,15 +664,15 @@ function generateOrganicJobProfile(
     wbR: hasWarmth ? randFloat(1.016, 1.028, 3) : randFloat(1.006, 1.014, 3),
     wbG: randFloat(1.004, 1.010, 3),
     wbB: hasWarmth ? randFloat(0.986, 0.996, 3) : randFloat(1.004, 1.010, 3),
-    psyRd: `${randFloat(1.02, 1.22, 2)},${randFloat(0.08, 0.16, 2)}`,
+    psyRd: `${randFloat(1.02, 1.15, 2)},${randFloat(0.06, 0.12, 2)}`,
     aqMode: crypto.randomInt(2, 4),
-    aqStrength: String(randFloat(1.05, 1.22, 2)),
-    deblock: `-2,${crypto.randomInt(0, 2) === 0 ? -2 : -1}`,
+    aqStrength: String(randFloat(1.04, 1.14, 2)),
+    deblock: `-1,${crypto.randomInt(0, 2) === 0 ? -1 : 0}`,
     keyint: crypto.randomInt(48, 85),
     minKeyint: crypto.randomInt(12, 23),
     bframes: crypto.randomInt(1, 3),
     refs: crypto.randomInt(2, 4),
-    crf: '19',
+    crf: '18',
     pitchRatio: pitchChoice,
     apF1: crypto.randomInt(260, 420),
     apF2: crypto.randomInt(640, 980),
@@ -753,11 +750,12 @@ function buildSafeModeVideoFilter(
 ): string {
   const p = jobProfile || generateOrganicJobProfile();
   const [targetW, targetH] = computeTargetDimensions(width, height, upscale1080p);
-  const [warpW, warpH] = computeWarpDimensions(width, height);
+  const [warpW, warpH] = computeWarpDimensions(width, height, upscale1080p);
+  const downFlags = useRemap ? 'lanczos+accurate_rnd' : 'spline+accurate_rnd';
   const scaleStep =
     targetW >= 64 && targetH >= 64
-      ? `scale=${targetW}:${targetH}:flags=bicubic+accurate_rnd:in_color_matrix=auto:out_color_matrix=bt709:out_range=tv`
-      : 'scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=bicubic+accurate_rnd:in_color_matrix=auto:out_color_matrix=bt709:out_range=tv';
+      ? `scale=${targetW}:${targetH}:flags=${downFlags}:in_color_matrix=auto:out_color_matrix=bt709:out_range=tv`
+      : `scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=${downFlags}:in_color_matrix=auto:out_color_matrix=bt709:out_range=tv`;
 
   const prep = buildCadencePrep(pulldownDetected, effectiveFps);
   const { outFps, effSpeedPts } = resolveCadencePlan(srcFps, pulldownDetected, effectiveFps, p.speedPts, true);
@@ -768,22 +766,17 @@ function buildSafeModeVideoFilter(
     `setpts=${effSpeedPts}*(PTS-STARTPTS)`,
     finish,
     'format=yuv420p',
-    'hqdn3d=1.3:0.9:1.8:1.3',
-    `scale=w=trunc(iw*${p.preResampleX}/2)*2:h=trunc(ih*${p.preResampleY}/2)*2:flags=lanczos+accurate_rnd`,
+    `colorchannelmixer=rr=${p.wbR}:rg=-0.005:rb=-0.002:gr=-0.003:gg=${p.wbG}:gb=-0.002:br=-0.002:bg=-0.003:bb=${p.wbB}`,
+    "curves=all='0/0 0.24/0.232 0.52/0.528 0.78/0.790 1/1'",
+    `eq=contrast=${p.contrast}:brightness='0.0018*sin(t*0.79)+0.0011*cos(t*1.81)':saturation=${p.saturation}:gamma=${p.gamma}:eval=frame`,
+    ...(extraColorTail ? [extraColorTail] : []),
   ];
   let preStr = preParts.join(',');
   if (useRemap) {
-    preStr += `,scale=${warpW}:${warpH}:flags=lanczos+accurate_rnd[vpre_s];[vpre_s][${xmapIdx}:v][${ymapIdx}:v]remap,format=yuv420p`;
-  } else if (warpW >= 64 && warpH >= 64) {
-    preStr += `,scale=${warpW}:${warpH}:flags=lanczos+accurate_rnd`;
+    preStr += `,scale=${warpW}:${warpH}:flags=spline+accurate_rnd[vpre_s];[vpre_s][${xmapIdx}:v][${ymapIdx}:v]remap,format=yuv420p`;
   }
 
   const postParts = [
-    `chromashift=cbh=${p.chromaDx}:cbv=${p.chromaDy}:crh=${-p.chromaDx}:crv=${-p.chromaDy}`,
-    `colorchannelmixer=rr=${p.wbR}:rg=-0.005:rb=-0.002:gr=-0.003:gg=${p.wbG}:gb=-0.002:br=-0.002:bg=-0.003:bb=${p.wbB}`,
-    "curves=all='0/0 0.24/0.228 0.52/0.532 0.78/0.796 1/1'",
-    `eq=contrast=${p.contrast}:brightness='0.0018*sin(t*0.79)+0.0011*cos(t*1.81)':saturation=${p.saturation}:gamma=${p.gamma}:eval=frame`,
-    ...(extraColorTail ? [extraColorTail] : []),
     scaleStep,
     'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv',
     `cas=strength=${p.casStrength}`,
@@ -817,11 +810,12 @@ function buildUnifiedVideoFilter(
       ? `trim=start=${p.trimStart},setpts=${effSpeedPts}*(PTS-STARTPTS)`
       : `setpts=${effSpeedPts}*(PTS-STARTPTS)`;
   const [targetW, targetH] = computeTargetDimensions(width, height, upscale1080p);
-  const [warpW, warpH] = computeWarpDimensions(width, height);
+  const [warpW, warpH] = computeWarpDimensions(width, height, upscale1080p);
+  const downFlags = useRemap ? 'lanczos+accurate_rnd' : 'spline+accurate_rnd';
   const scaleStep =
     targetW >= 64 && targetH >= 64
-      ? `scale=${targetW}:${targetH}:flags=spline+accurate_rnd:in_color_matrix=auto:out_color_matrix=bt709:out_range=tv`
-      : 'scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=spline+accurate_rnd:in_color_matrix=auto:out_color_matrix=bt709:out_range=tv';
+      ? `scale=${targetW}:${targetH}:flags=${downFlags}:in_color_matrix=auto:out_color_matrix=bt709:out_range=tv`
+      : `scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=${downFlags}:in_color_matrix=auto:out_color_matrix=bt709:out_range=tv`;
 
   const prep = buildCadencePrep(pulldownDetected, effectiveFps);
   const finish = buildCadenceFinish(outFps, srcFps, pulldownDetected, effectiveFps);
@@ -831,22 +825,17 @@ function buildUnifiedVideoFilter(
     trimPrefix,
     finish,
     'format=yuv420p',
-    'hqdn3d=1.6:1.2:2.2:1.6',
-    `scale=w=trunc(iw*${p.preResampleX}/2)*2:h=trunc(ih*${p.preResampleY}/2)*2:flags=lanczos+accurate_rnd`,
+    `colorchannelmixer=rr=${p.wbR}:rg=-0.005:rb=-0.002:gr=-0.003:gg=${p.wbG}:gb=-0.002:br=-0.002:bg=-0.003:bb=${p.wbB}`,
+    "curves=all='0/0 0.24/0.232 0.52/0.528 0.78/0.790 1/1'",
+    `eq=contrast=${p.contrast}:brightness='0.0018*sin(t*0.85)+0.0011*cos(t*2.01)':saturation=${p.saturation}:gamma=${p.gamma}:eval=frame`,
+    ...(extraColorTail ? [extraColorTail] : []),
   ];
   let preStr = preParts.join(',');
   if (useRemap) {
-    preStr += `,scale=${warpW}:${warpH}:flags=lanczos+accurate_rnd[vpre_u];[vpre_u][${xmapIdx}:v][${ymapIdx}:v]remap,format=yuv420p`;
-  } else if (warpW >= 64 && warpH >= 64) {
-    preStr += `,scale=${warpW}:${warpH}:flags=lanczos+accurate_rnd`;
+    preStr += `,scale=${warpW}:${warpH}:flags=spline+accurate_rnd[vpre_u];[vpre_u][${xmapIdx}:v][${ymapIdx}:v]remap,format=yuv420p`;
   }
 
   const postParts = [
-    `chromashift=cbh=${p.chromaDx}:cbv=${p.chromaDy}:crh=${-p.chromaDx}:crv=${-p.chromaDy}`,
-    `colorchannelmixer=rr=${p.wbR}:rg=-0.006:rb=-0.002:gr=-0.003:gg=${p.wbG}:gb=-0.002:br=-0.003:bg=-0.004:bb=${p.wbB}`,
-    "curves=all='0/0 0.24/0.228 0.52/0.532 0.78/0.796 1/1'",
-    `eq=contrast=${p.contrast}:brightness='0.0022*sin(t*0.85)+0.0014*cos(t*2.01)':saturation=${p.saturation}:gamma=${p.gamma}:eval=frame`,
-    ...(extraColorTail ? [extraColorTail] : []),
     scaleStep,
     'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv',
     `cas=strength=${p.casStrength}`,
@@ -1803,13 +1792,13 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
 
     const bAdaptMode = '2';
     const x264ParamString =
-      `ref=${jobProfile.refs}:bframes=${jobProfile.bframes}:b-adapt=${bAdaptMode}:b-pyramid=normal:rc-lookahead=24:weightp=1:psy-rd=${jobProfile.psyRd}:aq-mode=${jobProfile.aqMode}:aq-strength=${jobProfile.aqStrength}:deblock=${jobProfile.deblock}:no-dct-decimate=1:no-fast-pskip=1:deadzone-inter=6:deadzone-intra=6:pbratio=1.12:nal-hrd=none:force-cfr=1:open-gop=0:scenecut=40:keyint=${jobProfile.keyint}:min-keyint=${jobProfile.minKeyint}`;
+      `ref=${jobProfile.refs}:bframes=${jobProfile.bframes}:b-adapt=${bAdaptMode}:b-pyramid=normal:rc-lookahead=24:weightp=1:psy-rd=${jobProfile.psyRd}:aq-mode=${jobProfile.aqMode}:aq-strength=${jobProfile.aqStrength}:deblock=${jobProfile.deblock}:no-dct-decimate=1:no-fast-pskip=1:deadzone-inter=10:deadzone-intra=8:pbratio=1.18:nal-hrd=none:force-cfr=1:open-gop=0:scenecut=40:keyint=${jobProfile.keyint}:min-keyint=${jobProfile.minKeyint}`;
 
     const movflagsStr = '+faststart';
     const shouldUpscale = upscale1080p && cameraProfileField !== 'neutral';
     const targetMaxBps = shouldUpscale
-      ? Math.max(5_200_000, Math.min(6_800_000, Math.round((srcBitrate || 5_200_000) * 1.05)))
-      : Math.max(3_800_000, Math.min(5_200_000, Math.round((srcBitrate || 4_000_000) * 1.0)));
+      ? Math.max(9_000_000, Math.min(13_500_000, Math.round((srcBitrate || 6_000_000) * 1.9)))
+      : Math.max(5_500_000, Math.min(9_000_000, Math.round((srcBitrate || 4_500_000) * 1.35)));
     const maxrateK = `${Math.max(2000, Math.floor(targetMaxBps / 1000))}k`;
     const bufsizeK = `${Math.max(4000, Math.floor((targetMaxBps * 2) / 1000))}k`;
 
@@ -1836,7 +1825,7 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
         jobProfile.speedPts,
         isSafeMode
       );
-      const [warpW, warpH] = computeWarpDimensions(vidW, vidH);
+      const [warpW, warpH] = computeWarpDimensions(vidW, vidH, shouldUpscale);
       const hasWarpMaps =
         synthidScrambleMode !== 'off'
           ? await generateZeroCropWarpMaps(warpXPath, warpYPath, warpW, warpH, jobProfile)
