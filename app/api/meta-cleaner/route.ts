@@ -493,10 +493,10 @@ async function generateZeroCropWarpMaps(
   const mh = warpW <= warpH ? 320 : 180;
   const xExpr =
     `clip(round((X/${mw - 1})*${warpW - 1}+${p.warpAx.toFixed(3)}*sin(PI*X/${mw - 1})*sin(PI*Y/${mh - 1})` +
-    `*(sin(2.3*PI*X/${mw - 1}+${p.warpPh1.toFixed(3)})+0.55*cos(3.1*PI*Y/${mh - 1}+${p.warpPh2.toFixed(3)}))),0,${warpW - 1})`;
+    `*(sin(2.3*PI*X/${mw - 1}+0.85*sin(2*PI*T/1.5)+${p.warpPh1.toFixed(3)})+0.55*cos(3.1*PI*Y/${mh - 1}+0.72*cos(2*PI*T/1.5)+${p.warpPh2.toFixed(3)}))),0,${warpW - 1})`;
   const yExpr =
     `clip(round((Y/${mh - 1})*${warpH - 1}+${p.warpAy.toFixed(3)}*sin(PI*X/${mw - 1})*sin(PI*Y/${mh - 1})` +
-    `*(cos(2.1*PI*Y/${mh - 1}+${p.warpPh3.toFixed(3)})+0.55*sin(2.9*PI*X/${mw - 1}+${p.warpPh4.toFixed(3)}))),0,${warpH - 1})`;
+    `*(cos(2.1*PI*Y/${mh - 1}+0.82*cos(2*PI*T/1.5)+${p.warpPh3.toFixed(3)})+0.55*sin(2.9*PI*X/${mw - 1}+0.74*sin(2*PI*T/1.5)+${p.warpPh4.toFixed(3)}))),0,${warpH - 1})`;
 
   try {
     await runFfmpeg(
@@ -505,24 +505,28 @@ async function generateZeroCropWarpMaps(
         '-f',
         'lavfi',
         '-i',
-        `nullsrc=s=${mw}x${mh},format=gray16le`,
+        `nullsrc=s=${mw}x${mh}:d=1.5:r=30,format=gray16le`,
         '-filter_complex',
-        `[0:v]split=2[gx][gy];[gx]geq=lum='${xExpr}',scale=${warpW}:${warpH}:flags=bicubic,format=gray16le[xm];[gy]geq=lum='${yExpr}',scale=${warpW}:${warpH}:flags=bicubic,format=gray16le[ym]`,
+        `[0:v]split=2[gx][gy];[gx]geq=lum='${xExpr}'[xm];[gy]geq=lum='${yExpr}'[ym]`,
         '-map',
         '[xm]',
-        '-frames:v',
-        '1',
+        '-c:v',
+        'rawvideo',
+        '-pix_fmt',
+        'gray16le',
         xmapPath,
         '-map',
         '[ym]',
-        '-frames:v',
-        '1',
+        '-c:v',
+        'rawvideo',
+        '-pix_fmt',
+        'gray16le',
         ymapPath,
       ],
-      10000
+      25000
     );
     const [sx, sy] = await Promise.all([fs.stat(xmapPath).catch(() => null), fs.stat(ymapPath).catch(() => null)]);
-    if (sx && sy && sx.size > 1024 && sy.size > 1024) {
+    if (sx && sy && sx.size > 65536 && sy.size > 65536) {
       return true;
     }
   } catch {}
@@ -578,6 +582,11 @@ interface OrganicJobProfile {
   refs: number;
   crf: string;
   pitchRatio: number;
+  eqG1: number;
+  eqG2: number;
+  eqG3: number;
+  eqG4: number;
+  eqG5: number;
   apF1: number;
   apF2: number;
   apF3: number;
@@ -616,22 +625,18 @@ function generateOrganicJobProfile(
   const hasHandheld = humanizationPreset === 'handheld' || humanizationPreset === 'full_human';
   const hasWarmth = humanizationPreset === 'warmth' || humanizationPreset === 'full_human';
 
-  const noiseY = hasGrain
-    ? randFloat(2.85, 3.35, 2)
-    : isAgg
-      ? randFloat(2.45, 2.85, 2)
-      : randFloat(2.15, 2.55, 2);
-  const noiseC = hasGrain ? randFloat(1.30, 1.70, 2) : randFloat(1.05, 1.35, 2);
-  const postNoiseY = hasGrain ? randFloat(2.95, 3.45, 2) : randFloat(2.45, 2.85, 2);
-  const postNoiseC = hasGrain ? randFloat(1.30, 1.70, 2) : randFloat(1.05, 1.35, 2);
+  const noiseY = hasGrain ? 3 : 2;
+  const noiseC = hasGrain ? 2 : 1;
+  const postNoiseY = 4;
+  const postNoiseC = 2;
 
   return {
     trimStart: randFloat(0.018, 0.036, 3),
     speedPts,
     preResampleX: randFloat(1.032, 1.048, 3),
     preResampleY: randFloat(1.012, 1.024, 3),
-    warpAx: Number((warpSignX * randFloat(2.4, isAgg ? 3.3 : 2.8, 2)).toFixed(2)),
-    warpAy: Number((warpSignY * randFloat(2.1, isAgg ? 2.9 : 2.5, 2)).toFixed(2)),
+    warpAx: Number((warpSignX * randFloat(3.4, isAgg ? 4.4 : 3.8, 2)).toFixed(2)),
+    warpAy: Number((warpSignY * randFloat(3.0, isAgg ? 3.9 : 3.4, 2)).toFixed(2)),
     warpPh1: randFloat(0.15, 2.95, 3),
     warpPh2: randFloat(0.15, 2.95, 3),
     warpPh3: randFloat(0.15, 2.95, 3),
@@ -664,16 +669,21 @@ function generateOrganicJobProfile(
     wbR: hasWarmth ? randFloat(1.016, 1.028, 3) : randFloat(1.006, 1.014, 3),
     wbG: randFloat(1.004, 1.010, 3),
     wbB: hasWarmth ? randFloat(0.986, 0.996, 3) : randFloat(1.004, 1.010, 3),
-    psyRd: `${randFloat(1.02, 1.15, 2)},${randFloat(0.06, 0.12, 2)}`,
-    aqMode: crypto.randomInt(2, 4),
-    aqStrength: String(randFloat(1.04, 1.14, 2)),
-    deblock: `-1,${crypto.randomInt(0, 2) === 0 ? -1 : 0}`,
+    psyRd: `${randFloat(1.04, 1.15, 2)},${randFloat(0.06, 0.12, 2)}`,
+    aqMode: 3,
+    aqStrength: String(randFloat(1.08, 1.18, 2)),
+    deblock: '-1,-1',
     keyint: crypto.randomInt(48, 85),
     minKeyint: crypto.randomInt(12, 23),
-    bframes: crypto.randomInt(1, 3),
+    bframes: crypto.randomInt(2, 4),
     refs: crypto.randomInt(2, 4),
-    crf: '18',
+    crf: '20',
     pitchRatio: pitchChoice,
+    eqG1: randFloat(0.85, 1.25, 2),
+    eqG2: randFloat(-1.05, -0.65, 2),
+    eqG3: randFloat(0.55, 0.95, 2),
+    eqG4: randFloat(0.75, 1.15, 2),
+    eqG5: randFloat(-0.90, -0.50, 2),
     apF1: crypto.randomInt(260, 420),
     apF2: crypto.randomInt(640, 980),
     apF3: crypto.randomInt(1480, 2240),
@@ -773,13 +783,14 @@ function buildSafeModeVideoFilter(
   ];
   let preStr = preParts.join(',');
   if (useRemap) {
-    preStr += `,scale=${warpW}:${warpH}:flags=spline+accurate_rnd[vpre_s];[vpre_s][${xmapIdx}:v][${ymapIdx}:v]remap,format=yuv420p`;
+    preStr += `,scale=${warpW}:${warpH}:flags=spline+accurate_rnd[vpre_s];[${xmapIdx}:v]scale=${warpW}:${warpH}:flags=bicubic,format=gray16le[xm_s];[${ymapIdx}:v]scale=${warpW}:${warpH}:flags=bicubic,format=gray16le[ym_s];[vpre_s][xm_s][ym_s]remap,format=yuv420p`;
   }
 
   const postParts = [
     scaleStep,
     'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv',
     `cas=strength=${p.casStrength}`,
+    `noise=c0s=2:c1s=1:allf=u:all_seed=${p.seedVPre}`,
     `noise=c0s=${p.postNoiseY}:c1s=${p.postNoiseC}:c2s=${p.postNoiseC}:allf=t:all_seed=${p.seedVPost}`,
     'setsar=1',
   ];
@@ -832,13 +843,14 @@ function buildUnifiedVideoFilter(
   ];
   let preStr = preParts.join(',');
   if (useRemap) {
-    preStr += `,scale=${warpW}:${warpH}:flags=spline+accurate_rnd[vpre_u];[vpre_u][${xmapIdx}:v][${ymapIdx}:v]remap,format=yuv420p`;
+    preStr += `,scale=${warpW}:${warpH}:flags=spline+accurate_rnd[vpre_u];[${xmapIdx}:v]scale=${warpW}:${warpH}:flags=bicubic,format=gray16le[xm_u];[${ymapIdx}:v]scale=${warpW}:${warpH}:flags=bicubic,format=gray16le[ym_u];[vpre_u][xm_u][ym_u]remap,format=yuv420p`;
   }
 
   const postParts = [
     scaleStep,
     'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv',
     `cas=strength=${p.casStrength}`,
+    `noise=c0s=2:c1s=1:allf=u:all_seed=${p.seedVPre}`,
     `noise=c0s=${p.postNoiseY}:c1s=${p.postNoiseC}:c2s=${p.postNoiseC}:allf=t:all_seed=${p.seedVPost}`,
     'setsar=1',
   ];
@@ -847,18 +859,54 @@ function buildUnifiedVideoFilter(
 }
 
 /**
- * Multi-Domain Anti-SynthID & AI-TTS Audio Disruption Filtergraph V 5.0:
- * - True L/R stereo dual-mic field (12-20 dB Mid-Side gap, zero pseudo-stereo flag)
- * - Calibrated >16.7kHz mic thermal air + quiet room floor (-39dB..-44dB, zero hiss flag)
+ * Multi-Domain Anti-SynthID & AI-TTS Audio Disruption Filtergraph V 6.2:
+ * - Decoupled carved 1/f stereo pink+brown room floor + >17.5kHz hybrid FM/white ultrasonic capsule air
+ * - Speech-correlated HF exciter + irregular micro-EQ + closed-loop calibration
  */
-function resolveAdaptiveAirParams(expectedVoiceDb = -22.0): { wAirAmp: number; airEqGain: number; hpHz: number; eqHz: number } {
-  if (expectedVoiceDb >= -17.5) {
-    return { wAirAmp: 0.0066, airEqGain: 10.6, hpHz: 16100, eqHz: 17900 };
+function resolveAdaptiveAudioAirProfile(
+  expectedVoiceDb = -22.0,
+  inputHi14Db = -65.0,
+  inputHi17Db = -80.0,
+  pinkScale = 1.0,
+  airScale = 1.0
+): {
+  pinkAmp: number;
+  brownAmp: number;
+  fmAmp: number;
+  wAmp: number;
+  exAmount: number;
+  exDrive: number;
+  exBlend: number;
+  exFreq: number;
+} {
+  const targetHi17 = Math.max(-52.4, Math.min(-49.2, expectedVoiceDb - 29.8));
+  const effHi17 = Math.min(inputHi17Db, inputHi14Db - 4.5);
+  const deficit17 = Math.max(0.0, targetHi17 - effHi17);
+
+  const voiceScale = Math.max(0.65, Math.min(1.25, Math.pow(10, (expectedVoiceDb + 22.0) / 48.0)));
+  const pinkAmp = Number(Math.max(0.0005, Math.min(0.0120, 0.0017 * voiceScale * pinkScale)).toFixed(5));
+  const brownAmp = Number(Math.max(0.0002, Math.min(0.0020, 0.00055 * voiceScale * Math.min(1.25, pinkScale))).toFixed(5));
+
+  const relDb = targetHi17 - -51.1;
+  let airMult = Math.pow(10, Math.max(-10.0, Math.min(10.0, relDb)) / 20.0);
+  if (effHi17 > targetHi17 - 3.0) {
+    const excessRatio = Math.min(0.80, Math.pow(10, (effHi17 - targetHi17) / 20.0) * 0.70);
+    airMult *= Math.max(0.24, 1.0 - excessRatio);
   }
-  if (expectedVoiceDb >= -20.8) {
-    return { wAirAmp: 0.0060, airEqGain: 10.2, hpHz: 16000, eqHz: 17900 };
-  }
-  return { wAirAmp: 0.0056, airEqGain: 9.9, hpHz: 15900, eqHz: 17850 };
+  const fmAmp = Number(Math.max(0.0008, Math.min(0.0160, 0.0038 * airMult * airScale)).toFixed(5));
+  const wAmp = Number(Math.max(0.0012, Math.min(0.0240, 0.0055 * airMult * airScale)).toFixed(5));
+
+  const factor = Math.min(1.0, deficit17 / 22.0);
+  return {
+    pinkAmp,
+    brownAmp,
+    fmAmp,
+    wAmp,
+    exAmount: Number((0.45 + 0.90 * factor).toFixed(2)),
+    exDrive: Number((1.25 + 0.60 * factor).toFixed(2)),
+    exBlend: Number((0.32 + 0.36 * factor).toFixed(2)),
+    exFreq: deficit17 >= 8.0 ? 6000 : 6800,
+  };
 }
 
 function buildOrganicRoomAndVoiceChain(
@@ -867,25 +915,46 @@ function buildOrganicRoomAndVoiceChain(
   p: OrganicJobProfile,
   atempoVal: string,
   apadFilter: string,
-  extrastereoM = 1.55,
+  extrastereoM = 1.18,
   speechGainDb = 0,
-  expectedVoiceDb = -22.0
+  expectedVoiceDb = -22.0,
+  inputHi14Db = -65.0,
+  inputHi17Db = -80.0,
+  pinkScale = 1.0,
+  airScale = 1.0
 ): string {
   const gainStep = Math.abs(speechGainDb) >= 0.4 ? `volume=${speechGainDb.toFixed(2)}dB,` : '';
-  const { wAirAmp, airEqGain, hpHz, eqHz } = resolveAdaptiveAirParams(expectedVoiceDb);
+  const { pinkAmp, brownAmp, fmAmp, wAmp, exAmount, exDrive, exBlend, exFreq } = resolveAdaptiveAudioAirProfile(
+    expectedVoiceDb,
+    inputHi14Db,
+    inputHi17Db,
+    pinkScale,
+    airScale
+  );
+  const seedAirL = p.seedAir || 404041;
+  const seedAirR = (seedAirL ^ 0x5a5a5) + 137;
+  const f1L = 18460 + (seedAirL % 380);
+  const f2L = 19380 + ((seedAirL >> 3) % 420);
+  const f1R = f1L + 97;
+  const f2R = f2L + 113;
+  const ph1 = ((seedAirL % 628) / 100).toFixed(2);
+  const ph2 = ((seedAirR % 628) / 100).toFixed(2);
   return [
-    `anoisesrc=color=pink:amplitude=0.000008:sample_rate=48000:seed=${p.seedL}[pL]`,
-    `anoisesrc=color=pink:amplitude=0.000008:sample_rate=48000:seed=${p.seedR}[pR]`,
-    `anoisesrc=color=brown:amplitude=0.000004:sample_rate=48000:seed=${p.seedB}[bRoom]`,
-    `anoisesrc=color=white:amplitude=${wAirAmp.toFixed(4)}:sample_rate=48000:seed=${p.seedAir}[wAirL]`,
-    `anoisesrc=color=white:amplitude=${wAirAmp.toFixed(4)}:sample_rate=48000:seed=${p.seedAir + 731}[wAirR]`,
-    '[bRoom]highpass=f=35:poles=2,lowpass=f=280,pan=stereo|c0=c0|c1=c0[bSt]',
-    `[wAirL][wAirR]amerge=inputs=2,highpass=f=${hpHz}:poles=2,lowpass=f=21500:poles=1,equalizer=f=${eqHz}:t=q:w=1.1:g=${airEqGain},adelay=0|3[airSt]`,
-    '[pL][pR]amerge=inputs=2,highpass=f=70,lowpass=f=19200,equalizer=f=450:t=q:w=0.8:g=-2.5[pinkSt]',
-    '[pinkSt][bSt][airSt]amix=inputs=3:normalize=0,atrim=start=0.10,asetpts=PTS-STARTPTS,tremolo=f=0.29:d=0.14[room]',
-    `${voicePrefix}aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,${gainStep}asetrate=48000*${p.pitchRatio},aresample=48000,atempo=${atempoVal},highpass=f=85,equalizer=f=210:t=q:w=1.0:g=1.05,equalizer=f=460:t=q:w=1.1:g=-0.75,equalizer=f=2750:t=q:w=1.3:g=0.85,equalizer=f=6200:t=q:w=1.4:g=0.65,allpass=f=${p.apF1}:width_type=q:width=0.75,allpass=f=${p.apF2}:width_type=q:width=0.85,allpass=f=${p.apF3}:width_type=q:width=0.90,allpass=f=${p.apF4}:width_type=q:width=0.85,allpass=f=${p.apF5}:width_type=q:width=0.95,vibrato=f=${p.vibF}:d=${p.vibD},flanger=delay=1.1:depth=0.40:regen=0:width=32:speed=0.42:shape=triangular:phase=25,aexciter=level_in=1:level_out=1:amount=0.65:drive=1.42:blend=0.45:freq=4600:ceil=19800,asplit=2[vDry][vRef]`,
+    `anoisesrc=color=pink:amplitude=${pinkAmp.toFixed(5)}:sample_rate=48000:seed=${p.seedL}[pL]`,
+    `anoisesrc=color=pink:amplitude=${pinkAmp.toFixed(5)}:sample_rate=48000:seed=${p.seedR}[pR]`,
+    `anoisesrc=color=brown:amplitude=${brownAmp.toFixed(5)}:sample_rate=48000:seed=${p.seedB}[bRoom]`,
+    '[bRoom]highpass=f=40:poles=2,lowpass=f=200,pan=stereo|c0=c0|c1=c0[bSt]',
+    '[pL][pR]amerge=inputs=2,highpass=f=110:poles=2,equalizer=f=450:t=q:w=0.75:g=-7.5,equalizer=f=1800:t=q:w=0.75:g=-8.5,equalizer=f=4200:t=q:w=0.80:g=-7.0,lowpass=f=12500:poles=1,adelay=0|2[ambPink]',
+    '[ambPink][bSt]amix=inputs=2:normalize=0,atrim=start=0.10,asetpts=PTS-STARTPTS,tremolo=f=0.29:d=0.12[ambRoom]',
+    `aevalsrc=exprs='${fmAmp.toFixed(5)}*(sin(2*PI*${f1L}*t+3.5*sin(2*PI*73*t+${ph1}))+0.78*sin(2*PI*${f2L}*t+4.1*cos(2*PI*119*t)))|${fmAmp.toFixed(5)}*(sin(2*PI*${f1R}*t+3.7*cos(2*PI*83*t+${ph2}))+0.78*sin(2*PI*${f2R}*t+3.9*sin(2*PI*131*t)))':s=48000[fmAir]`,
+    `anoisesrc=color=white:amplitude=${wAmp.toFixed(5)}:sample_rate=48000:seed=${seedAirL}[aL]`,
+    `anoisesrc=color=white:amplitude=${wAmp.toFixed(5)}:sample_rate=48000:seed=${seedAirR}[aR]`,
+    '[aL][aR]amerge=inputs=2,highpass=f=17500:poles=2,highpass=f=17500:poles=2,lowpass=f=20600:poles=1[wAir]',
+    '[fmAir][wAir]amix=inputs=2:normalize=0,atrim=start=0.10,asetpts=PTS-STARTPTS[micAir]',
+    '[ambRoom][micAir]amix=inputs=2:normalize=0[room]',
+    `${voicePrefix}aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,${gainStep}asetrate=48000*${p.pitchRatio},aresample=48000:resampler=soxr,atempo=${atempoVal},highpass=f=85,equalizer=f=210:t=q:w=1.0:g=${p.eqG1.toFixed(2)},equalizer=f=460:t=q:w=1.1:g=${p.eqG2.toFixed(2)},equalizer=f=1350:t=q:w=1.2:g=${p.eqG3.toFixed(2)},equalizer=f=2850:t=q:w=1.3:g=${p.eqG4.toFixed(2)},equalizer=f=5400:t=q:w=1.4:g=${p.eqG5.toFixed(2)},allpass=f=${p.apF1}:width_type=q:width=0.75,allpass=f=${p.apF2}:width_type=q:width=0.85,allpass=f=${p.apF3}:width_type=q:width=0.90,allpass=f=${p.apF4}:width_type=q:width=0.85,allpass=f=${p.apF5}:width_type=q:width=0.95,aexciter=level_in=1:level_out=1:amount=${exAmount.toFixed(2)}:drive=${exDrive.toFixed(2)}:blend=${exBlend.toFixed(2)}:freq=${exFreq}:ceil=19800,asplit=2[vDry][vRef]`,
     '[vRef]highpass=f=180,lowpass=f=11500,equalizer=f=2200:t=q:w=1.1:g=1.2,pan=stereo|c0=0.14*c0|c1=-0.14*c0,adelay=7|7[vSide]',
-    `[vDry][vSide]amix=inputs=2:duration=first:normalize=0,aecho=0.96:0.94:9|19|29:0.032|0.018|0.009,extrastereo=m=${extrastereoM},acompressor=threshold=-12dB:ratio=1.22:attack=15:release=160:makeup=0dB,${apadFilter}[voice]`,
+    `[vDry][vSide]amix=inputs=2:duration=first:normalize=0,aecho=0.96:0.94:9|17|26:0.020|0.010|0.005,extrastereo=m=${extrastereoM},acompressor=threshold=-12dB:ratio=1.22:attack=15:release=160:makeup=0dB,${apadFilter}[voice]`,
     `[voice][room]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,highpass=f=30:poles=2,alimiter=limit=0.90:level=0,atrim=start=0.005,asetpts=PTS-STARTPTS${outLabel}`,
   ].join(';');
 }
@@ -897,7 +966,11 @@ function buildSafeModeAudioFilterComplex(
   padTargetDur = 0,
   speechGainDb = 0,
   effectiveSpeedPts?: number,
-  expectedVoiceDb = -22.0
+  expectedVoiceDb = -22.0,
+  inputHi14Db = -65.0,
+  inputHi17Db = -80.0,
+  pinkScale = 1.0,
+  airScale = 1.0
 ): string {
   const p = jobProfile || generateOrganicJobProfile();
   const spd = effectiveSpeedPts || 1.0;
@@ -910,9 +983,13 @@ function buildSafeModeAudioFilterComplex(
     p,
     atempoVal,
     apadFilter,
-    1.14,
+    1.18,
     speechGainDb,
-    expectedVoiceDb
+    expectedVoiceDb,
+    inputHi14Db,
+    inputHi17Db,
+    pinkScale,
+    airScale
   );
 }
 
@@ -925,7 +1002,11 @@ function buildUnifiedAudioFilterComplex(
   padTargetDur = 0,
   speechGainDb = 0,
   effectiveSpeedPts?: number,
-  expectedVoiceDb = -22.0
+  expectedVoiceDb = -22.0,
+  inputHi14Db = -65.0,
+  inputHi17Db = -80.0,
+  pinkScale = 1.0,
+  airScale = 1.0
 ): string {
   const p = jobProfile || generateOrganicJobProfile();
   const spd = effectiveSpeedPts || p.speedPts;
@@ -942,10 +1023,236 @@ function buildUnifiedAudioFilterComplex(
     p,
     atempoVal,
     apadFilter,
-    1.16,
+    1.18,
     speechGainDb,
-    expectedVoiceDb
+    expectedVoiceDb,
+    inputHi14Db,
+    inputHi17Db,
+    pinkScale,
+    airScale
   );
+}
+
+interface WavForensicAudit {
+  rms: number;
+  nf: number;
+  low: number;
+  hi14: number;
+  hi17: number;
+  silenceCnt: number;
+}
+
+async function auditWavForensicsNode(wavPath: string): Promise<WavForensicAudit | null> {
+  try {
+    const res = await runFfmpeg(
+      [
+        '-hide_banner',
+        '-threads',
+        '2',
+        '-filter_threads',
+        '2',
+        '-t',
+        '18',
+        '-i',
+        wavPath,
+        '-vn',
+        '-filter_complex',
+        '[0:a]asplit=4[raw0][low0][hi140][hi170];' +
+          '[raw0]silencedetect=noise=-55dB:d=0.05,astats=measure_perchannel=0[raw];' +
+          '[low0]lowpass=f=4000,astats=measure_perchannel=0:measure_overall=RMS_level[low];' +
+          '[hi140]highpass=f=14500,highpass=f=14500,astats=measure_perchannel=0:measure_overall=RMS_level[hi14];' +
+          '[hi170]highpass=f=17500,highpass=f=17500,astats=measure_perchannel=0:measure_overall=RMS_level[hi17]',
+        '-map',
+        '[raw]',
+        '-f',
+        'null',
+        '-',
+        '-map',
+        '[low]',
+        '-f',
+        'null',
+        '-',
+        '-map',
+        '[hi14]',
+        '-f',
+        'null',
+        '-',
+        '-map',
+        '[hi17]',
+        '-f',
+        'null',
+        '-',
+      ],
+      25000
+    ).catch((e: any) => ({ stdout: e?.stdout || '', stderr: e?.stderr || '' }));
+    const err = String(res?.stderr || '');
+    const silenceStarts = (err.match(/silence_start:/g) || []).length;
+    const silenceDurs = (err.match(/silence_duration:/g) || []).length;
+    const silenceCnt = Math.max(silenceStarts, silenceDurs);
+    const blockRms = new Map<number, number>();
+    let noiseFloor = -80.0;
+    let curIdx: number | null = null;
+    for (const line of err.split(/\r?\n/)) {
+      const hm = line.match(/\[Parsed_astats_(\d+)\s+@/);
+      if (hm) curIdx = Number(hm[1]);
+      if (curIdx !== null) {
+        const rm = line.match(/RMS level dB:\s*(-?\d+(?:\.\d+)?|-inf)/i);
+        if (rm) {
+          blockRms.set(curIdx, rm[1] === '-inf' ? -96.0 : Number(rm[1]));
+        }
+        const nm = line.match(/Noise floor dB:\s*(-?\d+(?:\.\d+)?|-inf)/i);
+        if (nm && noiseFloor === -80.0) {
+          noiseFloor = nm[1] === '-inf' ? -96.0 : Number(nm[1]);
+        }
+      }
+    }
+    const ordered = Array.from(blockRms.keys())
+      .sort((a, b) => a - b)
+      .map((k) => blockRms.get(k)!);
+    if (ordered.length < 4) return null;
+    return {
+      rms: ordered[0],
+      nf: noiseFloor,
+      low: ordered[1],
+      hi14: ordered[2],
+      hi17: ordered[3],
+      silenceCnt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function renderCalibratedAudioWavNode(params: {
+  effectiveInputPath: string;
+  wavPath: string;
+  isSafeMode: boolean;
+  durationSec: number;
+  jobProfile: OrganicJobProfile;
+  audioDurationSec: number;
+  expectedOutDur: number;
+  speechGainDb: number;
+  effSpeedPts: number;
+  expectedVoiceDb: number;
+  audioHi14Db: number;
+  audioHi17Db: number;
+  audioMeanDb: number;
+}): Promise<{ ok: boolean; pinkScale: number; airScale: number; audit: WavForensicAudit | null }> {
+  let pinkScale = 1.0;
+  let airScale = 1.0;
+  let bestAudit: WavForensicAudit | null = null;
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const audioFc = params.isSafeMode
+      ? buildSafeModeAudioFilterComplex(
+          '[0:a]',
+          '[aout]',
+          params.jobProfile,
+          params.expectedOutDur,
+          params.speechGainDb,
+          params.effSpeedPts,
+          params.expectedVoiceDb,
+          params.audioHi14Db,
+          params.audioHi17Db,
+          pinkScale,
+          airScale
+        )
+      : buildUnifiedAudioFilterComplex(
+          '[0:a]',
+          '[aout]',
+          params.durationSec,
+          params.jobProfile,
+          params.audioDurationSec,
+          params.expectedOutDur,
+          params.speechGainDb,
+          params.effSpeedPts,
+          params.expectedVoiceDb,
+          params.audioHi14Db,
+          params.audioHi17Db,
+          pinkScale,
+          airScale
+        );
+    try {
+      await runFfmpeg(
+        [
+          '-y',
+          '-i',
+          params.effectiveInputPath,
+          '-filter_complex',
+          audioFc,
+          '-map',
+          '[aout]',
+          '-vn',
+          '-c:a',
+          'pcm_s16le',
+          '-ar',
+          '48000',
+          '-ac',
+          '2',
+          params.wavPath,
+        ],
+        120000
+      );
+    } catch {
+      return { ok: false, pinkScale, airScale, audit: bestAudit };
+    }
+    const wavStat = await fs.stat(params.wavPath).catch(() => null);
+    if (!wavStat || wavStat.size <= 4096) {
+      return { ok: false, pinkScale, airScale, audit: bestAudit };
+    }
+
+    const audit = await auditWavForensicsNode(params.wavPath);
+    if (!audit) {
+      return { ok: true, pinkScale, airScale, audit: null };
+    }
+    bestAudit = audit;
+
+    if (params.audioMeanDb >= -34.0 && audit.low < -38.0) {
+      return { ok: false, pinkScale, airScale, audit };
+    }
+
+    const reqHi17 = Math.max(-52.8, audit.low - 30.2);
+    const hi17Ok = audit.hi17 >= reqHi17;
+    const hi14Ok =
+      audit.hi14 >= Math.max(-50.8, reqHi17 + 0.4) &&
+      audit.hi14 <= -38.8 &&
+      audit.hi14 >= audit.hi17 + 0.4;
+    const nfOk =
+      (audit.nf >= -52.8 && audit.nf <= -40.2) ||
+      (attempt === 2 && audit.nf > -40.2 && audit.nf <= -39.0 && hi17Ok && audit.hi14 <= -38.8);
+    const silOk = audit.silenceCnt === 0;
+
+    if (hi17Ok && hi14Ok && nfOk && silOk) {
+      return { ok: true, pinkScale, airScale, audit };
+    }
+    if (attempt === 2) break;
+
+    if (!silOk || audit.nf < -52.8) {
+      pinkScale = Math.min(3.2, pinkScale * 1.45);
+    } else if (audit.nf > -40.2) {
+      const dropRatio = Math.pow(10, (-42.5 - audit.nf) / 20.0);
+      pinkScale = Math.max(0.30, Math.min(0.85, pinkScale * dropRatio));
+      if (hi17Ok && audit.hi17 > reqHi17 + 1.0) {
+        const trimDb = Math.max(-4.0, (reqHi17 + 0.5) - audit.hi17);
+        airScale = Math.max(0.30, Math.min(4.0, airScale * Math.pow(10, trimDb / 20.0)));
+      }
+    }
+
+    if (!hi17Ok) {
+      const targetAir = reqHi17 + 0.6;
+      airScale = Math.max(
+        0.30,
+        Math.min(4.5, airScale * Math.pow(10, Math.max(-4.0, Math.min(14.0, targetAir - audit.hi17)) / 20.0))
+      );
+    } else if (audit.hi14 > -38.8) {
+      airScale = Math.max(
+        0.25,
+        airScale * Math.pow(10, Math.max(-6.0, -40.0 - audit.hi14) / 20.0)
+      );
+    }
+  }
+
+  return { ok: true, pinkScale, airScale, audit: bestAudit };
 }
 
 /**
@@ -1467,8 +1774,8 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
   const nodeProgressState: CleanerProgressState = { ...initialProgressState };
   const scrambledInputPath = path.join(os.tmpdir(), `metacleaner_scrambled_${activeJobId}_${Date.now()}.mp4`);
   const pass0AudioWavPath = path.join(os.tmpdir(), `metacleaner_audio_${activeJobId}_${Date.now()}.wav`);
-  const warpXPath = path.join(os.tmpdir(), `metacleaner_wx_${activeJobId}_${Date.now()}.pgm`);
-  const warpYPath = path.join(os.tmpdir(), `metacleaner_wy_${activeJobId}_${Date.now()}.pgm`);
+  const warpXPath = path.join(os.tmpdir(), `metacleaner_wx_${activeJobId}_${Date.now()}.nut`);
+  const warpYPath = path.join(os.tmpdir(), `metacleaner_wy_${activeJobId}_${Date.now()}.nut`);
 
   try {
     // PRIMARY CLOUD ENGINE: Cloud Python FFmpeg Wrapper with Strict Frame-by-Frame Filtering
@@ -1737,6 +2044,8 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
 
     let speechGainDb = 0;
     let audioMeanDb = -22.0;
+    let audioHi14Db = -65.0;
+    let audioHi17Db = -80.0;
     if (!hasAudio) {
       try {
         const binFfmpeg = resolveBinary('ffmpeg');
@@ -1750,19 +2059,53 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
     if (hasAudio) {
       try {
         const vdRes = await runFfmpeg(
-          ['-hide_banner', '-t', '8', '-i', inputPath, '-vn', '-af', 'highpass=f=85:poles=2,volumedetect', '-f', 'null', '-'],
+          [
+            '-hide_banner',
+            '-t',
+            '8',
+            '-i',
+            inputPath,
+            '-vn',
+            '-filter_complex',
+            '[0:a]asplit=3[a1][a2][a3];[a1]highpass=f=85:poles=2,volumedetect[o1];[a2]highpass=f=14500,highpass=f=14500,volumedetect[o2];[a3]highpass=f=17500,highpass=f=17500,volumedetect[o3]',
+            '-map',
+            '[o1]',
+            '-f',
+            'null',
+            '-',
+            '-map',
+            '[o2]',
+            '-f',
+            'null',
+            '-',
+            '-map',
+            '[o3]',
+            '-f',
+            'null',
+            '-',
+          ],
           8000
         ).catch((e: any) => ({ stdout: e?.stdout || '', stderr: e?.stderr || '' }));
-        const vm = String(vdRes.stderr || '').match(/mean_volume:\s*([-\d.]+)\s*dB/);
-        if (vm) {
-          const meanDb = Number(vm[1]);
-          if (Number.isFinite(meanDb)) {
-            audioMeanDb = meanDb;
-            if (meanDb >= -42.0 && meanDb < -20.5) {
-              speechGainDb = Number(Math.min(14.0, -19.5 - meanDb).toFixed(2));
-            } else if (meanDb > -18.5 && meanDb <= -1.0) {
-              speechGainDb = Number(Math.max(-9.0, -19.5 - meanDb).toFixed(2));
-            }
+        const vdStderr = String(vdRes.stderr || '');
+        const vdMatches = Array.from(
+          vdStderr.matchAll(/\[Parsed_volumedetect_(\d+)[^\]]*\]\s*mean_volume:\s*(-?\d+(?:\.\d+)?)\s*dB/g)
+        )
+          .map((m) => ({ idx: Number(m[1]), db: Number(m[2]) }))
+          .filter((item) => Number.isFinite(item.idx) && Number.isFinite(item.db))
+          .sort((a, b) => a.idx - b.idx);
+        if (vdMatches.length > 0) {
+          const meanDb = vdMatches[0].db;
+          audioMeanDb = meanDb;
+          if (meanDb >= -54.0 && meanDb < -24.5) {
+            speechGainDb = Number(Math.min(24.0, -21.5 - meanDb).toFixed(2));
+          } else if (meanDb > -18.5 && meanDb <= -1.0) {
+            speechGainDb = Number(Math.max(-12.0, -20.5 - meanDb).toFixed(2));
+          }
+          if (vdMatches.length >= 2) {
+            audioHi14Db = vdMatches[1].db;
+          }
+          if (vdMatches.length >= 3) {
+            audioHi17Db = vdMatches[2].db;
           }
         }
       } catch {}
@@ -1792,13 +2135,13 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
 
     const bAdaptMode = '2';
     const x264ParamString =
-      `ref=${jobProfile.refs}:bframes=${jobProfile.bframes}:b-adapt=${bAdaptMode}:b-pyramid=normal:rc-lookahead=24:weightp=1:psy-rd=${jobProfile.psyRd}:aq-mode=${jobProfile.aqMode}:aq-strength=${jobProfile.aqStrength}:deblock=${jobProfile.deblock}:no-dct-decimate=1:no-fast-pskip=1:deadzone-inter=10:deadzone-intra=8:pbratio=1.18:nal-hrd=none:force-cfr=1:open-gop=0:scenecut=40:keyint=${jobProfile.keyint}:min-keyint=${jobProfile.minKeyint}`;
+      `ref=${jobProfile.refs}:bframes=${jobProfile.bframes}:b-adapt=${bAdaptMode}:b-pyramid=normal:rc-lookahead=24:weightp=1:psy-rd=${jobProfile.psyRd}:aq-mode=${jobProfile.aqMode}:aq-strength=${jobProfile.aqStrength}:deblock=${jobProfile.deblock}:no-dct-decimate=1:no-fast-pskip=1:deadzone-inter=4:deadzone-intra=4:pbratio=1.18:nal-hrd=none:force-cfr=1:open-gop=0:scenecut=40:keyint=${jobProfile.keyint}:min-keyint=${jobProfile.minKeyint}`;
 
     const movflagsStr = '+faststart';
     const shouldUpscale = upscale1080p && cameraProfileField !== 'neutral';
     const targetMaxBps = shouldUpscale
-      ? Math.max(9_000_000, Math.min(13_500_000, Math.round((srcBitrate || 6_000_000) * 1.9)))
-      : Math.max(5_500_000, Math.min(9_000_000, Math.round((srcBitrate || 4_500_000) * 1.35)));
+      ? Math.max(24_000_000, Math.min(30_000_000, Math.round((srcBitrate || 10_000_000) * 2.5)))
+      : Math.max(12_000_000, Math.min(18_000_000, Math.round((srcBitrate || 6_000_000) * 2.0)));
     const maxrateK = `${Math.max(2000, Math.floor(targetMaxBps / 1000))}k`;
     const bufsizeK = `${Math.max(4000, Math.floor((targetMaxBps * 2) / 1000))}k`;
 
@@ -1834,7 +2177,7 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
         ? buildUnifiedVideoFilter(vidW, vidH, probedDurationSec, shouldUpscale, srcFps, pulldownDetected, effectiveFps, jobProfile, extraColorTail, hasWarpMaps, 1, 2, '[0:v]', hasWarpMaps ? '[vout]' : '')
         : buildSafeModeVideoFilter(vidW, vidH, shouldUpscale, srcFps, pulldownDetected, effectiveFps, jobProfile, extraColorTail, hasWarpMaps, 1, 2, '[0:v]', hasWarpMaps ? '[vout]' : '');
       const vFcNode = hasWarpMaps ? dynamicSynthIdVideoFilter : `[0:v]${dynamicSynthIdVideoFilter}[vout]`;
-      const warpInputArgs = hasWarpMaps ? ['-i', warpXPath, '-i', warpYPath] : [];
+      const warpInputArgs = hasWarpMaps ? ['-stream_loop', '-1', '-i', warpXPath, '-stream_loop', '-1', '-i', warpYPath] : [];
       const audioInIdxNode = hasWarpMaps ? 3 : 1;
       const encodePreset = 'faster';
       const expectedOutDur =
@@ -1846,10 +2189,33 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
 
       if (isAllInOne) {
         serverLogs.push(
-          `[ALL-IN-ONE SINGLE PIPELINE V 5.0] ${pulldownDetected ? `Zero-Dup Pulldown (${effectiveFps}fps->${outFps}fps)` : `Crisp ${outFps}fps Zero-Ghosting (${srcFps || outFps}fps)`} + ${hasWarpMaps ? 'Zero-Crop Warp + ' : ''}Chromashift + CMOS Grain (CRF ${jobProfile.crf}, max ${maxrateK}, refs=${jobProfile.refs})...`
+          `[ALL-IN-ONE SINGLE PIPELINE V 5.2] ${pulldownDetected ? `Zero-Dup Pulldown (${effectiveFps}fps->${outFps}fps)` : `Crisp ${outFps}fps Zero-Ghosting (${srcFps || outFps}fps)`} + ${hasWarpMaps ? 'Time-Varying Zero-Crop Warp + ' : ''}Dual-Layer CMOS PRNU/Grain + 1/f Pink Room & Speech-HF Exciter (CRF ${jobProfile.crf}, max ${maxrateK}, bf=${jobProfile.bframes})...`
         );
 
         const langTag = cameraProfileField === 'neutral' ? 'und' : 'eng';
+        let aioPinkScale = 1.0;
+        let aioAirScale = 1.0;
+        let preparedAioAudioOk = false;
+        if (hasAudio) {
+          const cal = await renderCalibratedAudioWavNode({
+            effectiveInputPath,
+            wavPath: pass0AudioWavPath,
+            isSafeMode: false,
+            durationSec: probedDurationSec,
+            jobProfile,
+            audioDurationSec: probedAudioDurationSec,
+            expectedOutDur,
+            speechGainDb,
+            effSpeedPts,
+            expectedVoiceDb,
+            audioHi14Db,
+            audioHi17Db,
+            audioMeanDb,
+          });
+          preparedAioAudioOk = cal.ok;
+          aioPinkScale = cal.pinkScale;
+          aioAirScale = cal.airScale;
+        }
         const aioAudioFc = buildUnifiedAudioFilterComplex(
           '[0:a]',
           '[aout]',
@@ -1859,47 +2225,12 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
           expectedOutDur,
           speechGainDb,
           effSpeedPts,
-          expectedVoiceDb
+          expectedVoiceDb,
+          audioHi14Db,
+          audioHi17Db,
+          aioPinkScale,
+          aioAirScale
         );
-        let preparedAioAudioOk = false;
-        if (hasAudio) {
-          try {
-            await runFfmpeg(
-              [
-                '-y',
-                '-i',
-                effectiveInputPath,
-                '-filter_complex',
-                aioAudioFc,
-                '-map',
-                '[aout]',
-                '-vn',
-                '-c:a',
-                'pcm_s16le',
-                '-ar',
-                '48000',
-                '-ac',
-                '2',
-                pass0AudioWavPath,
-              ],
-              120000
-            );
-            const wavStat = await fs.stat(pass0AudioWavPath).catch(() => null);
-            if (wavStat && wavStat.size > 4096) {
-              preparedAioAudioOk = true;
-              if (audioMeanDb >= -34.0) {
-                const vdChk = await runFfmpeg(
-                  ['-hide_banner', '-i', pass0AudioWavPath, '-vn', '-af', 'highpass=f=85:poles=2,volumedetect', '-f', 'null', '-'],
-                  15000
-                ).catch(() => null);
-                const vmChk = String(vdChk?.stderr || '').match(/mean_volume:\s*([-\d.]+)\s*dB/);
-                if (vmChk && Number(vmChk[1]) < -38.0) {
-                  preparedAioAudioOk = false;
-                }
-              }
-            }
-          } catch {}
-        }
 
         const fullAudioVisualFilterComplex = `${vFcNode};${aioAudioFc}`;
         const aioCommonTail = [
@@ -2045,6 +2376,7 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
           '+genpts+bitexact',
           '-flags:v',
           '+bitexact',
+          '-shortest',
           pass1Path,
         ];
 
@@ -2054,7 +2386,7 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
             await runFfmpegWithProgress(aioWithAudioArgs, 420000, {
               state: nodeProgressState,
               stage: 'pass1_reencode',
-              stageLabel: 'Pass 1/2 Encode (Node): 30fps Native + Stereo Room + 21kHz Air',
+              stageLabel: 'Pass 1/2 Encode V5.2 (Node): Dynamic Warp + 30fps + Monotonic Pink Room',
               startPct: 10,
               endPct: 80,
               expectedDuration: expectedOutDur,
@@ -2106,7 +2438,7 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
         }
       } else {
         serverLogs.push(
-          `[STEP 1/2 SAFE MODE TEMPORAL ANTI-GLITCH] Re-encoding ketat frame-by-frame CFR (Bypass Keyframe-Only Injection) + Audio Synced Anti-TTS...`
+          `[STEP 1/2 SAFE MODE TEMPORAL ANTI-GLITCH V 5.2] Re-encoding ketat frame-by-frame CFR (Bypass Keyframe-Only Injection) + Dynamic Warp + Monotonic Pink Room...`
         );
 
         const pass1VideoOnlyArgs = [
@@ -2159,9 +2491,33 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
           '-1',
           '-map_chapters',
           '-1',
+          '-shortest',
           pass1Path,
         ];
 
+        let safePinkScale = 1.0;
+        let safeAirScale = 1.0;
+        let preparedSafeAudioOk = false;
+        if (hasAudio) {
+          const safeCal = await renderCalibratedAudioWavNode({
+            effectiveInputPath,
+            wavPath: pass0AudioWavPath,
+            isSafeMode: true,
+            durationSec: probedDurationSec,
+            jobProfile,
+            audioDurationSec: probedAudioDurationSec,
+            expectedOutDur,
+            speechGainDb,
+            effSpeedPts,
+            expectedVoiceDb,
+            audioHi14Db,
+            audioHi17Db,
+            audioMeanDb,
+          });
+          preparedSafeAudioOk = safeCal.ok;
+          safePinkScale = safeCal.pinkScale;
+          safeAirScale = safeCal.airScale;
+        }
         const safeAudioFc = buildSafeModeAudioFilterComplex(
           '[0:a]',
           '[aout]',
@@ -2169,47 +2525,12 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
           expectedOutDur,
           speechGainDb,
           effSpeedPts,
-          expectedVoiceDb
+          expectedVoiceDb,
+          audioHi14Db,
+          audioHi17Db,
+          safePinkScale,
+          safeAirScale
         );
-        let preparedSafeAudioOk = false;
-        if (hasAudio) {
-          try {
-            await runFfmpeg(
-              [
-                '-y',
-                '-i',
-                effectiveInputPath,
-                '-filter_complex',
-                safeAudioFc,
-                '-map',
-                '[aout]',
-                '-vn',
-                '-c:a',
-                'pcm_s16le',
-                '-ar',
-                '48000',
-                '-ac',
-                '2',
-                pass0AudioWavPath,
-              ],
-              120000
-            );
-            const wavStat = await fs.stat(pass0AudioWavPath).catch(() => null);
-            if (wavStat && wavStat.size > 4096) {
-              preparedSafeAudioOk = true;
-              if (audioMeanDb >= -34.0) {
-                const vdChk = await runFfmpeg(
-                  ['-hide_banner', '-i', pass0AudioWavPath, '-vn', '-af', 'highpass=f=85:poles=2,volumedetect', '-f', 'null', '-'],
-                  15000
-                ).catch(() => null);
-                const vmChk = String(vdChk?.stderr || '').match(/mean_volume:\s*([-\d.]+)\s*dB/);
-                if (vmChk && Number(vmChk[1]) < -38.0) {
-                  preparedSafeAudioOk = false;
-                }
-              }
-            }
-          } catch {}
-        }
 
         const fullAudioVisualFilterComplex = `${vFcNode};${safeAudioFc}`;
 
