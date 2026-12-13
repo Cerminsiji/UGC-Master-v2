@@ -232,7 +232,7 @@ def generate_organic_job_profile(
     bframes = rng.choice((2, 3))
     refs = rng.choice((2, 3))
     aq_mode = 3
-    crf_val = "20"
+    crf_val = "23"
 
     echo_d1 = rng.randint(6, 10)
     echo_d2 = rng.randint(14, 21)
@@ -354,7 +354,7 @@ def resolve_adaptive_cleaning_plan(
         job_profile["warp_ay"] = round(math.copysign(max(3.2, abs(float(job_profile["warp_ay"])) * 0.85), float(job_profile["warp_ay"])), 2)
 
     if is_dark:
-        job_profile["crf"] = "19"
+        job_profile["crf"] = "22"
         job_profile["aq_strength"] = str(round(min(1.24, float(job_profile["aq_strength"]) + 0.06), 2))
         job_profile["post_noise_y"] = min(4, int(job_profile["post_noise_y"]))
         job_profile["post_noise_c"] = 2
@@ -591,16 +591,16 @@ def _resolve_adaptive_audio_air_profile(
     deficit_17 = max(0.0, target_hi17 - eff_hi17)
 
     voice_scale = max(0.65, min(1.25, 10.0 ** ((expected_voice_db + 22.0) / 48.0)))
-    pink_amp = round(max(0.000002, min(0.0001, 0.000008 * voice_scale * pink_scale)), 7)
-    brown_amp = round(max(0.000001, min(0.00003, 0.000003 * voice_scale * min(1.25, pink_scale))), 7)
+    pink_amp = round(max(0.0000005, min(0.00002, 0.0000015 * voice_scale * pink_scale)), 7)
+    brown_amp = round(max(0.0000002, min(0.000008, 0.0000005 * voice_scale * min(1.25, pink_scale))), 7)
 
     rel_db = target_hi17 - (-51.4)
     air_mult = 10.0 ** (max(-10.0, min(10.0, rel_db)) / 20.0)
     if eff_hi17 > target_hi17 + 1.5:
         excess_ratio = min(0.70, 10.0 ** ((eff_hi17 - (target_hi17 + 1.5)) / 20.0) * 0.55)
         air_mult *= max(0.30, 1.0 - excess_ratio)
-    w_mid_amp = round(max(0.000005, min(0.0002, 0.000015 * air_mult * air_scale)), 7)
-    w_hi_amp = round(max(0.00001, min(0.0004, 0.000065 * air_mult * air_scale)), 7)
+    w_mid_amp = round(max(0.000001, min(0.00005, 0.000003 * air_mult * air_scale)), 7)
+    w_hi_amp = round(max(0.000002, min(0.0001, 0.000012 * air_mult * air_scale)), 7)
 
     factor = min(1.0, deficit_17 / 22.0)
     ex_amount = round(0.28 + 0.82 * factor, 2)
@@ -880,7 +880,7 @@ def _render_calibrated_audio_wav(
         req_hi17 = max(-52.2, audit["low"] - 29.8)
         hi17_ok = audit["hi17"] >= req_hi17
         hi14_ok = (audit["hi14"] >= max(-50.2, req_hi17 + 0.5)) and (audit["hi14"] <= -38.8) and (audit["hi14"] >= audit["hi17"] + 0.5)
-        nf_ok = (-53.5 <= audit["nf"] <= -40.8) or (attempt == 3 and -40.8 < audit["nf"] <= -39.2 and hi17_ok and audit["hi14"] <= -38.8)
+        nf_ok = (-58.0 <= audit["nf"] <= -48.0) or (attempt == 3 and -48.0 < audit["nf"] <= -46.0 and hi17_ok)
         sil_ok = audit["silence_cnt"] == 0
 
         if hi17_ok and hi14_ok and nf_ok and sil_ok:
@@ -889,11 +889,11 @@ def _render_calibrated_audio_wav(
         if attempt == 3:
             break
 
-        if not sil_ok or audit["nf"] < -53.5:
-            pink_scale = min(3.2, pink_scale * 1.45)
-        elif audit["nf"] > -40.8:
-            drop_ratio = 10.0 ** ((-43.5 - audit["nf"]) / 20.0)
-            pink_scale = max(0.15, min(0.85, pink_scale * drop_ratio))
+        if not sil_ok or audit["nf"] < -58.0:
+            pink_scale = min(2.0, pink_scale * 1.30)
+        elif audit["nf"] > -48.0:
+            drop_ratio = 10.0 ** ((-53.0 - audit["nf"]) / 20.0)
+            pink_scale = max(0.05, min(0.50, pink_scale * drop_ratio))
             if hi17_ok and audit["hi17"] > req_hi17 + 1.0:
                 trim_db = max(-4.0, (req_hi17 + 0.5) - audit["hi17"])
                 air_scale = max(0.25, min(6.0, air_scale * (10.0 ** (trim_db / 20.0))))

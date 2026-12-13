@@ -18,7 +18,7 @@ export const metadata: Metadata = {
     description: 'Aplikasi pembuatan dan generator storyboard UGC (User Generated Content) dengan template video viral, AI script generator, teleprompter, dan export JSON/PDF.',
     type: 'website',
     images: [
-      '/assets/aistudio/file_0000000004dc82119cb1e14ad74b3554_optimized_500-removebg-preview_92599332.png',
+      '/assets/aistudio/logo__1__888708fe.png',
     ],
   },
   twitter: {
@@ -26,7 +26,7 @@ export const metadata: Metadata = {
     title: 'UGC Master - Creator Studio',
     description: 'Aplikasi pembuatan dan generator storyboard UGC (User Generated Content) dengan template video viral, AI script generator, teleprompter, dan export JSON/PDF.',
     images: [
-      '/assets/aistudio/file_0000000004dc82119cb1e14ad74b3554_optimized_500-removebg-preview_92599332.png',
+      '/assets/aistudio/logo__1__888708fe.png',
     ],
   },
 };

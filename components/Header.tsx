@@ -87,7 +87,7 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="flex items-center justify-between xl:justify-start gap-3.5">
           <div className="flex items-center gap-2.5 pr-3.5 border-r border-[#1e293f]">
             <Image
-              src="/assets/aistudio/file_0000000004dc82119cb1e14ad74b3554_optimized_500-removebg-preview_92599332.png"
+              src="/assets/aistudio/logo__1__888708fe.png"
               alt="UGC Master Studio"
               width={40}
               height={40}
