@@ -545,7 +545,7 @@ def build_unified_video_filter(
         f"{finish},"
         "format=yuv420p,"
         f"colorchannelmixer=rr={p['wb_r']}:rg=-0.005:rb=-0.002:gr=-0.003:gg={p['wb_g']}:gb=-0.002:br=-0.002:bg=-0.003:bb={p['wb_b']},"
-        "curves=all='0/0 0.24/0.232 0.52/0.528 0.78/0.790 1/1',"
+        "curves=r='0/0 0.25/0.24 0.5/0.51 0.75/0.76 1/1':b='0/0 0.25/0.26 0.5/0.49 0.75/0.74 1/1',"
         f"eq=contrast={p['contrast']}:brightness='0.0020*sin(t*0.85)+0.0012*cos(t*2.01)':saturation={p['saturation']}:gamma={p['gamma']}:eval=frame,"
         f"{extra_tail}"
     )
@@ -554,17 +554,17 @@ def build_unified_video_filter(
             f"scale={warp_w}:{warp_h}:flags=spline+accurate_rnd[vpre_u];"
             f"[{xmap_idx}:v]scale={warp_w}:{warp_h}:flags=bicubic,format=gray16le[xm_u];"
             f"[{ymap_idx}:v]scale={warp_w}:{warp_h}:flags=bicubic,format=gray16le[ym_u];"
-            f"[vpre_u][xm_u][ym_u]remap,format=yuv420p,noise=c0s={p['noise_y']}:c1s={p['noise_c']}:c2s={p['noise_c']}:allf=u:all_seed={p['seed_v_pre']},"
+            f"[vpre_u][xm_u][ym_u]remap,format=yuv420p,noise=c0s={max(3, p['noise_y']) + 1}:c1s={max(2, p['noise_c']) + 1}:c2s={max(2, p['noise_c']) + 1}:allf=u:all_seed={p['seed_v_pre']},"
         )
 
-    pre_noise_step = "" if use_remap else f"noise=c0s=2:c1s=1:c2s=1:allf=u:all_seed={p['seed_v_pre']},"
+    pre_noise_step = "" if use_remap else f"noise=c0s=3:c1s=2:c2s=2:allf=u:all_seed={p['seed_v_pre']},"
     post_chain = (
         f"{scale_step}"
         "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,"
-        f"unsharp=luma_msize_x=3:luma_msize_y=3:luma_amount={p.get('unsharp_luma', 0.12):.2f}:chroma_msize_x=3:chroma_msize_y=3:chroma_amount={p.get('unsharp_chroma', 0.06):.2f},"
-        f"cas=strength={p['cas_strength']},"
+        f"unsharp=luma_msize_x=3:luma_msize_y=3:luma_amount={max(0.14, p.get('unsharp_luma', 0.12)):.2f}:chroma_msize_x=3:chroma_msize_y=3:chroma_amount={max(0.08, p.get('unsharp_chroma', 0.06)):.2f},"
+        f"cas=strength={max(0.20, p['cas_strength']):.2f},"
         f"{pre_noise_step}"
-        f"noise=c0s={p['post_noise_y']}:c1s={p['post_noise_c']}:c2s={p['post_noise_c']}:allf=t:all_seed={p['seed_v_post']},"
+        f"noise=c0s={max(4, p['post_noise_y'] + 1)}:c1s={max(3, p['post_noise_c'] + 1)}:c2s={max(3, p['post_noise_c'] + 1)}:allf=t:all_seed={p['seed_v_post']},"
         "setsar=1"
     )
     if use_remap or out_label:
@@ -591,16 +591,16 @@ def _resolve_adaptive_audio_air_profile(
     deficit_17 = max(0.0, target_hi17 - eff_hi17)
 
     voice_scale = max(0.65, min(1.25, 10.0 ** ((expected_voice_db + 22.0) / 48.0)))
-    pink_amp = round(max(0.00020, min(0.0095, 0.00088 * voice_scale * pink_scale)), 5)
-    brown_amp = round(max(0.00010, min(0.0018, 0.00030 * voice_scale * min(1.25, pink_scale))), 5)
+    pink_amp = round(max(0.00005, min(0.0025, 0.00022 * voice_scale * pink_scale)), 5)
+    brown_amp = round(max(0.00003, min(0.0006, 0.00008 * voice_scale * min(1.25, pink_scale))), 5)
 
     rel_db = target_hi17 - (-51.4)
     air_mult = 10.0 ** (max(-10.0, min(10.0, rel_db)) / 20.0)
     if eff_hi17 > target_hi17 + 1.5:
         excess_ratio = min(0.70, 10.0 ** ((eff_hi17 - (target_hi17 + 1.5)) / 20.0) * 0.55)
         air_mult *= max(0.30, 1.0 - excess_ratio)
-    w_mid_amp = round(max(0.00040, min(0.0120, 0.00180 * air_mult * air_scale)), 5)
-    w_hi_amp = round(max(0.00110, min(0.0360, 0.00820 * air_mult * air_scale)), 5)
+    w_mid_amp = round(max(0.00010, min(0.0035, 0.00045 * air_mult * air_scale)), 5)
+    w_hi_amp = round(max(0.00030, min(0.0095, 0.00210 * air_mult * air_scale)), 5)
 
     factor = min(1.0, deficit_17 / 22.0)
     ex_amount = round(0.28 + 0.82 * factor, 2)
@@ -2105,9 +2105,9 @@ def process_video(
         ]
 
         x264_params = (
-            f"ref={job_profile['refs']}:bframes={job_profile['bframes']}:b-adapt={b_adapt_mode}:b-pyramid=normal:rc-lookahead=24:weightp=1:"
-            f"psy-rd={job_profile['psy_rd']}:aq-mode={job_profile['aq_mode']}:aq-strength={job_profile['aq_strength']}:"
-            f"deblock={job_profile['deblock']}:no-dct-decimate=1:no-fast-pskip=1:deadzone-inter=4:deadzone-intra=4:pbratio=1.18:"
+            f"ref={job_profile['refs']}:bframes={job_profile['bframes']}:b-adapt={b_adapt_mode}:b-pyramid=normal:rc-lookahead=30:weightp=2:"
+            f"psy-rd=1.0:0.0:aq-mode={job_profile['aq_mode']}:aq-strength={job_profile['aq_strength']}:"
+            f"deblock={job_profile['deblock']}:trellis=1:me=umh:subme=8:no-dct-decimate=1:no-fast-pskip=0:deadzone-inter=4:deadzone-intra=4:pbratio=1.18:"
             f"nal-hrd=none:force-cfr=1:"
             f"open-gop=0:scenecut=40:keyint={job_profile['keyint']}:min-keyint={job_profile['min_keyint']}"
         )
