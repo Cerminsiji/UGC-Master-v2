@@ -591,16 +591,16 @@ def _resolve_adaptive_audio_air_profile(
     deficit_17 = max(0.0, target_hi17 - eff_hi17)
 
     voice_scale = max(0.65, min(1.25, 10.0 ** ((expected_voice_db + 22.0) / 48.0)))
-    pink_amp = round(max(0.00001, min(0.0005, 0.00004 * voice_scale * pink_scale)), 6)
-    brown_amp = round(max(0.00001, min(0.00015, 0.000015 * voice_scale * min(1.25, pink_scale))), 6)
+    pink_amp = round(max(0.000002, min(0.0001, 0.000008 * voice_scale * pink_scale)), 7)
+    brown_amp = round(max(0.000001, min(0.00003, 0.000003 * voice_scale * min(1.25, pink_scale))), 7)
 
     rel_db = target_hi17 - (-51.4)
     air_mult = 10.0 ** (max(-10.0, min(10.0, rel_db)) / 20.0)
     if eff_hi17 > target_hi17 + 1.5:
         excess_ratio = min(0.70, 10.0 ** ((eff_hi17 - (target_hi17 + 1.5)) / 20.0) * 0.55)
         air_mult *= max(0.30, 1.0 - excess_ratio)
-    w_mid_amp = round(max(0.00002, min(0.0008, 0.00009 * air_mult * air_scale)), 6)
-    w_hi_amp = round(max(0.00005, min(0.0018, 0.00035 * air_mult * air_scale)), 6)
+    w_mid_amp = round(max(0.000005, min(0.0002, 0.000015 * air_mult * air_scale)), 7)
+    w_hi_amp = round(max(0.00001, min(0.0004, 0.000065 * air_mult * air_scale)), 7)
 
     factor = min(1.0, deficit_17 / 22.0)
     ex_amount = round(0.28 + 0.82 * factor, 2)
