@@ -21,6 +21,12 @@ import {
   resolveAdaptiveCreativeMetrics,
   getGeminiQuotaSummary,
 } from '@/lib/gemini-ugc';
+import {
+  buildConsistencyLockBlock,
+  buildClipConsistencyPromptSnippet,
+  CONSISTENCY_LOCK_NEGATIVE_TOKENS,
+  CONSISTENCY_LOCK_PROMPT_RULES_EN,
+} from '@/lib/consistency-lock';
 
 async function handleGenerateStoryboardRequest(body: any) {
   try {
@@ -35,6 +41,9 @@ async function handleGenerateStoryboardRequest(body: any) {
       exactLabelText: inputExactLabelText = '',
       packagingColors: inputPackagingColors = '',
       productShapeMaterial: inputProductShapeMaterial = '',
+      productMotif: inputProductMotif = '',
+      talentOutfit: inputTalentOutfit = '',
+      roomLocation: inputRoomLocation = '',
       _imagesStrippedInTransport = false,
       productDescription = '',
       targetAudience = '',
@@ -50,8 +59,10 @@ async function handleGenerateStoryboardRequest(body: any) {
       targetSceneCount = 0,
       language = 'id',
       physicsConsistencyCheck = true,
+      consistencyLockEnabled = true,
     } = body || {};
     const enforcePhysicsCheck = physicsConsistencyCheck !== false;
+    const enforceConsistencyLock = consistencyLockEnabled !== false;
     const isAdaptiveMode = autoCreativeMode !== false;
 
     const allReferenceImages: string[] = Array.isArray(rawReferenceImages) && rawReferenceImages.length > 0
@@ -185,32 +196,48 @@ Semua visualAction dan googleFlowPrompt WAJIB mematuhi hukum fisika nyata agar h
 === PANDUAN VISUAL STANDAR ===
 Jaga agar setiap visualAction dan googleFlowPrompt tetap konsisten dengan pencahayaan tunggal natural, komposisi rapi, dan referensi gambar produk 9:16 30fps.`;
 
+    const consistencyLockBlockText = enforceConsistencyLock
+      ? `\n${buildConsistencyLockBlock({
+          productName,
+          brandName,
+          persona,
+          productMotif: inputProductMotif,
+          packagingColors: inputPackagingColors,
+          productShapeMaterial: inputProductShapeMaterial,
+          exactLabelText: inputExactLabelText,
+          talentOutfit: inputTalentOutfit,
+          roomLocation: inputRoomLocation,
+          isHandsOnly,
+        })}\n\n${CONSISTENCY_LOCK_PROMPT_RULES_EN}\n`
+      : '';
+
     const googleFlowReferenceInstruction = `
 === INSPEKSI FORENSIK GAMBAR REFERENSI & KEPATUHAN VISUAL CONTINUITY BIBLE (WAJIB 100% IDENTIK) ===
 Format WAJIB kompatibel dengan pipeline AI Video Generator (Google Flow / Veo / Kling / Runway).
 Jumlah Gambar Referensi Terlampir: ${Math.max(1, totalRefCount)} gambar.
 Peta Peran Masing-Masing Referensi (WAJIB DIPATUHI):
 ${referenceInventoryLines}
-${inputExactLabelText || inputPackagingColors || inputProductShapeMaterial ? `\nDATA VISUAL TERKUNCI DARI PENGGUNA/SCAN:\n- Label/Teks Persis: ${inputExactLabelText || '-'}\n- Warna & Aksen: ${inputPackagingColors || '-'}\n- Bentuk & Material Fisik: ${inputProductShapeMaterial || '-'}` : ''}
+${inputExactLabelText || inputPackagingColors || inputProductShapeMaterial || inputProductMotif || inputTalentOutfit || inputRoomLocation ? `\nDATA VISUAL TERKUNCI DARI PENGGUNA/SCAN:\n- Label/Teks Persis: ${inputExactLabelText || '-'}\n- Warna & Aksen Persis: ${inputPackagingColors || '-'}\n- Bentuk, Material & Detail (jahitan/kerah/lengan/kancing/tombol): ${inputProductShapeMaterial || '-'}\n- Motif Utama Terkunci: ${inputProductMotif || '-'}\n- Outfit Talent Terkunci: ${inputTalentOutfit || '-'}\n- Lokasi Ruangan Terkunci: ${inputRoomLocation || '-'}` : ''}
 
-ATURAN FORENSIK KONTINUITAS VISUAL (ANTI-BERUBAH BENTUK/WARNA):
-1. SEBELUM menyusun adegan, amati setiap piksel foto referensi terlampir secara teliti:
-   - Identifikasi BENTUK SILUET & KONSTRUKSI PERSIS (misal: jika kipas genggam silinder berkepala turbin bulat dengan leher menyatu, JANGAN ubah menjadi kipas lipat, kipas kotak, kipas leher, atau kipas meja!).
-   - Identifikasi PALET WARNA & AKSEN LOGAM PERSIS (warna bodi utama, warna layar/hub, warna tombol, warna ring bawah/trim — misal navy blue dengan 2 tombol & ring bawah rose-gold, JANGAN ganti menjadi putih/pink/abu!).
-   - Identifikasi JUMLAH & POSISI TOMBOL, LAYAR DIGITAL / ANGKA LED / INDIKATOR, serta TEKS/LOGO PERSIS & POSISINYA di bodi (misal logo "VND" di gagang bawah, layar hitam bulat menampilkan "100" / "AIR VOLUME" / "POWER").
-   - Larangan lintas-kategori: gunakan istilah aksi yang sesuai wujud asli produk (untuk elektronik/gadget: tekan tombol, layar LED menyala, embusan angin/performa; JANGAN memakai kata "kemasan cairan/oles/segel krim").
-2. Tuangkan hasil inspeksi piksel tersebut ke \`visualBible\` (\`packagingColors\`, \`exactLabelText\`, \`productShapeMaterial\`, \`talentAppearance\`, \`environmentLighting\`, \`negativePromptGlobal\`) secara detail dalam bahasa Inggris yang presisi untuk prompt video AI.
-3. WAJIB sebutkan ciri fisik persis dari foto referensi tersebut di SETIAP \`visualAction\` (bahasa Indonesia) DAN di SETIAP \`googleFlowPrompt\` (bahasa Inggris) — jangan hanya menulis nama kategori generik seperti "portable fan" atau "produk" tanpa menyebut bentuk, warna bodi, warna aksen, layar/tombol, dan logonya!
+ATURAN FORENSIK KONTINUITAS VISUAL (ANTI-BERUBAH BENTUK/WARNA/MOTIF):
+1. SEBELUM menyusun adegan, amati setiap piksel foto referensi terlampir secara teliti sebagai SUMBER KEBENARAN MUTLAK:
+   - Identifikasi BENTUK SILUET, UKURAN RELATIF, BAHAN, TEKSTUR, JAHITAN, KERAH, LENGAN, KANCING, TOMBOL, LAYAR, dan KONSTRUKSI PERSIS.
+   - Identifikasi MOTIF UTAMA & POSISI/UKURANNYA PERSIS (misal kelinci putih bermata tertutup, pipi pink, kaki kuning, tanpa tambahan motif hati/pola baru). DILARANG menambah, menghapus, memindahkan, atau mengganti motif, logo, atau label produk.
+   - Identifikasi PALET WARNA PERSIS (warna tidak boleh lebih terang, lebih gelap, atau berubah).
+   - Larangan lintas-kategori: gunakan istilah aksi yang sesuai wujud asli produk.
+2. Tuangkan hasil inspeksi piksel tersebut ke \`visualBible\` (\`packagingColors\`, \`exactLabelText\`, \`productShapeMaterial\`, \`productMotif\`, \`talentAppearance\`, \`talentOutfit\`, \`roomLocation\`, \`environmentLighting\`, \`negativePromptGlobal\`) secara detail.
+3. WAJIB sebutkan ciri fisik persis dari foto referensi tersebut di SETIAP \`visualAction\` (bahasa Indonesia) DAN di SETIAP \`googleFlowPrompt\` (bahasa Inggris). Satu klip HANYA berisi SATU aksi sederhana yang lambat/natural dan SATU perpindahan kamera perlahan!
 4. Petakan \`referencedImageIndexes\` (1-based) per adegan sesuai perannya (bukan acak).
-5. Isi \`transitionBridge\` (Start Pose -> End Pose) agar transisi antar-adegan menyambung mulus secara visual.
-6. Format \`googleFlowPrompt\` wajib diawali tag \`[Image X (Peran): ${productName}]\`, menyertakan deskripsi fisik identik foto referensi, \`compositionFraming\`, \`On-Screen Pop-up Text Overlay\`, dan realisme kamera HP 9:16 30fps.
-7. Isi \`negativePrompt\` spesifik adegan dalam bahasa Inggris yang secara eksplisit melarang variasi bentuk/warna lain (misal no generic white fan, no altered color palette, no missing buttons/screen, no altered brand logo, no extra fingers, no clipping, no morphing) dan \`imageReferenceNote\` yang akurat.
+5. Isi \`transitionBridge\` (Start Pose -> End Pose) yang menyatakan bahwa klip ini adalah kelanjutan langsung frame terakhir klip sebelumnya tanpa memulai ulang adegan atau melakukan cut ke close-up yang mengubah desain produk.
+6. Format \`googleFlowPrompt\` wajib diawali tag \`[Image X (Peran): ${productName}]\`, menyertakan deskripsi fisik identik foto referensi, \`compositionFraming\`, realisme kamera HP vertikal 9:16 30fps eye-level, serta kepatuhan penuh pada Consistency Lock. ${enforceConsistencyLock ? 'LARANGAN KERAS di googleFlowPrompt: JANGAN menyuruh AI video merender teks overlay/stiker/harga/tulisan baru, JANGAN menampilkan layar HP, aplikasi marketplace, tombol, atau UI buatan AI di dalam video! (Field `popupText` tetap diisi untuk catatan editing CapCut/storyboard terpisah, namun DILARANG masuk ke `googleFlowPrompt`).' : ''}
+7. Isi \`negativePrompt\` spesifik adegan dalam bahasa Inggris termasuk larangan perubahan desain/motif/warna, wajah/outfit, jari berlebih, layar HP/UI marketplace buatan AI, teks baru, CGI/kartun/kulit plastik, dan watermark.
 8. Bebas 100% dari typo pada semua teks Indonesia maupun Inggris.`;
 
     const prompt = `Kamu adalah Executive Creative Director & Senior UGC Strategist terbaik di Indonesia.
 Tugasmu adalah merancang konsep storyboard video UGC yang ADAPTIF, CERDAS, KREATIF, REALISTIS, dan SIAP PRODUKSI berdasarkan konteks nyata brief di bawah ini—TANPA mengandalkan template kaku.
 
 ${productBrief}
+${consistencyLockBlockText}
 ${creativeAutonomyDirective}
 ${rdHookInstruction}
 ${physicalLawsAndLightingMandate}
@@ -283,12 +310,15 @@ Checklist Kualitas Akhir:
           },
           visualBible: {
             type: Type.OBJECT,
-            description: 'Visual Continuity Bible pengunci konsistensi identitas produk, label, warna, talent & lighting.',
+            description: 'Visual Continuity Bible pengunci konsistensi identitas produk, motif, warna, label, talent, outfit, ruangan & lighting.',
             properties: {
               packagingColors: { type: Type.STRING },
               exactLabelText: { type: Type.STRING },
               productShapeMaterial: { type: Type.STRING },
+              productMotif: { type: Type.STRING },
               talentAppearance: { type: Type.STRING },
+              talentOutfit: { type: Type.STRING },
+              roomLocation: { type: Type.STRING },
               environmentLighting: { type: Type.STRING },
               negativePromptGlobal: { type: Type.STRING },
             },
@@ -296,7 +326,10 @@ Checklist Kualitas Akhir:
               'packagingColors',
               'exactLabelText',
               'productShapeMaterial',
+              'productMotif',
               'talentAppearance',
+              'talentOutfit',
+              'roomLocation',
               'environmentLighting',
               'negativePromptGlobal',
             ],
@@ -383,8 +416,8 @@ Checklist Kualitas Akhir:
     };
 
     const systemPrompt = enforcePhysicsCheck
-      ? 'You are an adaptive, world-class Indonesian UGC Creative Director and AI Video Prompt Architect. Never rely on rigid repetitive templates. Analyze the user brief, goal, category, audience, and attached role-tagged reference images first to output a strategic creativeDirection, then craft realistic, cohesive, non-cliché scenes with framing composition and Physics Consistency Check (realistic mass inertia, biomechanical constraint adherence, solid contact, single-source indoor lighting, raw smartphone 30fps). Never use "Stop scrolling", "Jangan skip dulu", or "3 alasan". Return strictly valid JSON matching the schema.'
-      : 'You are an adaptive Indonesian UGC Creative Director and AI Video Prompt Architect. Analyze the brief, goal, audience, and reference images first, then build a cohesive, creative, realistic storyboard with consistent visualBible and composition framing. Return strictly valid JSON matching the schema.';
+      ? 'You are an adaptive, world-class Indonesian UGC Creative Director and AI Video Prompt Architect. Treat attached reference images as absolute ground truth for Consistency Lock across all clips: never alter product design/motif/color/labels, never alter talent face/hair/hijab/outfit, keep one identical room/lighting, only ONE simple slow action and ONE gentle eye-level 9:16 smartphone camera move per clip continuing directly from the previous clip final frame. NEVER generate smartphone screen UI, marketplace app buttons/icons, or AI overlay text inside googleFlowPrompt when Consistency Lock is active. Apply Physics Consistency Check (realistic mass inertia, biomechanical constraint adherence, solid 5-finger contact, raw smartphone 30fps). Never use "Stop scrolling", "Jangan skip dulu", or "3 alasan". Return strictly valid JSON matching the schema.'
+      : 'You are an adaptive Indonesian UGC Creative Director and AI Video Prompt Architect. Treat attached reference images as absolute ground truth for Consistency Lock across all clips, enforce one simple action continuing from the previous clip, zero AI screen UI or invented text overlays in googleFlowPrompt, and return strictly valid JSON matching the schema.';
 
     const hasLockedVisualHints = Boolean(
       String(inputExactLabelText || '').trim() &&
@@ -438,7 +471,7 @@ Checklist Kualitas Akhir:
         packagingColors:
           typeof vbRaw.packagingColors === 'string' && vbRaw.packagingColors.trim()
             ? vbRaw.packagingColors.trim()
-            : inputPackagingColors?.trim() || `Warna & aksen asli ${productName} persis sesuai foto referensi terlampir`,
+            : inputPackagingColors?.trim() || `Warna asli ${productName} persis sesuai foto referensi (tidak lebih terang, tidak lebih gelap, dan tidak berubah warna)`,
         exactLabelText:
           typeof vbRaw.exactLabelText === 'string' && vbRaw.exactLabelText.trim()
             ? vbRaw.exactLabelText.trim()
@@ -446,21 +479,35 @@ Checklist Kualitas Akhir:
         productShapeMaterial:
           typeof vbRaw.productShapeMaterial === 'string' && vbRaw.productShapeMaterial.trim()
             ? vbRaw.productShapeMaterial.trim()
-            : inputProductShapeMaterial?.trim() || `Bentuk siluet fisik, komponen, tombol/layar, dan material asli ${productName} persis sesuai foto referensi tanpa distorsi`,
+            : inputProductShapeMaterial?.trim() || `Bentuk siluet fisik, bahan, jahitan, kerah, lengan, kancing, dan detail asli ${productName} persis sesuai foto referensi tanpa distorsi`,
+        productMotif:
+          typeof vbRaw.productMotif === 'string' && vbRaw.productMotif.trim()
+            ? vbRaw.productMotif.trim()
+            : inputProductMotif?.trim() || `Motif utama ${productName} tetap persis seperti foto referensi (posisi & ukuran tetap, tanpa menambah atau mengubah motif baru)`,
         talentAppearance:
           typeof vbRaw.talentAppearance === 'string' && vbRaw.talentAppearance.trim()
             ? vbRaw.talentAppearance.trim()
             : isHandsOnly
-            ? 'Faceless (hanya tangan rapi dengan 5 jari anatomis proporsional)'
-            : `Talent persona ${persona} konsisten wajah, gaya rambut/hijab, dan pakaian dari awal hingga akhir`,
+            ? 'Faceless (hanya tangan normal 5 jari proporsional, tanpa wajah)'
+            : `Talent persona ${persona} adalah orang yang sama persis seperti gambar referensi (wajah, mata, hidung, bibir, kulit, usia, rambut/hijab, makeup, ekspresi dasar konsisten)`,
+        talentOutfit:
+          typeof vbRaw.talentOutfit === 'string' && vbRaw.talentOutfit.trim()
+            ? vbRaw.talentOutfit.trim()
+            : inputTalentOutfit?.trim() || (isHandsOnly
+              ? 'Lengan outfit konsisten sama persis di semua klip'
+              : `Outfit talent sama persis seperti referensi di seluruh klip`),
+        roomLocation:
+          typeof vbRaw.roomLocation === 'string' && vbRaw.roomLocation.trim()
+            ? vbRaw.roomLocation.trim()
+            : inputRoomLocation?.trim() || 'Ruangan yang sama persis antar-klip: latar, furnitur, warna dinding, dan posisi benda tidak berubah',
         environmentLighting:
           typeof vbRaw.environmentLighting === 'string' && vbRaw.environmentLighting.trim()
             ? vbRaw.environmentLighting.trim()
-            : 'Single unified 45° directional window/softbox light, warm natural ambient occlusion, matching cast shadows',
+            : 'Single unified natural indoor smartphone lighting, consistent window ambient occlusion, no sudden color or brightness shifts',
         negativePromptGlobal:
           typeof vbRaw.negativePromptGlobal === 'string' && vbRaw.negativePromptGlobal.trim()
-            ? vbRaw.negativePromptGlobal.trim()
-            : 'no altered brand text, no gibberish label, no different product shape or color, no missing buttons or display, no extra fingers, no clipping, no floating zero-G motion, no lighting jump',
+            ? `${vbRaw.negativePromptGlobal.trim()}, ${CONSISTENCY_LOCK_NEGATIVE_TOKENS}`
+            : CONSISTENCY_LOCK_NEGATIVE_TOKENS,
       };
       parsedData.visualBible = visualBible;
 
@@ -534,20 +581,42 @@ Checklist Kualitas Akhir:
             : 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid-contact gravity without clipping, sealed lid/container intact during operation, consistent natural indoor smartphone lighting, visible natural skin pores and fabric texture, shot on raw smartphone 24mm camera 9:16 vertical 30fps, zero floaty artifacts, zero morphing, zero porcelain glow'
           : 'natural product showcase, consistent indoor smartphone lighting, visible natural skin texture, shot on raw smartphone camera 9:16 vertical 30fps';
 
-        const visualLockBlock = `Visual Lock: exact shape & details (${visualBible.productShapeMaterial}), exact colors & accents (${visualBible.packagingColors}), exact printed label/mark "${visualBible.exactLabelText}", lighting (${visualBible.environmentLighting})`;
+        const visualLockBlock = enforceConsistencyLock
+          ? buildClipConsistencyPromptSnippet(
+              {
+                productName,
+                brandName,
+                persona,
+                visualBible,
+                isHandsOnly,
+              },
+              idx,
+              sanitizedScenes.length
+            )
+          : `Visual Lock: exact shape & details (${visualBible.productShapeMaterial}), exact colors & accents (${visualBible.packagingColors}), exact printed label/mark "${visualBible.exactLabelText}", lighting (${visualBible.environmentLighting})`;
 
         let flowPrompt = sc.googleFlowPrompt && typeof sc.googleFlowPrompt === 'string' ? sc.googleFlowPrompt.trim() : '';
         if (!flowPrompt) {
-          flowPrompt = `${refTag} Scene ${idx + 1} (${angle} | ${compositionFraming}): ${visual} - ${visualLockBlock} - On-Screen Pop-up Text Overlay: "${popupText}" - ${physicsTokens}.`;
+          flowPrompt = enforceConsistencyLock
+            ? `${refTag} Clip ${idx + 1} (${angle} | ${compositionFraming}): ${visual}. ${visualLockBlock}. ${physicsTokens}.`
+            : `${refTag} Scene ${idx + 1} (${angle} | ${compositionFraming}): ${visual} - ${visualLockBlock} - On-Screen Pop-up Text Overlay: "${popupText}" - ${physicsTokens}.`;
         } else {
-          const withoutExistingTags = flowPrompt.replace(/\[Image\s+\d+[^\]]*\]\s*/gi, '').trim();
-          flowPrompt = `${refTag} ${withoutExistingTags}`;
-          if (!/visual lock\s*:/i.test(flowPrompt)) {
+          let cleanedFlow = flowPrompt.replace(/\[Image\s+\d+[^\]]*\]\s*/gi, '').trim();
+          if (enforceConsistencyLock) {
+            cleanedFlow = cleanedFlow
+              .replace(/\s*[-|•]?\s*On-Screen Pop-up Text Overlay:\s*["'][^"']*["']/gi, '')
+              .replace(/\s*[-|•]?\s*Text Overlay:\s*["'][^"']*["']/gi, '')
+              .trim();
+          }
+          flowPrompt = `${refTag} ${cleanedFlow}`;
+          if (!/consistency lock\s*:|visual lock\s*:/i.test(flowPrompt)) {
             flowPrompt = `${flowPrompt} - ${visualLockBlock}`;
           }
-          const hasOverlay = /on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt);
-          if (!hasOverlay) {
-            flowPrompt = `${flowPrompt} - On-Screen Pop-up Text Overlay: "${popupText}"`;
+          if (!enforceConsistencyLock) {
+            const hasOverlay = /on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt);
+            if (!hasOverlay && popupText) {
+              flowPrompt = `${flowPrompt} - On-Screen Pop-up Text Overlay: "${popupText}"`;
+            }
           }
           if (
             enforcePhysicsCheck &&
@@ -635,6 +704,8 @@ Checklist Kualitas Akhir:
       };
       parsedData.creativeDirection = creativeDirection;
 
+      parsedData.consistencyLockEnabled = enforceConsistencyLock;
+
       return NextResponse.json({
         success: true,
         data: parsedData,
@@ -646,6 +717,7 @@ Checklist Kualitas Akhir:
         configuredKeyCount: aiResult.configuredKeyCount,
         quotaSummary: getGeminiQuotaSummary(),
         physicsConsistencyCheck: enforcePhysicsCheck,
+        consistencyLockEnabled: enforceConsistencyLock,
       });
     }
 
@@ -677,6 +749,10 @@ Checklist Kualitas Akhir:
         exactLabelText: inputExactLabelText,
         packagingColors: inputPackagingColors,
         productShapeMaterial: inputProductShapeMaterial,
+        productMotif: inputProductMotif,
+        talentOutfit: inputTalentOutfit,
+        roomLocation: inputRoomLocation,
+        consistencyLockEnabled: enforceConsistencyLock,
       }
     );
 

@@ -10,6 +10,11 @@ import {
   selectSceneReferenceIndexes,
   formatReferenceTagsForScene,
 } from '@/lib/gemini-ugc';
+import {
+  buildConsistencyLockBlock,
+  buildClipConsistencyPromptSnippet,
+  CONSISTENCY_LOCK_NEGATIVE_TOKENS,
+} from '@/lib/consistency-lock';
 
 interface SceneSummaryInput {
   order?: number;
@@ -45,10 +50,12 @@ async function handleEnhanceSceneRequest(body: any) {
       targetPlatform = '',
       targetAudience = '',
       physicsConsistencyCheck = true,
+      consistencyLockEnabled = true,
       referenceImages: rawReferenceImages = [],
       referenceRoles: rawReferenceRoles = [],
       visualBible: rawVisualBible = null,
     } = body || {};
+    const enforceConsistencyLock = consistencyLockEnabled !== false;
 
     const allReferenceImages: string[] = Array.isArray(rawReferenceImages)
       ? rawReferenceImages.filter((x: unknown) => typeof x === 'string' && x.trim().length > 0)
@@ -151,12 +158,23 @@ ATURAN WAJIB KESINAMBUNGAN ANTAR-ADEGAN (SCENE-TO-SCENE CONTINUITY):
 
     const visualBibleSection = visualBible
       ? `\n=== VISUAL CONTINUITY BIBLE (WAJIB DIKUNCI & DIPERTAHANKAN) ===
-- Warna Kemasan: ${visualBible.packagingColors || '-'}
+- Warna Kemasan / Produk: ${visualBible.packagingColors || '-'}
 - Teks Label Persis: ${visualBible.exactLabelText || productName || '-'}
 - Bentuk & Material: ${visualBible.productShapeMaterial || '-'}
+- Motif Utama Terkunci: ${visualBible.productMotif || '-'}
 - Tampilan Talent: ${visualBible.talentAppearance || '-'}
+- Outfit Talent Terkunci: ${visualBible.talentOutfit || '-'}
+- Lokasi Ruangan Terkunci: ${visualBible.roomLocation || '-'}
 - Pencahayaan & Lokasi: ${visualBible.environmentLighting || '-'}
 - Negative Prompt Global: ${visualBible.negativePromptGlobal || '-'}`
+      : '';
+
+    const consistencyLockBlock = enforceConsistencyLock
+      ? `\n${buildConsistencyLockBlock({
+          productName,
+          persona,
+          visualBible: visualBible || undefined,
+        })}\n`
       : '';
 
     const prompt = `Kamu adalah Creative UGC Director profesional. Tingkatkan **${scenePositionLabel}** pada storyboard berikut agar jauh lebih hidup, bervariasi, tidak monoton, dan menyatu mulus dengan seluruh adegan lainnya serta REFERENSI GAMBAR.
@@ -174,6 +192,7 @@ DETAIL PRODUK & KONTEKS:
 - Daftar Referensi Gambar Terlampir (${allReferenceImages.length > 0 ? allReferenceImages.length : 1} foto):
 ${referenceInventoryLines}
 ${visualBibleSection}
+${consistencyLockBlock}
 ${platformCtaRule}
 ${continuityMandate}
 ${physicsMandate}
@@ -283,12 +302,21 @@ Tulis ulang adegan ini dalam format JSON yang ditingkatkan dan menyatu kuat deng
       const angle = parsedScene.cameraAngle || scene.cameraAngle || 'Medium Shot';
       const refIndexes = resolveSceneRefIndexes(parsedScene.referencedImageIndexes, angle);
       const refTag = formatReferenceTagsForScene(refIndexes, normalizedRoles, productName || 'Produk');
-      const lockSnippet = visualBible
+      const clipIndex = resolvedIndex >= 0 ? resolvedIndex : Math.max(0, (Number(scene.order) || 1) - 1);
+      const lockSnippet = enforceConsistencyLock
+        ? ` - ${buildClipConsistencyPromptSnippet(
+            { productName: productName || 'Produk', persona, visualBible: visualBible || undefined },
+            clipIndex,
+            totalCount
+          )}`
+        : visualBible
         ? ` - Visual Lock: exact shape & details (${visualBible.productShapeMaterial || productName}), exact label "${visualBible.exactLabelText || productName}" (${visualBible.packagingColors || 'match reference'})`
         : '';
-      const flowPrompt = `${refTag} Scene ${
-        resolvedIndex >= 0 ? resolvedIndex + 1 : scene.order || 1
-      } (${angle}): ${parsedScene.visualAction}${lockSnippet} - On-Screen Pop-up Text Overlay: "${popupText}" - Follow reference image packaging, ${physicsTokens}.`;
+      const flowPrompt = enforceConsistencyLock
+        ? `${refTag} Clip ${clipIndex + 1} (${angle}): ${parsedScene.visualAction}${lockSnippet} - ${physicsTokens}.`
+        : `${refTag} Scene ${
+            clipIndex + 1
+          } (${angle}): ${parsedScene.visualAction}${lockSnippet} - On-Screen Pop-up Text Overlay: "${popupText}" - Follow reference image packaging, ${physicsTokens}.`;
 
       const refDesc = refIndexes
         .map((n: number) => `#${n} (${getReferenceRoleLabel(normalizedRoles[n - 1], true)})`)
@@ -310,7 +338,7 @@ Tulis ulang adegan ini dalam format JSON yang ditingkatkan dan menyatu kuat deng
             parsedScene.negativePrompt ||
             scene.negativePrompt ||
             visualBible?.negativePromptGlobal ||
-            'no altered brand text, no distorted logo or label typography, no extra fingers, no clipping, no morphing',
+            CONSISTENCY_LOCK_NEGATIVE_TOKENS,
           googleFlowPrompt: flowPrompt,
           imageReferenceNote:
             refTotal > 1
@@ -406,7 +434,14 @@ Tulis ulang adegan ini dalam format JSON yang ditingkatkan dan menyatu kuat deng
 
     const fallbackRefIndexes = resolveSceneRefIndexes(scene.referencedImageIndexes, chosenAngle);
     const fallbackRefTag = formatReferenceTagsForScene(fallbackRefIndexes, normalizedRoles, productName || 'Produk');
-    const fallbackLock = visualBible?.exactLabelText
+    const fallbackClipIdx = resolvedIndex >= 0 ? resolvedIndex : Math.max(0, (Number(scene.order) || 1) - 1);
+    const fallbackLock = enforceConsistencyLock
+      ? ` - ${buildClipConsistencyPromptSnippet(
+          { productName: productName || 'Produk', persona, visualBible: visualBible || undefined },
+          fallbackClipIdx,
+          totalCount
+        )}`
+      : visualBible?.exactLabelText
       ? ` - Visual Lock: exact label "${visualBible.exactLabelText}" (${visualBible.packagingColors || 'match reference'})`
       : '';
     const fallbackTransition =
@@ -417,11 +452,13 @@ Tulis ulang adegan ini dalam format JSON yang ditingkatkan dan menyatu kuat deng
     const fallbackNegative =
       scene.negativePrompt ||
       visualBible?.negativePromptGlobal ||
-      'no altered brand text, no distorted logo or label typography, no extra fingers, no clipping, no morphing';
+      CONSISTENCY_LOCK_NEGATIVE_TOKENS;
 
-    const fallbackFlowPrompt = `${fallbackRefTag} Scene ${
-      resolvedIndex >= 0 ? resolvedIndex + 1 : scene.order || 1
-    } (${chosenAngle}): ${enhancedVisual}${fallbackLock} - On-Screen Pop-up Text Overlay: "${fallbackPopup}" - Follow reference image packaging, ${physicsTokens}.`;
+    const fallbackFlowPrompt = enforceConsistencyLock
+      ? `${fallbackRefTag} Clip ${fallbackClipIdx + 1} (${chosenAngle}): ${enhancedVisual}${fallbackLock} - ${physicsTokens}.`
+      : `${fallbackRefTag} Scene ${
+          fallbackClipIdx + 1
+        } (${chosenAngle}): ${enhancedVisual}${fallbackLock} - On-Screen Pop-up Text Overlay: "${fallbackPopup}" - Follow reference image packaging, ${physicsTokens}.`;
     const fallbackRefDesc = fallbackRefIndexes
       .map((n: number) => `#${n} (${getReferenceRoleLabel(normalizedRoles[n - 1], true)})`)
       .join(', ');

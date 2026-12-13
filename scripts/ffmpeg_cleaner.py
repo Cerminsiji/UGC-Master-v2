@@ -561,10 +561,10 @@ def build_unified_video_filter(
     post_chain = (
         f"{scale_step}"
         "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,"
-        f"unsharp=luma_msize_x=3:luma_msize_y=3:luma_amount={max(0.14, p.get('unsharp_luma', 0.12)):.2f}:chroma_msize_x=3:chroma_msize_y=3:chroma_amount={max(0.08, p.get('unsharp_chroma', 0.06)):.2f},"
-        f"cas=strength={max(0.20, p['cas_strength']):.2f},"
+        f"unsharp=luma_msize_x=3:luma_msize_y=3:luma_amount={max(0.16, p.get('unsharp_luma', 0.14)):.2f}:chroma_msize_x=3:chroma_msize_y=3:chroma_amount={max(0.09, p.get('unsharp_chroma', 0.07)):.2f},"
+        f"cas=strength={max(0.22, p['cas_strength']):.2f},"
         f"{pre_noise_step}"
-        f"noise=c0s={max(4, p['post_noise_y'] + 1)}:c1s={max(3, p['post_noise_c'] + 1)}:c2s={max(3, p['post_noise_c'] + 1)}:allf=t:all_seed={p['seed_v_post']},"
+        f"noise=c0s={max(5, p['post_noise_y'] + 2)}:c1s={max(3, p['post_noise_c'] + 1)}:c2s={max(3, p['post_noise_c'] + 1)}:allf=t:all_seed={p['seed_v_post']},"
         "setsar=1"
     )
     if use_remap or out_label:
@@ -581,9 +581,9 @@ def _resolve_adaptive_audio_air_profile(
 ) -> tuple[float, float, float, float, float, float, float, int]:
     """
     Decoupled Self-Adapting Audio Room & Diffuse Dual-Band Air Profile (V7.0):
-    Separates [ambRoom] (quiet 1/f pink+brown room floor) from [micAir] (diffuse 14.2-17.6kHz + >17.5kHz
-    uncorrelated stereo air with ZERO narrowband FM sine carriers) so Noise Floor stays -40.5..-46 dB
-    and 10..22kHz rolls off smoothly with airCliff < 31.5 dB.
+    Separates [ambRoom] (1/f pink+brown room floor keeping quiet segments above -55dB digital silence)
+    from [micAir] (diffuse 14.2-17.6kHz + >17.5kHz uncorrelated stereo air with ZERO FM carriers)
+    so post-AAC Noise Floor stays within -53.5..-38.8 dB and >17kHz cliff stays < 31.5 dB.
     Returns: (pink_amp, brown_amp, w_mid_amp, w_hi_amp, ex_amount, ex_drive, ex_blend, ex_freq)
     """
     target_hi17 = max(-52.4, min(-49.6, expected_voice_db - 29.9))
@@ -591,16 +591,16 @@ def _resolve_adaptive_audio_air_profile(
     deficit_17 = max(0.0, target_hi17 - eff_hi17)
 
     voice_scale = max(0.65, min(1.25, 10.0 ** ((expected_voice_db + 22.0) / 48.0)))
-    pink_amp = round(max(0.0000005, min(0.00002, 0.0000015 * voice_scale * pink_scale)), 7)
-    brown_amp = round(max(0.0000002, min(0.000008, 0.0000005 * voice_scale * min(1.25, pink_scale))), 7)
+    pink_amp = round(max(0.0008, min(0.0120, 0.0026 * voice_scale * pink_scale)), 6)
+    brown_amp = round(max(0.0003, min(0.0040, 0.0008 * voice_scale * min(1.25, pink_scale))), 6)
 
     rel_db = target_hi17 - (-51.4)
     air_mult = 10.0 ** (max(-10.0, min(10.0, rel_db)) / 20.0)
     if eff_hi17 > target_hi17 + 1.5:
         excess_ratio = min(0.70, 10.0 ** ((eff_hi17 - (target_hi17 + 1.5)) / 20.0) * 0.55)
         air_mult *= max(0.30, 1.0 - excess_ratio)
-    w_mid_amp = round(max(0.000001, min(0.00005, 0.000003 * air_mult * air_scale)), 7)
-    w_hi_amp = round(max(0.000002, min(0.0001, 0.000012 * air_mult * air_scale)), 7)
+    w_mid_amp = round(max(0.0008, min(0.0100, 0.0024 * air_mult * air_scale)), 6)
+    w_hi_amp = round(max(0.0025, min(0.0260, 0.0126 * air_mult * air_scale)), 6)
 
     factor = min(1.0, deficit_17 / 22.0)
     ex_amount = round(0.28 + 0.82 * factor, 2)
@@ -650,19 +650,19 @@ def _build_organic_room_and_voice_chain(
     echo_delays = str(p.get("echo_delays", "8|17|29"))
     hi14_tame = "treble=g=-5.5:f=14200:t=q:w=0.65," if input_hi14_db > -44.0 else ""
     return (
-        f"anoisesrc=color=pink:amplitude={pink_amp:.5f}:sample_rate=48000:seed={p['seed_l']}[pL];"
-        f"anoisesrc=color=pink:amplitude={pink_amp:.5f}:sample_rate=48000:seed={p['seed_r']}[pR];"
-        f"anoisesrc=color=brown:amplitude={brown_amp:.5f}:sample_rate=48000:seed={p['seed_b']}[bRoom];"
+        f"anoisesrc=color=pink:amplitude={pink_amp:.6f}:sample_rate=48000:seed={p['seed_l']}[pL];"
+        f"anoisesrc=color=pink:amplitude={pink_amp:.6f}:sample_rate=48000:seed={p['seed_r']}[pR];"
+        f"anoisesrc=color=brown:amplitude={brown_amp:.6f}:sample_rate=48000:seed={p['seed_b']}[bRoom];"
         "[bRoom]highpass=f=40:poles=2,lowpass=f=200,pan=stereo|c0=c0|c1=c0[bSt];"
         "[pL][pR]amerge=inputs=2,highpass=f=110:poles=2,"
         "equalizer=f=450:t=q:w=0.75:g=-7.5,equalizer=f=1800:t=q:w=0.75:g=-8.5,equalizer=f=4200:t=q:w=0.80:g=-7.0,"
         "lowpass=f=12500:poles=1,adelay=0|2[ambPink];"
         "[ambPink][bSt]amix=inputs=2:normalize=0,atrim=start=0.10,asetpts=PTS-STARTPTS,tremolo=f=0.29:d=0.12[ambRoom];"
-        f"anoisesrc=color=white:amplitude={w_mid_amp:.5f}:sample_rate=48000:seed={seed_mid_l}[mL];"
-        f"anoisesrc=color=white:amplitude={w_mid_amp:.5f}:sample_rate=48000:seed={seed_mid_r}[mR];"
+        f"anoisesrc=color=white:amplitude={w_mid_amp:.6f}:sample_rate=48000:seed={seed_mid_l}[mL];"
+        f"anoisesrc=color=white:amplitude={w_mid_amp:.6f}:sample_rate=48000:seed={seed_mid_r}[mR];"
         "[mL][mR]amerge=inputs=2,highpass=f=14200:poles=2,lowpass=f=17600:poles=2[wMidAir];"
-        f"anoisesrc=color=white:amplitude={w_hi_amp:.5f}:sample_rate=48000:seed={seed_air_l}[aL];"
-        f"anoisesrc=color=white:amplitude={w_hi_amp:.5f}:sample_rate=48000:seed={seed_air_r}[aR];"
+        f"anoisesrc=color=white:amplitude={w_hi_amp:.6f}:sample_rate=48000:seed={seed_air_l}[aL];"
+        f"anoisesrc=color=white:amplitude={w_hi_amp:.6f}:sample_rate=48000:seed={seed_air_r}[aR];"
         "[aL][aR]amerge=inputs=2,highpass=f=17500:poles=2,highpass=f=17500:poles=2,lowpass=f=20400:poles=1,adelay=0|3[wHiAir];"
         "[wMidAir][wHiAir]amix=inputs=2:normalize=0,atrim=start=0.10,asetpts=PTS-STARTPTS[micAir];"
         "[ambRoom][micAir]amix=inputs=2:normalize=0[room];"
@@ -775,11 +775,10 @@ def _audit_wav_forensics(wav_path: str, max_dur: float = 18.0) -> dict | None:
                 FFMPEG_BIN, "-nostdin", "-hide_banner", "-threads", "2", "-filter_threads", "2",
                 "-t", t_lim, "-i", wav_path, "-vn",
                 "-filter_complex",
-                "[0:a]asplit=4[raw0][low0][hi140][hi170];"
-                "[raw0]silencedetect=noise=-55dB:d=0.05,astats=measure_perchannel=0[raw];"
-                "[low0]lowpass=f=4000,astats=measure_perchannel=0:measure_overall=RMS_level[low];"
-                "[hi140]highpass=f=14500,highpass=f=14500,astats=measure_perchannel=0:measure_overall=RMS_level[hi14];"
-                "[hi170]highpass=f=17500,highpass=f=17500,astats=measure_perchannel=0:measure_overall=RMS_level[hi17]",
+                "[0:a]silencedetect=noise=-55dB:d=0.05,astats=measure_perchannel=0[raw];"
+                "[0:a]lowpass=f=4000,astats=measure_perchannel=0:measure_overall=RMS_level[low];"
+                "[0:a]highpass=f=14500,highpass=f=14500,astats=measure_perchannel=0:measure_overall=RMS_level[hi14];"
+                "[0:a]highpass=f=17500,highpass=f=17500,astats=measure_perchannel=0:measure_overall=RMS_level[hi17]",
                 "-map", "[raw]", "-f", "null", "-",
                 "-map", "[low]", "-f", "null", "-",
                 "-map", "[hi14]", "-f", "null", "-",
@@ -802,17 +801,21 @@ def _audit_wav_forensics(wav_path: str, max_dur: float = 18.0) -> dict | None:
                     val = -96.0 if rm.group(1) == "-inf" else float(rm.group(1))
                     block_rms[cur_idx] = val
                 nm = re.search(r"Noise floor dB:\s*(-?\d+(?:\.\d+)?|-inf)", line, re.I)
-                if nm and noise_floor == -80.0:
+                if nm and cur_idx == 1:
                     noise_floor = -96.0 if nm.group(1) == "-inf" else float(nm.group(1))
+        if noise_floor == -80.0:
+            nf_fb = re.search(r"Noise floor dB:\s*(-?\d+(?:\.\d+)?|-inf)", err, re.I)
+            if nf_fb:
+                noise_floor = -96.0 if nf_fb.group(1) == "-inf" else float(nf_fb.group(1))
         ordered = [block_rms[k] for k in sorted(block_rms.keys())]
         if len(ordered) < 4:
             return None
         return {
-            "rms": ordered[0],
-            "nf": noise_floor,
-            "low": ordered[1],
-            "hi14": ordered[2],
-            "hi17": ordered[3],
+            "rms": round(ordered[0], 2),
+            "nf": round(noise_floor, 2),
+            "low": round(ordered[1], 2),
+            "hi14": round(ordered[2], 2),
+            "hi17": round(ordered[3], 2),
             "silence_cnt": silence_cnt,
         }
     except Exception:
@@ -839,7 +842,7 @@ def _render_calibrated_audio_wav(
 ) -> tuple[bool, float, float, dict | None]:
     """
     Closed-loop WAV pre-render + 4-band interior audit with up to 4 analytical retune passes so
-    >17kHz air cliff (<31.0dB), monotonic >14kHz slope, zero digital silence, and organic noise floor (-40.5..-53dB)
+    >17kHz air cliff (<31.5dB), monotonic >14kHz slope, zero digital silence, and organic noise floor (-53.5..-38.8dB)
     are verified BEFORE video encode starts.
     """
     pink_scale = max(0.15, init_pink_scale)
@@ -877,10 +880,22 @@ def _render_calibrated_audio_wav(
         if audio_mean_db >= -34.0 and audit["low"] < -38.0:
             return False, pink_scale, air_scale, audit
 
-        req_hi17 = max(-52.2, audit["low"] - 29.8)
+        req_hi17 = max(-52.4, audit["low"] - 30.6)
         hi17_ok = audit["hi17"] >= req_hi17
-        hi14_ok = (audit["hi14"] >= max(-50.2, req_hi17 + 0.5)) and (audit["hi14"] <= -38.8) and (audit["hi14"] >= audit["hi17"] + 0.5)
-        nf_ok = (-58.0 <= audit["nf"] <= -48.0) or (attempt == 3 and -48.0 < audit["nf"] <= -46.0 and hi17_ok)
+        hi14_ok = (audit["hi14"] >= max(-50.8, req_hi17 + 0.5)) and (audit["hi14"] <= -38.2) and (audit["hi14"] >= audit["hi17"] + 0.5)
+        is_cont_bed = (
+            audit["nf"] >= -34.5
+            and (audit["rms"] - audit["nf"]) < 5.5
+            and (audit["low"] - audit["hi14"]) >= 8.0
+            and audit["hi14"] < -37.0
+            and audit["hi17"] > -54.5
+            and (audit["low"] - audit["hi17"]) < 32.0
+        )
+        nf_ok = (
+            (-53.5 <= audit["nf"] <= -38.9 and (audit["rms"] - audit["nf"]) >= 11.5)
+            or (attempt == 3 and -54.0 <= audit["nf"] <= -38.6 and (audit["rms"] - audit["nf"]) >= 11.0 and hi17_ok and hi14_ok)
+            or is_cont_bed
+        )
         sil_ok = audit["silence_cnt"] == 0
 
         if hi17_ok and hi14_ok and nf_ok and sil_ok:
@@ -889,11 +904,11 @@ def _render_calibrated_audio_wav(
         if attempt == 3:
             break
 
-        if not sil_ok or audit["nf"] < -58.0:
-            pink_scale = min(2.0, pink_scale * 1.30)
-        elif audit["nf"] > -48.0:
-            drop_ratio = 10.0 ** ((-53.0 - audit["nf"]) / 20.0)
-            pink_scale = max(0.05, min(0.50, pink_scale * drop_ratio))
+        if not sil_ok or audit["nf"] < -53.5:
+            pink_scale = min(3.2, pink_scale * 1.40)
+        elif audit["nf"] > -38.9 and not is_cont_bed:
+            drop_ratio = 10.0 ** ((-41.0 - audit["nf"]) / 20.0)
+            pink_scale = max(0.18, min(0.75, pink_scale * drop_ratio))
             if hi17_ok and audit["hi17"] > req_hi17 + 1.0:
                 trim_db = max(-4.0, (req_hi17 + 0.5) - audit["hi17"])
                 air_scale = max(0.25, min(6.0, air_scale * (10.0 ** (trim_db / 20.0))))
@@ -901,7 +916,7 @@ def _render_calibrated_audio_wav(
         if not hi17_ok:
             target_air = req_hi17 + 0.8
             air_scale = max(0.25, min(6.0, air_scale * (10.0 ** (max(-4.0, min(14.0, target_air - audit["hi17"])) / 20.0))))
-        elif audit["hi14"] > -38.8:
+        elif audit["hi14"] > -38.2:
             air_scale = max(0.22, air_scale * (10.0 ** (max(-6.0, (-40.2 - audit["hi14"])) / 20.0)))
 
     return True, pink_scale, air_scale, best_audit
@@ -2090,6 +2105,10 @@ def process_video(
 
         pass1_path = os.path.join(temp_dir, "pass1_reencoded.mp4")
         source_for_pass2 = effective_input_path
+        cal_pink_scale = float(adaptive_plan.get("base_pink_scale") or 1.0)
+        cal_air_scale = float(adaptive_plan.get("base_air_scale") or 1.0)
+        safe_pink_scale = cal_pink_scale
+        safe_air_scale = cal_air_scale
 
         effective_force_keyframes = force_keyframes and (mode == "remux_only")
 
@@ -2735,22 +2754,50 @@ def process_video(
             percent=95,
         )
         verify_info = verify_cleaned_output(output_path, expect_audio=has_audio)
+        fin_audit = None
         # Final-output closed-loop validation & audio auto-heal if post-AAC >17kHz cliff or noise floor drifted
         if has_audio and mode in ("all_in_one", "safe_mode"):
             fin_audit_dur = max(0.5, (expected_out_dur - 0.15) if expected_out_dur > 0.7 else 18.0)
             fin_audit = _audit_wav_forensics(output_path, max_dur=fin_audit_dur)
             if fin_audit:
+                def _audio_violation_score(aud: dict) -> int:
+                    c = aud["low"] - aud["hi17"]
+                    cont = (
+                        aud["nf"] >= -34.5
+                        and (aud["rms"] - aud["nf"]) < 5.5
+                        and (aud["low"] - aud["hi14"]) >= 8.0
+                        and aud["hi14"] < -37.0
+                        and aud["hi17"] > -54.5
+                        and c < 32.0
+                    )
+                    sc = 0
+                    if aud["silence_cnt"] > 0:
+                        sc += 20
+                    if aud["hi17"] <= -55.0 or c >= 31.8:
+                        sc += 20
+                    if aud["hi14"] <= -51.2:
+                        sc += 10
+                    if aud["nf"] <= -54.0:
+                        sc += 14
+                    elif not cont and (aud["nf"] >= -38.6 or (aud["rms"] - aud["nf"]) < 11.0):
+                        sc += 14
+                    return sc
+
                 fin_cliff = fin_audit["low"] - fin_audit["hi17"]
                 is_continuous_bed = (
                     fin_audit["nf"] >= -34.5
                     and (fin_audit["rms"] - fin_audit["nf"]) < 5.5
+                    and (fin_audit["low"] - fin_audit["hi14"]) >= 8.0
+                    and fin_audit["hi14"] < -37.0
                     and fin_audit["hi17"] > -54.5
                     and fin_cliff < 32.0
                 )
                 needs_audio_heal = (
                     fin_audit["hi17"] <= -54.8
                     or fin_cliff >= 31.8
+                    or fin_audit["hi14"] <= -51.2
                     or fin_audit["silence_cnt"] > 0
+                    or fin_audit["nf"] <= -54.0
                     or (fin_audit["nf"] > -38.6 and not is_continuous_bed)
                 )
                 if needs_audio_heal:
@@ -2760,12 +2807,14 @@ def process_video(
                     adj_air = cal_air_scale if mode == "all_in_one" else safe_air_scale
                     heal_dn = bool(adaptive_plan.get("use_adaptive_denoise"))
                     if fin_audit["nf"] > -38.6 and not is_continuous_bed:
-                        adj_pink = max(0.15, adj_pink * 0.45)
+                        adj_pink = max(0.18, adj_pink * 0.50)
                         heal_dn = True
-                    if fin_audit["hi17"] <= -54.8 or fin_cliff >= 31.8:
+                    elif fin_audit["nf"] <= -54.0:
+                        adj_pink = min(3.2, adj_pink * 1.45)
+                    if fin_audit["hi17"] <= -54.8 or fin_cliff >= 31.8 or fin_audit["hi14"] <= -51.2:
                         adj_air = min(5.5, adj_air * (10.0 ** (max(1.5, (-50.5 - fin_audit["hi17"])) / 20.0)))
                     if fin_audit["silence_cnt"] > 0:
-                        adj_pink = min(2.5, adj_pink * 1.5)
+                        adj_pink = min(3.2, adj_pink * 1.50)
                     h_ok, _, _, h_audit = _render_calibrated_audio_wav(
                         input_path,
                         heal_wav,
@@ -2801,11 +2850,13 @@ def process_video(
                         h_rc = subprocess.run(h_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60).returncode
                         if h_rc == 0 and os.path.isfile(heal_mp4) and os.path.getsize(heal_mp4) > 16384:
                             sanitize_binary_boxes_in_place(heal_mp4)
-                            shutil.move(heal_mp4, output_path)
-                            fin_audit = _audit_wav_forensics(output_path, max_dur=fin_audit_dur) or fin_audit
-                            heal_msg = f"✓ [AUTO-HEAL FINAL OUTPUT] Re-kalibrasi AAC selesai (NF={fin_audit['nf']:.1f}dB, >17k={fin_audit['hi17']:.1f}dB)."
-                            logs.append(heal_msg)
-                            tracker.push_log(heal_msg, force=False)
+                            h_fin_audit = _audit_wav_forensics(heal_mp4, max_dur=fin_audit_dur)
+                            if h_fin_audit and _audio_violation_score(h_fin_audit) <= _audio_violation_score(fin_audit):
+                                shutil.move(heal_mp4, output_path)
+                                fin_audit = h_fin_audit
+                                heal_msg = f"✓ [AUTO-HEAL FINAL OUTPUT] Re-kalibrasi AAC selesai (NF={fin_audit['nf']:.1f}dB, >17k={fin_audit['hi17']:.1f}dB)."
+                                logs.append(heal_msg)
+                                tracker.push_log(heal_msg, force=False)
                 if fin_audit:
                     aud_sum = (
                         f"✓ [FINAL OUTPUT AUDIT] RMS={fin_audit['rms']:.1f}dB | NF={fin_audit['nf']:.1f}dB | "
@@ -2829,11 +2880,43 @@ def process_video(
             percent=97,
         )
 
+    used_pink_scale = cal_pink_scale if mode == "all_in_one" else (safe_pink_scale if mode == "safe_mode" else 1.0)
+    used_air_scale = cal_air_scale if mode == "all_in_one" else (safe_air_scale if mode == "safe_mode" else 1.0)
     return {
         "success": True,
         "output_path": output_path,
         "size_bytes": os.path.getsize(output_path),
         "scramble_stats": scramble_stats_payload,
+        "calibration_meta": {
+            "archetype": adaptive_plan.get("archetype", "balanced_standard"),
+            "audio_archetype": adaptive_plan.get("audio_archetype", "brickwall_tts"),
+            "width": target_w or vid_w,
+            "height": target_h or vid_h,
+            "src_width": vid_w,
+            "src_height": vid_h,
+            "src_fps": src_fps,
+            "out_fps": out_fps,
+            "duration_sec": round(duration_sec, 3),
+            "out_duration_sec": round(expected_out_dur, 3),
+            "codec": codec_name,
+            "bitrate": src_bitrate,
+            "has_audio": has_audio,
+            "avg_luma": float(metrics.get("avg_luma") or 120.0),
+            "entropy_y": float(metrics.get("entropy_y") or 0.85),
+            "avg_temporal_diff": float(metrics.get("avg_temporal_diff") or 1.5),
+            "audio_mean_db": audio_mean_db,
+            "audio_nf_db": float(metrics.get("audio_nf_db") if metrics.get("audio_nf_db") is not None else -60.0),
+            "audio_hi17_db": audio_hi17_db,
+            "crf": str(job_profile.get("crf", "23")),
+            "warp_ax": float(job_profile.get("warp_ax", 4.5)),
+            "cas_strength": float(job_profile.get("cas_strength", 0.22)),
+            "post_noise_y": int(job_profile.get("post_noise_y", 4)),
+            "post_noise_c": int(job_profile.get("post_noise_c", 2)),
+            "psy_rd": str(job_profile.get("psy_rd", "1.0,0.0")),
+            "pink_scale": round(float(used_pink_scale), 3),
+            "air_scale": round(float(used_air_scale), 3),
+            "fin_audit": fin_audit,
+        },
         "logs": logs,
     }
 

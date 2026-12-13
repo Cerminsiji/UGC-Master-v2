@@ -26,13 +26,19 @@ import {
   Link2,
   ShieldAlert,
   Frame,
+  Lock,
 } from 'lucide-react';
 import type { DraggableAttributes } from '@dnd-kit/core';
 import type { SyntheticListenerMap } from '@dnd-kit/core/dist/hooks/utilities';
 import { Scene, HookVariant, ReferenceRole, VisualContinuityBible } from '../types';
 import { copyToClipboard } from '../utils/helpers';
 import { scanTextCompliance } from '../utils/complianceChecker';
-import { formatReferenceTagsForScene, getReferenceRoleLabel } from '../lib/ugc-client-helpers';
+import {
+  formatReferenceTagsForScene,
+  getReferenceRoleLabel,
+  formatPromptWithConsistencyLock,
+  CONSISTENCY_LOCK_NEGATIVE_TOKENS,
+} from '../lib/ugc-client-helpers';
 import {
   CAMERA_ANGLE_PRESETS,
   SFX_PRESETS,
@@ -52,6 +58,7 @@ export interface SceneCardProps {
   referenceImages?: string[];
   referenceRoles?: ReferenceRole[];
   visualBible?: VisualContinuityBible;
+  consistencyLockEnabled?: boolean;
   onUpdate: (updatedScene: Scene) => void;
   onMoveUp: () => void;
   onMoveDown: () => void;
@@ -80,6 +87,7 @@ export const SceneCard: React.FC<SceneCardProps> = ({
   referenceImages = [],
   referenceRoles = [],
   visualBible,
+  consistencyLockEnabled = true,
   onUpdate,
   onMoveUp,
   onMoveDown,
@@ -106,6 +114,7 @@ export const SceneCard: React.FC<SceneCardProps> = ({
   const [selectedSfxCat, setSelectedSfxCat] = useState<string>('Semua');
   const [selectedPopupCat, setSelectedPopupCat] = useState<string>('Semua');
   const [copiedFlow, setCopiedFlow] = useState(false);
+  const [copiedLockBundle, setCopiedLockBundle] = useState(false);
 
   const handleChange = (field: keyof Scene, value: any) => {
     onUpdate({
@@ -857,40 +866,92 @@ export const SceneCard: React.FC<SceneCardProps> = ({
                         ? `${referenceImages.length} Referensi Image Terhubung`
                         : 'Mengikuti Referensi Image'}
                     </span>
+                    {consistencyLockEnabled !== false && (
+                      <span className="inline-flex items-center gap-1 text-[9px] bg-emerald-950/80 text-emerald-300 border border-emerald-700/60 px-1.5 py-0.2 rounded font-semibold">
+                        <Lock className="w-2.5 h-2.5" />
+                        <span>Consistency Lock</span>
+                      </span>
+                    )}
                   </span>
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={async () => {
-                  if (scene.googleFlowPrompt) {
-                    const neg = (scene.negativePrompt || visualBible?.negativePromptGlobal || '').trim();
-                    const fullCopyText = neg
-                      ? `${scene.googleFlowPrompt}\nNegative Prompt: ${neg}`
-                      : scene.googleFlowPrompt;
-                    const ok = await copyToClipboard(fullCopyText);
-                    if (ok) {
-                      setCopiedFlow(true);
-                      setTimeout(() => setCopiedFlow(false), 2000);
-                    }
-                  }
-                }}
-                className="flex items-center gap-1 bg-[#101c2e] hover:bg-[#16273f] text-cyan-300 text-[10px] font-bold px-2 py-1 rounded-lg border border-cyan-800/60 transition-colors"
-                title="Salin Prompt Google Flow + Negative Prompt untuk Scene ini"
-              >
-                {copiedFlow ? (
-                  <>
-                    <Check className="w-3 h-3 text-emerald-400" />
-                    <span>Tersalin!</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3 h-3 text-cyan-400" />
-                    <span>Salin Prompt</span>
-                  </>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {consistencyLockEnabled !== false && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (scene.googleFlowPrompt) {
+                        const neg = (
+                          scene.negativePrompt ||
+                          visualBible?.negativePromptGlobal ||
+                          CONSISTENCY_LOCK_NEGATIVE_TOKENS
+                        ).trim();
+                        const lockedText = formatPromptWithConsistencyLock(
+                          scene.googleFlowPrompt,
+                          { productName, visualBible },
+                          neg,
+                          true
+                        );
+                        const ok = await copyToClipboard(lockedText);
+                        if (ok) {
+                          setCopiedLockBundle(true);
+                          setTimeout(() => setCopiedLockBundle(false), 2000);
+                        }
+                      }
+                    }}
+                    className="flex items-center gap-1 bg-emerald-950/70 hover:bg-emerald-900/70 text-emerald-300 text-[10px] font-bold px-2 py-1 rounded-lg border border-emerald-700/60 transition-colors cursor-pointer"
+                    title="Salin Master Consistency Lock lengkap + Prompt Klip + Negative Prompt untuk mencegah produk/motif/wajah berubah"
+                  >
+                    {copiedLockBundle ? (
+                      <>
+                        <Check className="w-3 h-3 text-emerald-400" />
+                        <span>+ Lock Tersalin!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Lock className="w-3 h-3 text-emerald-400" />
+                        <span>Salin + Lock</span>
+                      </>
+                    )}
+                  </button>
                 )}
-              </button>
+
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (scene.googleFlowPrompt) {
+                      const neg = (
+                        scene.negativePrompt ||
+                        visualBible?.negativePromptGlobal ||
+                        (consistencyLockEnabled !== false ? CONSISTENCY_LOCK_NEGATIVE_TOKENS : '')
+                      ).trim();
+                      const fullCopyText = neg
+                        ? `${scene.googleFlowPrompt}\nNegative Prompt: ${neg}`
+                        : scene.googleFlowPrompt;
+                      const ok = await copyToClipboard(fullCopyText);
+                      if (ok) {
+                        setCopiedFlow(true);
+                        setTimeout(() => setCopiedFlow(false), 2000);
+                      }
+                    }
+                  }}
+                  className="flex items-center gap-1 bg-[#101c2e] hover:bg-[#16273f] text-cyan-300 text-[10px] font-bold px-2 py-1 rounded-lg border border-cyan-800/60 transition-colors cursor-pointer"
+                  title="Salin Prompt Google Flow + Negative Prompt untuk Scene ini"
+                >
+                  {copiedFlow ? (
+                    <>
+                      <Check className="w-3 h-3 text-emerald-400" />
+                      <span>Tersalin!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3 text-cyan-400" />
+                      <span>Salin Prompt</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
 
             {/* Multi-Image Reference Toggle Badges for Google Flow (Role-Aware) */}

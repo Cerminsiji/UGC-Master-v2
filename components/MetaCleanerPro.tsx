@@ -2458,7 +2458,7 @@ export const MetaCleanerPro: React.FC = () => {
               </div>
 
               <div className="p-2.5 rounded-lg bg-emerald-950/20 border border-emerald-900/40 text-[10px] font-mono text-emerald-300/90 leading-relaxed">
-                Otomatis Aktif: Zero-SEI/C2PA/UUID • SynthID CSPRNG Scramble + Hue Drift • 30fps Shutter Blend + CMOS Grain • Dual-Mic Room Air Audio (192k AAC).
+                Otomatis Aktif: Zero-SEI/C2PA/UUID • SynthID CSPRNG Scramble + Hue Drift • 30fps Shutter Blend + CMOS Grain • Dual-Mic Room Air Audio (224k AAC).
               </div>
             </div>
 

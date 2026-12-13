@@ -71,6 +71,10 @@ export interface AIGeneratorInitialProject {
   exactLabelText?: string;
   packagingColors?: string;
   productShapeMaterial?: string;
+  productMotif?: string;
+  talentOutfit?: string;
+  roomLocation?: string;
+  consistencyLockEnabled?: boolean;
 }
 
 interface AIGeneratorModalProps {
@@ -148,6 +152,9 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
   const [targetPlatform, setTargetPlatform] = useState('TikTok Shop');
   const [language, setLanguage] = useState<'id' | 'en'>('id');
   const [physicsConsistencyCheck, setPhysicsConsistencyCheck] = useState<boolean>(true);
+  const [consistencyLockEnabled, setConsistencyLockEnabled] = useState<boolean>(
+    initialProject?.consistencyLockEnabled ?? true
+  );
 
   const [prevCategoryName, setPrevCategoryName] = useState(currentCategoryName);
   if (prevCategoryName !== currentCategoryName) {
@@ -174,6 +181,9 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
   const [detectedExactLabel, setDetectedExactLabel] = useState<string | null>(initialProject?.exactLabelText || null);
   const [detectedPackagingColors, setDetectedPackagingColors] = useState<string | null>(initialProject?.packagingColors || null);
   const [detectedShapeMaterial, setDetectedShapeMaterial] = useState<string | null>(initialProject?.productShapeMaterial || null);
+  const [detectedProductMotif, setDetectedProductMotif] = useState<string | null>(initialProject?.productMotif || null);
+  const [detectedTalentOutfit, setDetectedTalentOutfit] = useState<string | null>(initialProject?.talentOutfit || null);
+  const [detectedRoomLocation, setDetectedRoomLocation] = useState<string | null>(initialProject?.roomLocation || null);
   const [detectedPainPoints, setDetectedPainPoints] = useState<string[]>([]);
 
   // Reusable Talent & Location Kit Presets
@@ -532,6 +542,9 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
       setDetectedExactLabel(detected.exactLabelText || null);
       setDetectedPackagingColors(detected.packagingColors || null);
       setDetectedShapeMaterial(detected.productShapeMaterial || null);
+      if (detected.productMotif) setDetectedProductMotif(detected.productMotif);
+      if (detected.talentOutfit) setDetectedTalentOutfit(detected.talentOutfit);
+      if (detected.roomLocation) setDetectedRoomLocation(detected.roomLocation);
       setDetectedPainPoints(
         Array.isArray(detected.extractedPainPoints) ? detected.extractedPainPoints : []
       );
@@ -581,6 +594,9 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
           exactLabelText: (detected.exactLabelText || detectedExactLabel || '').trim() || undefined,
           packagingColors: (detected.packagingColors || detectedPackagingColors || '').trim() || undefined,
           productShapeMaterial: (detected.productShapeMaterial || detectedShapeMaterial || '').trim() || undefined,
+          productMotif: (detected.productMotif || detectedProductMotif || '').trim() || undefined,
+          talentOutfit: (detected.talentOutfit || detectedTalentOutfit || '').trim() || undefined,
+          roomLocation: (detected.roomLocation || detectedRoomLocation || '').trim() || undefined,
           productDescription: (detected.productDescription || '').trim(),
           targetAudience: (detected.targetAudience || '').trim(),
           keySellingPoints: (detected.keySellingPoints || '').trim(),
@@ -596,6 +612,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
           targetPlatform: detected.targetPlatform || targetPlatform,
           language,
           physicsConsistencyCheck,
+          consistencyLockEnabled,
         });
         onClose();
       }
@@ -645,6 +662,9 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
       exactLabelText: detectedExactLabel?.trim() || undefined,
       packagingColors: detectedPackagingColors?.trim() || undefined,
       productShapeMaterial: detectedShapeMaterial?.trim() || undefined,
+      productMotif: detectedProductMotif?.trim() || undefined,
+      talentOutfit: detectedTalentOutfit?.trim() || undefined,
+      roomLocation: detectedRoomLocation?.trim() || undefined,
       productDescription: productDescription.trim(),
       targetAudience: targetAudience.trim(),
       keySellingPoints: keySellingPoints.trim(),
@@ -662,6 +682,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
       targetPlatform,
       language,
       physicsConsistencyCheck,
+      consistencyLockEnabled,
     });
     onClose();
   };
@@ -1118,31 +1139,67 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                           type="text"
                           value={detectedPackagingColors || ''}
                           onChange={(e) => setDetectedPackagingColors(e.target.value)}
-                          placeholder="mis. bodi navy doff, 2 tombol & ring rose-gold"
+                          placeholder="mis. pink pastel konsisten / navy doff"
                           className="w-full bg-[#080d17] border border-cyan-900/60 focus:border-cyan-400 rounded-lg px-2 py-1 text-[11px] text-cyan-100 placeholder-slate-500 outline-none"
                         />
                       </div>
                       <div>
                         <label className="block text-[9px] font-bold text-cyan-300 uppercase mb-0.5">
-                          Kunci Bentuk, Tombol &amp; Layar
+                          Kunci Bentuk, Bahan &amp; Detail
                         </label>
                         <input
                           type="text"
                           value={detectedShapeMaterial || ''}
                           onChange={(e) => setDetectedShapeMaterial(e.target.value)}
-                          placeholder="mis. kipas genggam silinder, layar LED bulat 100"
+                          placeholder="mis. daster kaos lengan pendek leher bulat"
                           className="w-full bg-[#080d17] border border-cyan-900/60 focus:border-cyan-400 rounded-lg px-2 py-1 text-[11px] text-cyan-100 placeholder-slate-500 outline-none"
                         />
                       </div>
                       <div>
                         <label className="block text-[9px] font-bold text-cyan-300 uppercase mb-0.5">
-                          Kunci Teks / Logo Persis
+                          Kunci Teks / Logo / Label Persis
                         </label>
                         <input
                           type="text"
                           value={detectedExactLabel || ''}
                           onChange={(e) => setDetectedExactLabel(e.target.value)}
-                          placeholder="mis. VND / AIR VOLUME 100 POWER"
+                          placeholder="mis. label asli produk tanpa teks tambahan"
+                          className="w-full bg-[#080d17] border border-cyan-900/60 focus:border-cyan-400 rounded-lg px-2 py-1 text-[11px] text-cyan-100 placeholder-slate-500 outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[9px] font-bold text-cyan-300 uppercase mb-0.5">
+                          Kunci Motif Utama (Anti-Berubah)
+                        </label>
+                        <input
+                          type="text"
+                          value={detectedProductMotif || ''}
+                          onChange={(e) => setDetectedProductMotif(e.target.value)}
+                          placeholder="mis. kelinci putih bermata tertutup, pipi pink, kaki kuning, tanpa hati"
+                          className="w-full bg-[#080d17] border border-cyan-900/60 focus:border-cyan-400 rounded-lg px-2 py-1 text-[11px] text-cyan-100 placeholder-slate-500 outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[9px] font-bold text-cyan-300 uppercase mb-0.5">
+                          Kunci Outfit Talent
+                        </label>
+                        <input
+                          type="text"
+                          value={detectedTalentOutfit || ''}
+                          onChange={(e) => setDetectedTalentOutfit(e.target.value)}
+                          placeholder="mis. tunik beige + hijab senada di semua klip"
+                          className="w-full bg-[#080d17] border border-cyan-900/60 focus:border-cyan-400 rounded-lg px-2 py-1 text-[11px] text-cyan-100 placeholder-slate-500 outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[9px] font-bold text-cyan-300 uppercase mb-0.5">
+                          Kunci Ruangan / Lokasi
+                        </label>
+                        <input
+                          type="text"
+                          value={detectedRoomLocation || ''}
+                          onChange={(e) => setDetectedRoomLocation(e.target.value)}
+                          placeholder="mis. kamar tidur gorden krem & cahaya jendela natural"
                           className="w-full bg-[#080d17] border border-cyan-900/60 focus:border-cyan-400 rounded-lg px-2 py-1 text-[11px] text-cyan-100 placeholder-slate-500 outline-none"
                         />
                       </div>
@@ -1788,6 +1845,96 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                   ))}
                 </div>
               </div>
+            </div>
+
+            {/* Consistency Lock — Wajib Dipatuhi di Semua Klip */}
+            <div className="rounded-xl border border-amber-500/35 bg-[#101625] p-3.5 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <div
+                    className={`mt-0.5 p-1.5 rounded-lg border ${
+                      consistencyLockEnabled
+                        ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                        : 'bg-slate-800 border-slate-700 text-slate-400'
+                    }`}
+                  >
+                    <Lock className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-bold text-amber-200">
+                        Consistency Lock — Wajib Dipatuhi di Semua Klip
+                      </span>
+                      <span
+                        className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${
+                          consistencyLockEnabled
+                            ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                            : 'bg-slate-800 border-slate-700 text-slate-400'
+                        }`}
+                      >
+                        {consistencyLockEnabled ? 'AKTIF (ANTI-DRIFT)' : 'NONAKTIF'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
+                      Mengunci produk (bentuk, warna, motif persis tanpa elemen baru), talent (wajah, outfit, 5 jari normal), ruangan &amp; kamera 9:16 HP eye-level, kelanjutan frame antar-klip, serta melarang UI layar HP / tombol marketplace / teks buatan AI di dalam klip.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={consistencyLockEnabled}
+                  onClick={() => setConsistencyLockEnabled((prev) => !prev)}
+                  className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                    consistencyLockEnabled
+                      ? 'bg-amber-600/20 border-amber-500/50 text-amber-200 hover:bg-amber-600/30'
+                      : 'bg-[#141b2b] border-[#23304d] text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {consistencyLockEnabled ? 'Aktif • Kunci Penuh' : 'Aktifkan Lock'}
+                </button>
+              </div>
+
+              {consistencyLockEnabled && (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2 pt-2 border-t border-amber-900/30">
+                  <div>
+                    <label className="block text-[9px] font-bold text-amber-300 uppercase mb-0.5">
+                      Motif Produk Spesifik
+                    </label>
+                    <input
+                      type="text"
+                      value={detectedProductMotif || ''}
+                      onChange={(e) => setDetectedProductMotif(e.target.value)}
+                      placeholder="mis. kelinci putih bermata tertutup, pipi pink, kaki kuning, tanpa hati"
+                      className="w-full bg-[#080d17] border border-amber-900/40 focus:border-amber-400 rounded-lg px-2 py-1 text-[11px] text-amber-100 placeholder-slate-500 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[9px] font-bold text-amber-300 uppercase mb-0.5">
+                      Outfit Talent Spesifik
+                    </label>
+                    <input
+                      type="text"
+                      value={detectedTalentOutfit || ''}
+                      onChange={(e) => setDetectedTalentOutfit(e.target.value)}
+                      placeholder="mis. tunik beige + hijab senada tetap di semua klip"
+                      className="w-full bg-[#080d17] border border-amber-900/40 focus:border-amber-400 rounded-lg px-2 py-1 text-[11px] text-amber-100 placeholder-slate-500 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[9px] font-bold text-amber-300 uppercase mb-0.5">
+                      Lokasi / Ruangan Spesifik
+                    </label>
+                    <input
+                      type="text"
+                      value={detectedRoomLocation || ''}
+                      onChange={(e) => setDetectedRoomLocation(e.target.value)}
+                      placeholder="mis. kamar tidur gorden krem & cahaya jendela natural"
+                      className="w-full bg-[#080d17] border border-amber-900/40 focus:border-amber-400 rounded-lg px-2 py-1 text-[11px] text-amber-100 placeholder-slate-500 outline-none"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Physics Consistency Check Toggle Module */}

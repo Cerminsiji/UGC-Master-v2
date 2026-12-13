@@ -256,6 +256,9 @@ import {
   POPULAR_SHOPEE_HASHTAGS,
   toggleHashtagInCaption,
   classifyVisionFallbackReason,
+  buildConsistencyLockBlock,
+  buildClipConsistencyPromptSnippet,
+  CONSISTENCY_LOCK_NEGATIVE_TOKENS,
 } from '@/lib/ugc-client-helpers';
 import {
   Plus,
@@ -449,6 +452,10 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
     exactLabelText?: string;
     packagingColors?: string;
     productShapeMaterial?: string;
+    productMotif?: string;
+    talentOutfit?: string;
+    roomLocation?: string;
+    consistencyLockEnabled?: boolean;
   } | undefined>(undefined);
   const [isHooksModalOpen, setIsHooksModalOpen] = useState(false);
   const [isTeleprompterOpen, setIsTeleprompterOpen] = useState(false);
@@ -1109,6 +1116,8 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
   // Add new scene
   const handleAddScene = () => {
     const newOrder = currentProject.scenes.length + 1;
+    const isLocked = currentProject.consistencyLockEnabled !== false;
+    const prodLabel = currentProject.productName || 'Produk';
     const newScene: Scene = {
       id: generateId(),
       order: newOrder,
@@ -1119,7 +1128,19 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
       dialogVO: 'Gak nyangka hasilnya bisa sebagus ini.',
       notesMood: 'Gaya teks: Modern Yellow. Pencahayaan directional natural dengan bayangan nyata.',
       duration: 3,
-      googleFlowPrompt: `[Image 1 Reference: ${currentProject.productName || 'Produk'}] Scene ${newOrder} (Medium Shot): Kreator memperlihatkan manfaat produk secara natural dengan kontak fisik solid tanpa tembus - On-Screen Pop-up Text Overlay: "HASIL MAKSIMAL ✨" - strict physical laws, realistic gravity, natural hand biomechanics without clipping, consistent directional lighting with matching cast shadows, shot on raw smartphone camera 9:16 vertical 30fps.`,
+      transitionBridge: isLocked
+        ? `Melanjutkan langsung posisi terakhir adegan ${Math.max(1, newOrder - 1)} tanpa mengganti produk, talent, atau latar.`
+        : undefined,
+      negativePrompt: isLocked
+        ? currentProject.visualBible?.negativePromptGlobal || CONSISTENCY_LOCK_NEGATIVE_TOKENS
+        : undefined,
+      googleFlowPrompt: isLocked
+        ? `[Image 1 Reference: ${prodLabel}] Scene ${newOrder} (Medium Shot): Kreator memperlihatkan manfaat produk secara natural dengan kontak fisik solid 5 jari normal tanpa tembus - ${buildClipConsistencyPromptSnippet(
+            { productName: prodLabel, persona: currentProject.persona, visualBible: currentProject.visualBible },
+            newOrder - 1,
+            newOrder
+          )} - shot on raw smartphone camera 9:16 vertical 30fps.`
+        : `[Image 1 Reference: ${prodLabel}] Scene ${newOrder} (Medium Shot): Kreator memperlihatkan manfaat produk secara natural dengan kontak fisik solid tanpa tembus - On-Screen Pop-up Text Overlay: "HASIL MAKSIMAL ✨" - strict physical laws, realistic gravity, natural hand biomechanics without clipping, consistent directional lighting with matching cast shadows, shot on raw smartphone camera 9:16 vertical 30fps.`,
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     };
 
@@ -1171,11 +1192,12 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
           targetPlatform: currentProject.targetPlatform,
           targetAudience: currentProject.targetAudience,
           physicsConsistencyCheck: currentProject.physicsConsistencyCheck,
+          consistencyLockEnabled: currentProject.consistencyLockEnabled !== false,
           referenceImages: activeRefs,
           referenceRoles: currentProject.referenceRoles,
           visualBible: currentProject.visualBible,
           instruction:
-            'Poles adegan ini dengan menjaga kesinambungan narasi dan visual dari adegan sebelum dan sesudahnya, mengunci Visual Continuity Bible, serta menggunakan gaya bahasa VO dan angle kamera yang segar.',
+            'Poles adegan ini dengan menjaga kesinambungan narasi dan visual dari adegan sebelum dan sesudahnya, mengunci Visual Continuity Bible & Consistency Lock (motif produk, outfit, ruangan), serta menggunakan gaya bahasa VO dan angle kamera yang segar.',
         }
       );
 
@@ -1564,13 +1586,15 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
   const handleUpdateVisualBible = (field: keyof VisualContinuityBible, value: string) => {
     updateCurrentProject((p) => {
       const currentBible: VisualContinuityBible = p.visualBible || {
-        packagingColors: `Warna kemasan asli ${p.productName || 'Produk'}`,
+        packagingColors: `Warna kemasan asli ${p.productName || 'Produk'} persis sesuai gambar referensi`,
         exactLabelText: p.productName || 'Produk',
-        productShapeMaterial: `Bentuk fisik asli ${p.productName || 'Produk'}`,
-        talentAppearance: `Talent ${p.persona || 'Kreator UGC'} konsisten`,
-        environmentLighting: 'Single unified 45° directional window/softbox light, matching cast shadows',
-        negativePromptGlobal:
-          'no altered brand text, no gibberish label, no packaging distortion, no extra fingers, no clipping, no lighting jump',
+        productShapeMaterial: `Bentuk fisik asli ${p.productName || 'Produk'} persis sesuai gambar referensi`,
+        productMotif: `Motif grafis asli ${p.productName || 'Produk'} tetap sama posisi & ukurannya, tanpa tambahan motif baru`,
+        talentAppearance: `Talent ${p.persona || 'Kreator UGC'} sama persis di semua klip`,
+        talentOutfit: 'Outfit talent yang sama persis seperti referensi di semua klip',
+        roomLocation: 'Lokasi ruangan yang sama persis dengan latar & posisi furnitur konsisten',
+        environmentLighting: 'Single unified natural indoor smartphone lighting, consistent across all clips',
+        negativePromptGlobal: CONSISTENCY_LOCK_NEGATIVE_TOKENS,
       };
       return {
         ...p,
@@ -1677,6 +1701,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
       });
 
       const enforcePhysicsCheck = payloadToSend.physicsConsistencyCheck !== false;
+      const isConsistencyLocked = payloadToSend.consistencyLockEnabled !== false;
       const effectiveSource: 'gemini' | 'smart-template' =
         resData?.source === 'gemini' ? 'gemini' : 'smart-template';
 
@@ -1710,6 +1735,10 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
                 exactLabelText: payloadToSend.exactLabelText,
                 packagingColors: payloadToSend.packagingColors,
                 productShapeMaterial: payloadToSend.productShapeMaterial,
+                productMotif: payloadToSend.productMotif,
+                talentOutfit: payloadToSend.talentOutfit,
+                roomLocation: payloadToSend.roomLocation,
+                consistencyLockEnabled: isConsistencyLocked,
               }
             );
 
@@ -1730,15 +1759,45 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
                 resolvedData.visualBible.productShapeMaterial ||
                 payloadToSend.productShapeMaterial ||
                 `Bentuk fisik & komponen asli ${payloadToSend.productName} sesuai foto referensi`,
+              productMotif:
+                resolvedData.visualBible.productMotif ||
+                payloadToSend.productMotif ||
+                `Motif utama ${payloadToSend.productName} persis sesuai gambar referensi (posisi & ukuran tetap, tanpa tambahan motif baru)`,
               talentAppearance:
                 resolvedData.visualBible.talentAppearance ||
-                `Talent ${payloadToSend.persona || 'Kreator'} konsisten`,
+                `Talent ${payloadToSend.persona || 'Kreator'} sama persis di semua klip`,
+              talentOutfit:
+                resolvedData.visualBible.talentOutfit ||
+                payloadToSend.talentOutfit ||
+                `Outfit talent tetap sama persis di semua klip`,
+              roomLocation:
+                resolvedData.visualBible.roomLocation ||
+                payloadToSend.roomLocation ||
+                `Ruangan & tata letak latar konsisten persis antar-klip`,
               environmentLighting:
                 resolvedData.visualBible.environmentLighting ||
-                'Single unified 45° directional window/softbox light with matching cast shadows',
+                'Natural consistent indoor smartphone lighting without sudden shifts',
               negativePromptGlobal:
                 resolvedData.visualBible.negativePromptGlobal ||
-                'no altered brand text, no gibberish label, no different product shape or color, no missing buttons or display, no extra fingers, no clipping, no morphing',
+                CONSISTENCY_LOCK_NEGATIVE_TOKENS,
+            }
+          : isConsistencyLocked
+          ? {
+              packagingColors:
+                payloadToSend.packagingColors ||
+                `Warna asli ${payloadToSend.productName} persis sesuai gambar referensi`,
+              exactLabelText: payloadToSend.exactLabelText || payloadToSend.productName,
+              productShapeMaterial:
+                payloadToSend.productShapeMaterial ||
+                `Bentuk fisik, tekstur, jahitan & detail ${payloadToSend.productName} persis sesuai gambar referensi`,
+              productMotif:
+                payloadToSend.productMotif ||
+                `Motif utama ${payloadToSend.productName} persis sesuai gambar referensi`,
+              talentAppearance: `Talent ${payloadToSend.persona || 'Kreator'} sama persis di semua klip`,
+              talentOutfit: payloadToSend.talentOutfit || 'Outfit talent tetap sama persis di semua klip',
+              roomLocation: payloadToSend.roomLocation || 'Ruangan yang sama persis di semua klip',
+              environmentLighting: 'Natural consistent indoor smartphone lighting without sudden shifts',
+              negativePromptGlobal: CONSISTENCY_LOCK_NEGATIVE_TOKENS,
             }
           : undefined;
 
@@ -1770,20 +1829,44 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
           ? 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid hand-to-object contact without clipping, natural indoor smartphone lighting with matching cast shadows, visible skin pores and natural texture, shot on raw smartphone camera 9:16 vertical 30fps, zero floaty motion, zero morphing'
           : 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid hand-to-object contact without clipping, sealed container intact during operation, natural indoor smartphone lighting with matching cast shadows, visible skin pores and natural texture, shot on raw smartphone camera 9:16 vertical 30fps, zero floaty motion, zero morphing';
         const visualLockBlock = resolvedVisualBible
-          ? `Visual Lock: exact shape & details (${resolvedVisualBible.productShapeMaterial}), exact colors & accents (${resolvedVisualBible.packagingColors}), exact printed label/mark "${resolvedVisualBible.exactLabelText}"`
+          ? `Visual Lock: exact shape & details (${resolvedVisualBible.productShapeMaterial}), locked motif (${resolvedVisualBible.productMotif || payloadToSend.productMotif || 'match reference'}), exact colors (${resolvedVisualBible.packagingColors}), exact printed label/mark "${resolvedVisualBible.exactLabelText}"`
+          : '';
+        const clipConsistencySnippet = isConsistencyLocked
+          ? buildClipConsistencyPromptSnippet(
+              {
+                productName: payloadToSend.productName,
+                brandName: payloadToSend.brandName,
+                persona: payloadToSend.persona,
+                visualBible: resolvedVisualBible,
+                productMotif: payloadToSend.productMotif,
+                talentOutfit: payloadToSend.talentOutfit,
+                roomLocation: payloadToSend.roomLocation,
+              },
+              i,
+              scenesArray.length
+            )
           : '';
 
         if (!flowPrompt) {
-          flowPrompt = enforcePhysicsCheck
-            ? `${refTag} Scene ${i + 1} (${angle}${sc.compositionFraming ? ` | ${sc.compositionFraming}` : ''}): ${sc.visualAction || ''}${visualLockBlock ? ` - ${visualLockBlock}` : ''} - On-Screen Pop-up Text Overlay: "${popupText}" - ${physicsTokens}.`
-            : `${refTag} Scene ${i + 1} (${angle}${sc.compositionFraming ? ` | ${sc.compositionFraming}` : ''}): ${sc.visualAction || ''}${visualLockBlock ? ` - ${visualLockBlock}` : ''} - On-Screen Pop-up Text Overlay: "${popupText}" - shot on raw smartphone camera 9:16 vertical 30fps.`;
+          if (isConsistencyLocked) {
+            flowPrompt = `${refTag} Scene ${i + 1} (${angle}${sc.compositionFraming ? ` | ${sc.compositionFraming}` : ''}): ${sc.visualAction || ''} - ${clipConsistencySnippet}${enforcePhysicsCheck ? ` - ${physicsTokens}` : ' - shot on raw smartphone camera 9:16 vertical 30fps'}.`;
+          } else {
+            flowPrompt = enforcePhysicsCheck
+              ? `${refTag} Scene ${i + 1} (${angle}${sc.compositionFraming ? ` | ${sc.compositionFraming}` : ''}): ${sc.visualAction || ''}${visualLockBlock ? ` - ${visualLockBlock}` : ''} - On-Screen Pop-up Text Overlay: "${popupText}" - ${physicsTokens}.`
+              : `${refTag} Scene ${i + 1} (${angle}${sc.compositionFraming ? ` | ${sc.compositionFraming}` : ''}): ${sc.visualAction || ''}${visualLockBlock ? ` - ${visualLockBlock}` : ''} - On-Screen Pop-up Text Overlay: "${popupText}" - shot on raw smartphone camera 9:16 vertical 30fps.`;
+          }
         } else {
-          const withoutExistingTags = flowPrompt.replace(/\[Image\s+\d+[^\]]*\]\s*/gi, '').trim();
-          flowPrompt = `${refTag} ${withoutExistingTags}`;
-          if (visualLockBlock && !/visual lock\s*:/i.test(flowPrompt)) {
+          let cleanedExisting = flowPrompt.replace(/\[Image\s+\d+[^\]]*\]\s*/gi, '').trim();
+          if (isConsistencyLocked) {
+            cleanedExisting = cleanedExisting.replace(/\s*-\s*On-Screen Pop-up Text Overlay:\s*["'][^"']*["']/gi, '').trim();
+          }
+          flowPrompt = `${refTag} ${cleanedExisting}`;
+          if (isConsistencyLocked && !/Consistency Lock:/i.test(flowPrompt)) {
+            flowPrompt = `${flowPrompt} - ${clipConsistencySnippet}`;
+          } else if (!isConsistencyLocked && visualLockBlock && !/visual lock\s*:/i.test(flowPrompt)) {
             flowPrompt = `${flowPrompt} - ${visualLockBlock}`;
           }
-          if (!/on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt)) {
+          if (!isConsistencyLocked && !/on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt)) {
             flowPrompt = `${flowPrompt} - On-Screen Pop-up Text Overlay: "${popupText}"`;
           }
           if (
@@ -1891,6 +1974,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
         targetAudience: resolvedData.targetAudienceSummary || params.targetAudience,
         targetDuration: params.targetDuration > 0 ? params.targetDuration : totalGeneratedDur,
         physicsConsistencyCheck: enforcePhysicsCheck,
+        consistencyLockEnabled: isConsistencyLocked,
         caption:
           resolvedData.caption ||
           formatShortCaption(
@@ -1980,6 +2064,9 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
       exactLabelText: currentProject.visualBible?.exactLabelText,
       packagingColors: currentProject.visualBible?.packagingColors,
       productShapeMaterial: currentProject.visualBible?.productShapeMaterial,
+      productMotif: currentProject.visualBible?.productMotif,
+      talentOutfit: currentProject.visualBible?.talentOutfit,
+      roomLocation: currentProject.visualBible?.roomLocation,
       productDescription: currentProject.productDescription,
       keySellingPoints: currentProject.keySellingPoints,
       videoGoal: currentProject.videoGoal || 'Auto (AI Tentukan)',
@@ -1995,6 +2082,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
       targetAudience: currentProject.targetAudience || '',
       language: 'id',
       physicsConsistencyCheck: currentProject.physicsConsistencyCheck !== false,
+      consistencyLockEnabled: currentProject.consistencyLockEnabled !== false,
     });
   };
 
@@ -2018,6 +2106,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
         scenes: currentProject.scenes,
         productName: currentProject.productName || 'Produk Unggulan',
         visualBible: currentProject.visualBible,
+        consistencyLockEnabled: currentProject.consistencyLockEnabled !== false,
         referenceImages: currentProject.visualBible ? undefined : refs,
         referenceRoles: currentProject.referenceRoles,
         persona: currentProject.persona,
@@ -2160,6 +2249,10 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
       exactLabelText: data.exactLabelText,
       packagingColors: data.packagingColors,
       productShapeMaterial: data.productShapeMaterial,
+      productMotif: data.productMotif,
+      talentOutfit: data.talentOutfit,
+      roomLocation: data.roomLocation,
+      consistencyLockEnabled: true,
       productDescription: data.productDescription,
       targetAudience: data.targetAudience,
       keySellingPoints: enrichedSellingPoints,
@@ -2179,11 +2272,17 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
 
     await handleGenerateStoryboard(params);
 
-    if (data.exactLabelText) {
+    if (data.exactLabelText || data.productMotif || data.talentOutfit || data.roomLocation) {
       updateCurrentProject((p) => ({
         ...p,
         visualBible: p.visualBible
-          ? { ...p.visualBible, exactLabelText: data.exactLabelText! }
+          ? {
+              ...p.visualBible,
+              exactLabelText: data.exactLabelText || p.visualBible.exactLabelText,
+              productMotif: data.productMotif || p.visualBible.productMotif,
+              talentOutfit: data.talentOutfit || p.visualBible.talentOutfit,
+              roomLocation: data.roomLocation || p.visualBible.roomLocation,
+            }
           : undefined,
       }));
     }
@@ -2206,16 +2305,29 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
         ? `${data.keySellingPoints}${painNote && !data.keySellingPoints.includes(data.extractedPainPoints?.[0] || '') ? painNote : ''}`
         : p.keySellingPoints;
 
-      const nextVisualBible: VisualContinuityBible | undefined = data.exactLabelText
+      const hasLockFields = Boolean(
+        data.exactLabelText ||
+          data.packagingColors ||
+          data.productShapeMaterial ||
+          data.productMotif ||
+          data.talentOutfit ||
+          data.roomLocation
+      );
+      const nextVisualBible: VisualContinuityBible | undefined = hasLockFields
         ? {
-            packagingColors: p.visualBible?.packagingColors || `Warna asli ${data.productName}`,
-            exactLabelText: data.exactLabelText,
-            productShapeMaterial: p.visualBible?.productShapeMaterial || `Bentuk kemasan ${data.productName}`,
-            talentAppearance: p.visualBible?.talentAppearance || `Talent ${data.persona || p.persona || 'Kreator'} konsisten`,
-            environmentLighting: p.visualBible?.environmentLighting || 'Single unified directional lighting',
-            negativePromptGlobal:
-              p.visualBible?.negativePromptGlobal ||
-              'no altered brand text, no gibberish label, no packaging distortion, no extra fingers',
+            packagingColors: data.packagingColors || p.visualBible?.packagingColors || `Warna asli ${data.productName}`,
+            exactLabelText: data.exactLabelText || p.visualBible?.exactLabelText || data.productName,
+            productShapeMaterial:
+              data.productShapeMaterial ||
+              p.visualBible?.productShapeMaterial ||
+              `Bentuk kemasan ${data.productName}`,
+            productMotif: data.productMotif || p.visualBible?.productMotif,
+            talentAppearance:
+              p.visualBible?.talentAppearance || `Talent ${data.persona || p.persona || 'Kreator'} konsisten`,
+            talentOutfit: data.talentOutfit || p.visualBible?.talentOutfit,
+            roomLocation: data.roomLocation || p.visualBible?.roomLocation,
+            environmentLighting: p.visualBible?.environmentLighting || 'Natural consistent indoor lighting',
+            negativePromptGlobal: p.visualBible?.negativePromptGlobal || CONSISTENCY_LOCK_NEGATIVE_TOKENS,
           }
         : p.visualBible;
 
@@ -2259,6 +2371,10 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
       exactLabelText?: string;
       packagingColors?: string;
       productShapeMaterial?: string;
+      productMotif?: string;
+      talentOutfit?: string;
+      roomLocation?: string;
+      consistencyLockEnabled?: boolean;
     }
   ) => {
     setAiGeneratorInitialInput(input);
@@ -2276,6 +2392,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
       const firstScene = p.scenes[0];
       const newScenes = [...p.scenes];
       const updatedDuration = Math.max(2, Math.min(4, Number(firstScene.duration) || 3));
+      const isLocked = p.consistencyLockEnabled !== false;
 
       const refs =
         p.referenceImages && p.referenceImages.length > 0
@@ -2296,7 +2413,13 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
       const labelLock = p.visualBible?.exactLabelText
         ? ` - Visual Lock: exact label "${p.visualBible.exactLabelText}" (${p.visualBible.packagingColors || 'match reference'})`
         : '';
-      const updatedFlowPrompt = `${computedRefTag} Scene 1 (${firstScene.cameraAngle || 'POV / Close-up'}): ${hook.visualAction}${labelLock} - On-Screen Pop-up Text Overlay: "${hook.popupText}" - strict physical laws, realistic mass inertia, biomechanical constraint adherence, natural indoor smartphone lighting, visible skin texture, shot on raw smartphone camera 9:16 vertical 30fps.`;
+      const updatedFlowPrompt = isLocked
+        ? `${computedRefTag} Scene 1 (${firstScene.cameraAngle || 'POV / Close-up'}): ${hook.visualAction} - ${buildClipConsistencyPromptSnippet(
+            { productName: p.productName || p.title, persona: p.persona, visualBible: p.visualBible },
+            0,
+            newScenes.length
+          )} - shot on raw smartphone camera 9:16 vertical 30fps.`
+        : `${computedRefTag} Scene 1 (${firstScene.cameraAngle || 'POV / Close-up'}): ${hook.visualAction}${labelLock} - On-Screen Pop-up Text Overlay: "${hook.popupText}" - strict physical laws, realistic mass inertia, biomechanical constraint adherence, natural indoor smartphone lighting, visible skin texture, shot on raw smartphone camera 9:16 vertical 30fps.`;
 
       newScenes[0] = {
         ...firstScene,
@@ -3006,6 +3129,10 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
                           exactLabelText: currentProject.visualBible?.exactLabelText,
                           packagingColors: currentProject.visualBible?.packagingColors,
                           productShapeMaterial: currentProject.visualBible?.productShapeMaterial,
+                          productMotif: currentProject.visualBible?.productMotif,
+                          talentOutfit: currentProject.visualBible?.talentOutfit,
+                          roomLocation: currentProject.visualBible?.roomLocation,
+                          consistencyLockEnabled: currentProject.consistencyLockEnabled !== false,
                         });
                         setIsAIGeneratorOpen(true);
                       }}
@@ -3146,6 +3273,10 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
                                     exactLabelText: currentProject.visualBible?.exactLabelText,
                                     packagingColors: currentProject.visualBible?.packagingColors,
                                     productShapeMaterial: currentProject.visualBible?.productShapeMaterial,
+                                    productMotif: currentProject.visualBible?.productMotif,
+                                    talentOutfit: currentProject.visualBible?.talentOutfit,
+                                    roomLocation: currentProject.visualBible?.roomLocation,
+                                    consistencyLockEnabled: currentProject.consistencyLockEnabled !== false,
                                   });
                                   setIsAIGeneratorOpen(true);
                                 }}
@@ -3157,26 +3288,78 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
                           </div>
                         );
                       })()}
-                    <button
-                      type="button"
-                      onClick={() => setIsVisualBibleOpen(!isVisualBibleOpen)}
-                      className="w-full flex items-center justify-between text-left bg-[#091220] hover:bg-[#0d192c] border border-indigo-800/50 rounded-xl px-3 py-2 transition-colors cursor-pointer"
-                    >
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <Lock className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-                        <span className="text-[11px] font-bold text-indigo-200">
-                          Visual Continuity Bible (Kunci Label, Warna, Talent &amp; Lighting)
-                        </span>
-                        <span className="text-[10px] font-mono text-cyan-300 bg-cyan-950/70 border border-cyan-800/50 px-2 py-0.5 rounded">
-                          Label: {currentProject.visualBible.exactLabelText}
-                        </span>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-[#091220] border border-indigo-800/50 rounded-xl px-3 py-2">
+                      <button
+                        type="button"
+                        onClick={() => setIsVisualBibleOpen(!isVisualBibleOpen)}
+                        className="flex-1 flex items-center justify-between text-left hover:text-white transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <Lock className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                          <span className="text-[11px] font-bold text-indigo-200">
+                            Visual Continuity Bible &amp; Consistency Lock
+                          </span>
+                          <span className="text-[10px] font-mono text-cyan-300 bg-cyan-950/70 border border-cyan-800/50 px-2 py-0.5 rounded">
+                            Label: {currentProject.visualBible.exactLabelText}
+                          </span>
+                        </div>
+                        {isVisualBibleOpen ? (
+                          <ChevronUp className="w-3.5 h-3.5 text-indigo-300 shrink-0 ml-2" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5 text-indigo-300 shrink-0 ml-2" />
+                        )}
+                      </button>
+
+                      <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextVal = currentProject.consistencyLockEnabled === false;
+                            updateCurrentProject((p) => ({
+                              ...p,
+                              consistencyLockEnabled: nextVal,
+                            }));
+                            showToast(
+                              nextVal
+                                ? '🔒 Consistency Lock diaktifkan untuk semua klip & export Google Flow.'
+                                : 'Consistency Lock dinonaktifkan sementara.'
+                            );
+                          }}
+                          className={`text-[10px] font-bold px-2 py-1 rounded-lg border transition-colors cursor-pointer flex items-center gap-1 ${
+                            currentProject.consistencyLockEnabled !== false
+                              ? 'bg-emerald-950/80 text-emerald-300 border-emerald-600/60 hover:bg-emerald-900/70'
+                              : 'bg-slate-900 text-slate-400 border-slate-700 hover:text-white'
+                          }`}
+                          title="Aktif/nonaktifkan aturan Consistency Lock agar produk, motif, outfit, dan ruangan tidak berubah antar-klip"
+                        >
+                          <Lock className="w-2.5 h-2.5" />
+                          <span>
+                            Lock: {currentProject.consistencyLockEnabled !== false ? 'ON' : 'OFF'}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const lockText = buildConsistencyLockBlock({
+                              productName: currentProject.productName,
+                              brandName: currentProject.brandName,
+                              persona: currentProject.persona,
+                              visualBible: currentProject.visualBible,
+                            });
+                            const ok = await copyToClipboard(lockText);
+                            if (ok) {
+                              showToast('🔒 Master Consistency Lock tersalin! Tempel di awal prompt video AI.');
+                            }
+                          }}
+                          className="text-[10px] font-bold px-2 py-1 rounded-lg bg-indigo-950/80 hover:bg-indigo-900 text-indigo-200 border border-indigo-700/60 transition-colors cursor-pointer flex items-center gap-1"
+                          title="Salin instruksi Master Consistency Lock lengkap (Bahasa Indonesia)"
+                        >
+                          <Copy className="w-2.5 h-2.5 text-indigo-300" />
+                          <span>Salin Master Consistency Lock</span>
+                        </button>
                       </div>
-                      {isVisualBibleOpen ? (
-                        <ChevronUp className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
-                      ) : (
-                        <ChevronDown className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
-                      )}
-                    </button>
+                    </div>
 
                     {isVisualBibleOpen && (
                       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 bg-[#080e1a] border border-indigo-900/40 rounded-xl p-2.5">
@@ -3192,8 +3375,20 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
                           />
                         </div>
                         <div>
+                          <label className="block text-[9px] font-bold text-emerald-300 uppercase mb-0.5">
+                            Motif Produk Terkunci (Anti-Geser/Hilang)
+                          </label>
+                          <input
+                            type="text"
+                            value={currentProject.visualBible.productMotif || ''}
+                            onChange={(e) => handleUpdateVisualBible('productMotif', e.target.value)}
+                            placeholder="Contoh: kelinci putih bermata tertutup, pipi pink, kaki kuning, tanpa hati"
+                            className="w-full bg-[#0d1525] border border-emerald-900/50 focus:border-emerald-400 rounded-lg px-2 py-1 text-[11px] text-white placeholder-slate-600 outline-none"
+                          />
+                        </div>
+                        <div>
                           <label className="block text-[9px] font-bold text-indigo-300 uppercase mb-0.5">
-                            Warna Kemasan
+                            Warna Produk / Kemasan Persis
                           </label>
                           <input
                             type="text"
@@ -3204,7 +3399,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
                         </div>
                         <div>
                           <label className="block text-[9px] font-bold text-indigo-300 uppercase mb-0.5">
-                            Bentuk &amp; Material
+                            Bentuk, Jahitan &amp; Material
                           </label>
                           <input
                             type="text"
@@ -3215,7 +3410,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
                         </div>
                         <div>
                           <label className="block text-[9px] font-bold text-indigo-300 uppercase mb-0.5">
-                            Konsistensi Talent / Tangan
+                            Konsistensi Talent / Wajah / Tangan
                           </label>
                           <input
                             type="text"
@@ -3225,8 +3420,32 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
                           />
                         </div>
                         <div>
+                          <label className="block text-[9px] font-bold text-emerald-300 uppercase mb-0.5">
+                            Outfit Talent Terkunci (Semua Klip)
+                          </label>
+                          <input
+                            type="text"
+                            value={currentProject.visualBible.talentOutfit || ''}
+                            onChange={(e) => handleUpdateVisualBible('talentOutfit', e.target.value)}
+                            placeholder="Contoh: kaos putih polos, kerudung pashmina cream"
+                            className="w-full bg-[#0d1525] border border-emerald-900/50 focus:border-emerald-400 rounded-lg px-2 py-1 text-[11px] text-white placeholder-slate-600 outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[9px] font-bold text-emerald-300 uppercase mb-0.5">
+                            Lokasi Ruangan Terkunci (Latar &amp; Benda)
+                          </label>
+                          <input
+                            type="text"
+                            value={currentProject.visualBible.roomLocation || ''}
+                            onChange={(e) => handleUpdateVisualBible('roomLocation', e.target.value)}
+                            placeholder="Contoh: kamar tidur bernuansa cream, tirai kiri, rak putih di belakang"
+                            className="w-full bg-[#0d1525] border border-emerald-900/50 focus:border-emerald-400 rounded-lg px-2 py-1 text-[11px] text-white placeholder-slate-600 outline-none"
+                          />
+                        </div>
+                        <div>
                           <label className="block text-[9px] font-bold text-indigo-300 uppercase mb-0.5">
-                            Pencahayaan &amp; Lokasi Tunggal
+                            Pencahayaan Natural Konsisten
                           </label>
                           <input
                             type="text"
@@ -3676,6 +3895,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
                           }
                           referenceRoles={currentProject.referenceRoles}
                           visualBible={currentProject.visualBible}
+                          consistencyLockEnabled={currentProject.consistencyLockEnabled !== false}
                           onUpdate={handleUpdateScene}
                           onDelete={() => handleDeleteScene(scene.id)}
                           onDuplicate={() => handleDuplicateScene(scene)}
@@ -3909,6 +4129,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
           }
           referenceRoles={currentProject.referenceRoles}
           visualBible={currentProject.visualBible}
+          consistencyLockEnabled={currentProject.consistencyLockEnabled !== false}
           caption={currentProject.caption}
           scenes={currentProject.scenes}
           hookVariants={currentProject.hookVariants}

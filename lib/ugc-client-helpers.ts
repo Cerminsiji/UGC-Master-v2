@@ -8,6 +8,11 @@ import {
   inferProductBrandOrCollection,
   extractPainPointsFromText,
 } from './link-extractor';
+import {
+  buildClipConsistencyPromptSnippet,
+  CONSISTENCY_LOCK_NEGATIVE_TOKENS,
+} from './consistency-lock';
+export * from './consistency-lock';
 
 export const REFERENCE_ROLE_OPTIONS: Array<{
   value: ReferenceRole;
@@ -1203,6 +1208,10 @@ export interface AdaptiveCreativeOptions {
   exactLabelText?: string;
   packagingColors?: string;
   productShapeMaterial?: string;
+  productMotif?: string;
+  talentOutfit?: string;
+  roomLocation?: string;
+  consistencyLockEnabled?: boolean;
 }
 
 export function resolveAdaptiveCreativeMetrics(params: {
@@ -1358,9 +1367,10 @@ export function generateRichFallback(
   });
 
   const shortUpper = safeName.toUpperCase().slice(0, 22);
+  const enforceConsistencyLock = adaptiveOptions.consistencyLockEnabled !== false;
   const lockColorsText =
     adaptiveOptions.packagingColors?.trim() ||
-    `exact colors, metallic accents & surface finish of ${safeName} strictly matching attached reference image`;
+    `exact colors, metallic accents & surface finish of ${safeName} strictly matching attached reference image (never brighter, darker, or shifted)`;
   const lockLabelText =
     adaptiveOptions.exactLabelText?.trim() ||
     (adaptiveOptions.brandName ? `${adaptiveOptions.brandName} ${safeName}` : safeName);
@@ -1368,7 +1378,18 @@ export function generateRichFallback(
     adaptiveOptions.productShapeMaterial?.trim() ||
     (adaptiveOptions.productDescription?.trim()
       ? `${adaptiveOptions.productDescription.trim()} strictly matching attached reference image`
-      : `exact physical body silhouette, buttons/controls, display & proportions of ${safeName} from attached reference image`);
+      : `exact physical body silhouette, stitching/collar/sleeves/buttons/controls & proportions of ${safeName} from attached reference image`);
+  const lockMotifText =
+    adaptiveOptions.productMotif?.trim() ||
+    `motif utama ${safeName} persis seperti gambar referensi (posisi & ukuran tetap, tanpa menambah/mengubah motif baru)`;
+  const lockOutfitText =
+    adaptiveOptions.talentOutfit?.trim() ||
+    (isHandsOnly
+      ? 'hanya tangan normal 5 jari dengan lengan outfit tetap konsisten di semua klip'
+      : `outfit talent sama persis seperti referensi di semua klip`);
+  const lockRoomText =
+    adaptiveOptions.roomLocation?.trim() ||
+    'ruangan yang sama persis antar-klip: latar, furnitur, warna dinding, dan pencahayaan natural konsisten';
 
   const detailActionLine = isFanProduct
     ? `Sorotan makro memperlihatkan detail bodi, tombol kontrol, layar/gril kepala, dan logo persis pada ${safeName} sesuai gambar referensi tanpa mengubah bentuk atau warna, dengan genggaman tangan solid dan bayangan jatuh konsisten.`
@@ -1799,19 +1820,45 @@ export function generateRichFallback(
     const refTag = formatReferenceTagsForScene(referencedImageIndexes, referenceRoles, safeName);
 
     let flowPrompt = sc.googleFlowPrompt || '';
-    const defaultNegPrompt =
-      'no altered brand text, no distorted logo or label typography, no extra fingers, no clipping hands, no floating object, no sudden lighting shift, no morphing';
-    const visualLockBlock = `Visual Lock: exact shape & details (${lockShapeText}), exact colors & accents (${lockColorsText}), exact printed label/mark "${lockLabelText}"`;
+    const defaultNegPrompt = enforceConsistencyLock
+      ? CONSISTENCY_LOCK_NEGATIVE_TOKENS
+      : 'no altered brand text, no distorted logo or label typography, no extra fingers, no clipping hands, no floating object, no sudden lighting shift, no morphing';
+    const visualLockBlock = enforceConsistencyLock
+      ? buildClipConsistencyPromptSnippet(
+          {
+            productName: safeName,
+            brandName: adaptiveOptions.brandName,
+            persona: adaptiveOptions.persona,
+            productMotif: lockMotifText,
+            packagingColors: lockColorsText,
+            productShapeMaterial: lockShapeText,
+            exactLabelText: lockLabelText,
+            talentOutfit: lockOutfitText,
+            roomLocation: lockRoomText,
+            isHandsOnly,
+          },
+          i,
+          selectedBase.length
+        )
+      : `Visual Lock: exact shape & details (${lockShapeText}), exact colors & accents (${lockColorsText}), exact printed label/mark "${lockLabelText}"`;
 
     if (!flowPrompt) {
-      flowPrompt = `${refTag} Scene ${i + 1} (${angle}, ${compositionFraming}): ${sc.visualAction} - ${visualLockBlock} - On-Screen Pop-up Text Overlay: "${popupText}" - ${physicsTokens}, ${defaultNegPrompt}.`;
+      flowPrompt = enforceConsistencyLock
+        ? `${refTag} Clip ${i + 1} (${angle}, ${compositionFraming}): ${sc.visualAction}. ${visualLockBlock}. ${physicsTokens}.`
+        : `${refTag} Scene ${i + 1} (${angle}, ${compositionFraming}): ${sc.visualAction} - ${visualLockBlock} - On-Screen Pop-up Text Overlay: "${popupText}" - ${physicsTokens}, ${defaultNegPrompt}.`;
     } else {
-      const withoutExistingTags = flowPrompt.replace(/\[Image\s+\d+[^\]]*\]\s*/gi, '').trim();
-      flowPrompt = `${refTag} ${withoutExistingTags}`;
-      if (!/visual lock\s*:/i.test(flowPrompt)) {
+      let cleanedFlow = flowPrompt.replace(/\[Image\s+\d+[^\]]*\]\s*/gi, '').trim();
+      if (enforceConsistencyLock) {
+        cleanedFlow = cleanedFlow
+          .replace(/\s*[-|•]?\s*On-Screen Pop-up Text Overlay:\s*["'][^"']*["']/gi, '')
+          .replace(/\s*[-|•]?\s*Text Overlay:\s*["'][^"']*["']/gi, '')
+          .trim();
+      }
+      flowPrompt = `${refTag} ${cleanedFlow}`;
+      if (!/consistency lock\s*:|visual lock\s*:/i.test(flowPrompt)) {
         flowPrompt = `${flowPrompt} - ${visualLockBlock}`;
       }
-      if (!/on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt)) {
+      if (!enforceConsistencyLock && !/on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt)) {
         flowPrompt = `${flowPrompt} - On-Screen Pop-up Text Overlay: "${popupText}"`;
       }
       if (
@@ -1832,10 +1879,10 @@ export function generateRichFallback(
 
     const transitionBridge =
       i === 0
-        ? `Mulai dengan pengenalan ${safeName} → akhiri dengan transisi mengarah ke adegan detail berikutnya.`
+        ? `Klip pembuka dari gambar referensi (${safeName}) → lanjutkan pose & posisi secara perlahan ke Klip 2 tanpa mengganti desain produk.`
         : i === selectedBase.length - 1
-        ? `Lanjutkan pose akhir adegan ${i} (produk di tangan) → tutup dengan gestur menunjuk ${cartName} sambil mempertahankan posisi produk stabil.`
-        : `Sambung mulus dari pose akhir adegan ${i} dengan pencahayaan searah sama → akhiri pada posisi produk siap untuk adegan ${i + 2}.`;
+        ? `Kelanjutan langsung frame terakhir Klip ${i}: pertahankan posisi talent, tangan 5 jari, produk & ruangan tetap stabil tanpa memulai ulang adegan.`
+        : `Kelanjutan langsung frame terakhir Klip ${i}: gerakkan kamera perlahan dari posisi sebelumnya (tanpa cut ekstrem) menuju Klip ${i + 2}.`;
 
     return {
       ...sc,
@@ -1857,12 +1904,14 @@ export function generateRichFallback(
     packagingColors: lockColorsText,
     exactLabelText: lockLabelText,
     productShapeMaterial: lockShapeText,
+    productMotif: lockMotifText,
     talentAppearance: isHandsOnly
-      ? 'Faceless (hanya tangan rapi dengan 5 jari anatomis proporsional)'
-      : `Talent persona ${adaptiveOptions.persona || 'kreator'} konsisten wajah, gaya rambut/hijab, dan outfit dari awal hingga akhir`,
-    environmentLighting: 'Single unified 45° directional window/softbox light, warm natural ambient occlusion, matching cast shadows',
-    negativePromptGlobal:
-      'no altered brand text, no gibberish label, no different product color or silhouette, no missing buttons or display, no extra fingers, no clipping, no floating zero-G motion, no lighting jump',
+      ? 'Faceless (hanya tangan normal 5 jari proporsional, tanpa wajah)'
+      : `Talent persona ${adaptiveOptions.persona || 'kreator'} orang yang sama persis di seluruh klip (wajah, mata, hidung, bibir, kulit, usia, rambut/hijab, ekspresi dasar konsisten)`,
+    talentOutfit: lockOutfitText,
+    roomLocation: lockRoomText,
+    environmentLighting: 'Single unified natural indoor smartphone lighting, consistent window ambient occlusion, no sudden brightness or color shifts',
+    negativePromptGlobal: CONSISTENCY_LOCK_NEGATIVE_TOKENS,
   };
 
   const creativeDirection: CreativeDirection = {
@@ -1886,6 +1935,7 @@ export function generateRichFallback(
     caption: formatShortCaption(safeName, category, safeUSP, platform, tone),
     creativeDirection,
     visualBible,
+    consistencyLockEnabled: enforceConsistencyLock,
     scenes,
   };
 }

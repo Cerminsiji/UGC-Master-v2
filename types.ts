@@ -4,7 +4,10 @@ export interface VisualContinuityBible {
   packagingColors: string;
   exactLabelText: string;
   productShapeMaterial: string;
+  productMotif?: string;
   talentAppearance: string;
+  talentOutfit?: string;
+  roomLocation?: string;
   environmentLighting: string;
   negativePromptGlobal: string;
 }
@@ -172,6 +175,7 @@ export interface StoryboardProject {
   targetDuration?: number; // Target durasi video (detik)
   caption?: string; // Auto caption & hashtags (max 150 chars)
   physicsConsistencyCheck?: boolean;
+  consistencyLockEnabled?: boolean;
   scenes: Scene[];
   hookVariants?: HookVariant[];
   shotList?: ShotItem[];
@@ -190,6 +194,9 @@ export interface AIGenerateParams {
   exactLabelText?: string;
   packagingColors?: string;
   productShapeMaterial?: string;
+  productMotif?: string;
+  talentOutfit?: string;
+  roomLocation?: string;
   productDescription?: string;
   targetAudience?: string;
   keySellingPoints?: string;
@@ -207,6 +214,7 @@ export interface AIGenerateParams {
   targetPlatform: string;
   language: 'id' | 'en';
   physicsConsistencyCheck?: boolean;
+  consistencyLockEnabled?: boolean;
 }
 
 export interface AutoDetectResult {
@@ -219,6 +227,9 @@ export interface AutoDetectResult {
   exactLabelText?: string;
   packagingColors?: string;
   productShapeMaterial?: string;
+  productMotif?: string;
+  talentOutfit?: string;
+  roomLocation?: string;
   extractedPainPoints?: string[];
   category: string;
   productDescription: string;

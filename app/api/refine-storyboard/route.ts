@@ -22,6 +22,11 @@ import {
   sanitizeClicheSceneOne,
   ensureVariedStoryboardScenes,
 } from '@/lib/gemini-ugc';
+import {
+  buildConsistencyLockBlock,
+  buildClipConsistencyPromptSnippet,
+  CONSISTENCY_LOCK_NEGATIVE_TOKENS,
+} from '@/lib/consistency-lock';
 
 export async function POST(req: NextRequest) {
   try {
@@ -57,6 +62,7 @@ export async function POST(req: NextRequest) {
     const isShopee = platform.toLowerCase().includes('shopee');
     const isTikTok = platform.toLowerCase().includes('tiktok');
     const enforcePhysics = project.physicsConsistencyCheck !== false;
+    const enforceConsistencyLock = project.consistencyLockEnabled !== false;
 
     const allReferenceImages: string[] =
       Array.isArray(project.referenceImages) && project.referenceImages.length > 0
@@ -82,22 +88,31 @@ export async function POST(req: NextRequest) {
     const lockedVisualBible: VisualContinuityBible = {
       packagingColors:
         project.visualBible?.packagingColors?.trim() ||
-        `Warna & aksen kemasan asli ${productName} sesuai foto referensi terlampir`,
+        `Warna asli ${productName} sesuai foto referensi terlampir`,
       exactLabelText:
         project.visualBible?.exactLabelText?.trim() ||
         (brandName ? `${brandName} ${productName}` : productName),
       productShapeMaterial:
         project.visualBible?.productShapeMaterial?.trim() ||
-        `Bentuk fisik, tutup, dan material kemasan asli ${productName}`,
+        `Bentuk fisik, bahan, jahitan, kerah, lengan, kancing, dan detail asli ${productName}`,
+      productMotif:
+        project.visualBible?.productMotif?.trim() ||
+        `Motif utama ${productName} tetap persis seperti foto referensi (tanpa menambah/mengubah motif)`,
       talentAppearance:
         project.visualBible?.talentAppearance?.trim() ||
-        `Talent persona ${project.persona || 'kreator'} konsisten dari awal hingga akhir`,
+        `Talent persona ${project.persona || 'kreator'} orang yang sama persis dari awal hingga akhir`,
+      talentOutfit:
+        project.visualBible?.talentOutfit?.trim() ||
+        `Outfit talent konsisten sama persis di seluruh klip`,
+      roomLocation:
+        project.visualBible?.roomLocation?.trim() ||
+        `Ruangan yang sama persis antar-klip (latar, furnitur, warna dinding konsisten)`,
       environmentLighting:
         project.visualBible?.environmentLighting?.trim() ||
-        'Single unified 45° directional window/softbox light with matching cast shadows',
+        'Single unified natural indoor smartphone lighting with matching cast shadows',
       negativePromptGlobal:
         project.visualBible?.negativePromptGlobal?.trim() ||
-        'no altered brand text, no gibberish label, no packaging distortion, no extra fingers, no clipping, no floating zero-G motion, no lighting jump',
+        CONSISTENCY_LOCK_NEGATIVE_TOKENS,
     };
 
     const isHandsOnly =
@@ -130,16 +145,27 @@ export async function POST(req: NextRequest) {
 
     const ctaRule = `Platform target adalah ${platform}: gunakan CTA checkout universal lintas platform seperti "Klik keranjang di bawah", "Cek keranjang / link sekarang", atau "Amankan di keranjang", tanpa memaksakan warna keranjang tertentu (oren/kuning) kecuali diminta khusus di instruksi.`;
 
+    const consistencyLockBlock = enforceConsistencyLock
+      ? `\n${buildConsistencyLockBlock({
+          productName,
+          brandName,
+          persona: project.persona,
+          visualBible: lockedVisualBible,
+          isHandsOnly: Boolean(isHandsOnly),
+        })}\n`
+      : '';
+
     const prompt = `Kamu adalah Senior UGC Creative Director & Script Doctor.
 Tugasmu melakukan **AI REFINEMENT** terhadap storyboard di bawah ini berdasarkan instruksi spesifik pengguna.
 
 === ATURAN MUTLAK PENGUNCI IDENTITAS & REFERENSI VISUAL (WAJIB DIPATUHI 100%) ===
-1. IDENTITAS PRODUK TERKUNCI: Nama Produk "${productName}"${brandName ? `, Brand "${brandName}"` : ''}, serta \`exactLabelText\` ("${lockedVisualBible.exactLabelText}"), \`packagingColors\` ("${lockedVisualBible.packagingColors}"), dan \`productShapeMaterial\` ("${lockedVisualBible.productShapeMaterial}") TIDAK BOLEH diubah menjadi produk/merek lain!
-2. MAKSUD REFERENSI VISUAL TERKUNCI: Peran dan konten dari ${totalRefCount} Gambar Referensi terlampir harus tetap menjadi jangkar visual di setiap adegan:
+1. IDENTITAS PRODUK TERKUNCI: Nama Produk "${productName}"${brandName ? `, Brand "${brandName}"` : ''}, \`exactLabelText\` ("${lockedVisualBible.exactLabelText}"), \`packagingColors\` ("${lockedVisualBible.packagingColors}"), \`productShapeMaterial\` ("${lockedVisualBible.productShapeMaterial}"), dan \`productMotif\` ("${lockedVisualBible.productMotif}") TIDAK BOLEH diubah!
+2. IDENTITAS TALENT & RUANGAN TERKUNCI: \`talentAppearance\` ("${lockedVisualBible.talentAppearance}"), \`talentOutfit\` ("${lockedVisualBible.talentOutfit}"), \`roomLocation\` ("${lockedVisualBible.roomLocation}") TIDAK BOLEH berganti!
+3. MAKSUD REFERENSI VISUAL TERKUNCI: Peran dan konten dari ${totalRefCount} Gambar Referensi terlampir harus tetap menjadi jangkar visual di setiap adegan:
 ${referenceInventoryLines}
    - Pertahankan kecocokan \`referencedImageIndexes\` (1-based, antara 1 sampai ${totalRefCount}) sesuai perannya.
-   - Jangan mengubah maksud visual dari foto referensi yang dilampirkan (misal jika foto referensi memperlihatkan produk/talent/lokasi tertentu, pertahankan subjek & suasananya).
-${isHandsOnly ? '3. MODE FACELESS HANDS-ONLY AKTIF: Tetap 100% hanya tangan & produk, dilarang memunculkan wajah talent.' : ''}
+${isHandsOnly ? '4. MODE FACELESS HANDS-ONLY AKTIF: Tetap 100% hanya tangan & produk, dilarang memunculkan wajah talent.' : ''}
+${consistencyLockBlock}
 
 === KONTEKS PROJECT SAAT INI ===
 - Judul: "${project.title}"
@@ -161,10 +187,10 @@ ${JSON.stringify(currentScenesCompact, null, 2)}
 
 === ATURAN KUALITAS HASIL REFINEMENT ===
 1. Terapkan instruksi pengguna secara cerdas dan kreatif, tingkatkan kualitas keseluruhan storyboard agar lebih realistis, konsisten antar-adegan, dan siap dijadikan prompt video AI.
-2. Kamu boleh menyesuaikan jumlah adegan (antara 3–8 adegan) maupun durasi tiap adegan BILA instruksi pengguna memintanya atau demi ritme yang lebih baik; jika instruksi tidak meminta perubahan struktur jumlah adegan, pertahankan alur yang solid dan tingkatkan ketajaman tiap adegan.
+2. Satu klip hanya berisi SATU aksi sederhana + SATU perpindahan kamera perlahan dan melanjutkan frame terakhir klip sebelumnya.
 3. Jangan gunakan kalimat klise "Stop scrolling", "Jangan skip dulu", atau "3 alasan" di Adegan 1.
-4. Setiap \`googleFlowPrompt\` wajib memuat tag \`[Image X (Peran): ${productName}]\`, komposisi framing 9:16, Visual Lock (${lockedVisualBible.exactLabelText}, ${lockedVisualBible.packagingColors}), On-Screen Pop-up Text Overlay, pencahayaan tunggal konsisten, dan realisme raw smartphone 30fps${enforcePhysics ? ' beserta "realistic mass inertia" dan "biomechanical constraint adherence"' : ''}.
-5. Isi \`refinementSummary\` dalam Bahasa Indonesia yang ringkas dan jelas (menjelaskan apa saja yang ditingkatkan sambil mengonfirmasi identitas produk & referensi visual tetap terkunci).
+4. Setiap \`googleFlowPrompt\` wajib memuat tag \`[Image X (Peran): ${productName}]\`, komposisi framing 9:16, Consistency Lock / Visual Lock, pencahayaan tunggal konsisten, dan realisme raw smartphone 30fps${enforcePhysics ? ' beserta "realistic mass inertia" dan "biomechanical constraint adherence"' : ''}. ${enforceConsistencyLock ? 'DILARANG menyuruh AI video merender teks overlay, stiker, harga, layar HP, aplikasi marketplace, tombol, atau UI di dalam `googleFlowPrompt`.' : ''}
+5. Isi \`refinementSummary\` dalam Bahasa Indonesia yang ringkas dan jelas (menjelaskan apa saja yang ditingkatkan sambil mengonfirmasi identitas produk, motif, talent & referensi visual tetap terkunci).
 6. Caption maksimal 150 karakter termasuk hashtag relevan.`;
 
     const config = {
@@ -212,7 +238,10 @@ ${JSON.stringify(currentScenesCompact, null, 2)}
               packagingColors: { type: Type.STRING },
               exactLabelText: { type: Type.STRING },
               productShapeMaterial: { type: Type.STRING },
+              productMotif: { type: Type.STRING },
               talentAppearance: { type: Type.STRING },
+              talentOutfit: { type: Type.STRING },
+              roomLocation: { type: Type.STRING },
               environmentLighting: { type: Type.STRING },
               negativePromptGlobal: { type: Type.STRING },
             },
@@ -220,7 +249,10 @@ ${JSON.stringify(currentScenesCompact, null, 2)}
               'packagingColors',
               'exactLabelText',
               'productShapeMaterial',
+              'productMotif',
               'talentAppearance',
+              'talentOutfit',
+              'roomLocation',
               'environmentLighting',
               'negativePromptGlobal',
             ],
@@ -300,17 +332,20 @@ ${JSON.stringify(currentScenesCompact, null, 2)}
       packagingColors: lockedVisualBible.packagingColors || vbOut.packagingColors || '',
       exactLabelText: lockedVisualBible.exactLabelText || vbOut.exactLabelText || productName,
       productShapeMaterial: lockedVisualBible.productShapeMaterial || vbOut.productShapeMaterial || '',
+      productMotif: lockedVisualBible.productMotif || vbOut.productMotif || '',
       talentAppearance:
         typeof vbOut.talentAppearance === 'string' && vbOut.talentAppearance.trim()
           ? vbOut.talentAppearance.trim()
           : lockedVisualBible.talentAppearance,
+      talentOutfit: lockedVisualBible.talentOutfit || vbOut.talentOutfit || '',
+      roomLocation: lockedVisualBible.roomLocation || vbOut.roomLocation || '',
       environmentLighting:
         typeof vbOut.environmentLighting === 'string' && vbOut.environmentLighting.trim()
           ? vbOut.environmentLighting.trim()
           : lockedVisualBible.environmentLighting,
       negativePromptGlobal:
         typeof vbOut.negativePromptGlobal === 'string' && vbOut.negativePromptGlobal.trim()
-          ? vbOut.negativePromptGlobal.trim()
+          ? `${vbOut.negativePromptGlobal.trim()}, ${CONSISTENCY_LOCK_NEGATIVE_TOKENS}`
           : lockedVisualBible.negativePromptGlobal,
     };
 
@@ -355,21 +390,41 @@ ${JSON.stringify(currentScenesCompact, null, 2)}
       const popupText = String(sc.popupText || existingScene?.popupText || 'BUKTI NYATA ✨').trim();
       const visualAction = String(sc.visualAction || existingScene?.visualAction || '').trim();
 
-      const visualLockBlock = `Visual Lock: exact shape & details (${finalVisualBible.productShapeMaterial}), exact colors & accents (${finalVisualBible.packagingColors}), exact printed label/mark "${finalVisualBible.exactLabelText}", lighting (${finalVisualBible.environmentLighting})`;
+      const visualLockBlock = enforceConsistencyLock
+        ? buildClipConsistencyPromptSnippet(
+            {
+              productName,
+              brandName,
+              persona: project.persona,
+              visualBible: finalVisualBible,
+              isHandsOnly: Boolean(isHandsOnly),
+            },
+            idx,
+            sanitized.length
+          )
+        : `Visual Lock: exact shape & details (${finalVisualBible.productShapeMaterial}), exact colors & accents (${finalVisualBible.packagingColors}), exact printed label/mark "${finalVisualBible.exactLabelText}", lighting (${finalVisualBible.environmentLighting})`;
 
       let flowPrompt = String(sc.googleFlowPrompt || '').trim();
       if (!flowPrompt) {
-        flowPrompt = `${refTag} Scene ${idx + 1} (${angle} | ${compositionFraming}): ${visualAction} - ${visualLockBlock} - On-Screen Pop-up Text Overlay: "${popupText}" - ${physicsTokens}.`;
+        flowPrompt = enforceConsistencyLock
+          ? `${refTag} Clip ${idx + 1} (${angle} | ${compositionFraming}): ${visualAction}. ${visualLockBlock}. ${physicsTokens}.`
+          : `${refTag} Scene ${idx + 1} (${angle} | ${compositionFraming}): ${visualAction} - ${visualLockBlock} - On-Screen Pop-up Text Overlay: "${popupText}" - ${physicsTokens}.`;
       } else {
         if (/\[Image\s+\d+[^\]]*\]/i.test(flowPrompt)) {
           flowPrompt = flowPrompt.replace(/(?:\[Image\s+\d+[^\]]*\]\s*)+/i, `${refTag} `);
         } else {
           flowPrompt = `${refTag} ${flowPrompt}`;
         }
-        if (!/visual lock\s*:/i.test(flowPrompt)) {
+        if (enforceConsistencyLock) {
+          flowPrompt = flowPrompt
+            .replace(/\s*[-|•]?\s*On-Screen Pop-up Text Overlay:\s*["'][^"']*["']/gi, '')
+            .replace(/\s*[-|•]?\s*Text Overlay:\s*["'][^"']*["']/gi, '')
+            .trim();
+        }
+        if (!/consistency lock\s*:|visual lock\s*:/i.test(flowPrompt)) {
           flowPrompt = `${flowPrompt} - ${visualLockBlock}`;
         }
-        if (!/on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt)) {
+        if (!enforceConsistencyLock && !/on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt)) {
           flowPrompt = `${flowPrompt} - On-Screen Pop-up Text Overlay: "${popupText}"`;
         }
         if (

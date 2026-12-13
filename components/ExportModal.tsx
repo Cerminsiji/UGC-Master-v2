@@ -15,7 +15,8 @@ import {
   Video,
   Film,
   Wand2,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Lock,
 } from 'lucide-react';
 import { Scene, HookVariant, ReferenceRole, VisualContinuityBible } from '../types';
 import { copyToClipboard, formatDuration, postJsonWithRetry } from '../utils/helpers';
@@ -24,6 +25,8 @@ import {
   getReferenceRoleLabel,
   POPULAR_SHOPEE_HASHTAGS,
   toggleHashtagInCaption,
+  buildConsistencyLockBlock,
+  CONSISTENCY_LOCK_NEGATIVE_TOKENS,
 } from '../lib/ugc-client-helpers';
 
 interface ExportModalProps {
@@ -39,6 +42,7 @@ interface ExportModalProps {
   referenceImages?: string[];
   referenceRoles?: ReferenceRole[];
   visualBible?: VisualContinuityBible;
+  consistencyLockEnabled?: boolean;
   caption?: string;
   scenes: Scene[];
   hookVariants?: HookVariant[];
@@ -59,6 +63,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   referenceImages = [],
   referenceRoles = [],
   visualBible,
+  consistencyLockEnabled = true,
   caption: initialCaption,
   scenes,
   hookVariants,
@@ -86,6 +91,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [uploadError, setUploadError] = useState<string | null>(null);
 
   if (!isOpen) return null;
+
+  const isConsistencyLocked = consistencyLockEnabled !== false;
+  const masterLockBlock = buildConsistencyLockBlock({
+    productName: productName || title,
+    visualBible,
+  });
 
   const totalDuration = scenes.reduce((sum, sc) => sum + (Number(sc.duration) || 0), 0);
   const allRefs =
@@ -224,19 +235,26 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     if (visualBible) {
       output += `Visual Continuity Bible:\n`;
       output += `  • Exact Label Lock: ${visualBible.exactLabelText}\n`;
+      if (visualBible.productMotif) output += `  • Product Motif Lock: ${visualBible.productMotif}\n`;
       output += `  • Packaging Colors: ${visualBible.packagingColors}\n`;
       output += `  • Talent Consistency: ${visualBible.talentAppearance}\n`;
+      if (visualBible.talentOutfit) output += `  • Talent Outfit Lock: ${visualBible.talentOutfit}\n`;
+      if (visualBible.roomLocation) output += `  • Room Location Lock: ${visualBible.roomLocation}\n`;
       output += `  • Location & Lighting: ${visualBible.environmentLighting}\n`;
     }
     output += `Panduan: Unggah referensi image produk ke Google Flow / Veo / AI Video generator sesuai Attach Guide tiap adegan.\n`;
     output += `--------------------------------------------------------\n\n`;
+    if (isConsistencyLocked) {
+      output += `${masterLockBlock}\n\n`;
+      output += `--------------------------------------------------------\n\n`;
+    }
 
     scenes.forEach((sc, i) => {
-      const pureVisual = isPureVisualMotionScene(sc);
+      const pureVisual = isPureVisualMotionScene(sc) || isConsistencyLocked;
       const attachList = getSceneAttachGuide(sc, i);
       const popupText = sc.popupText && sc.popupText.trim() && sc.popupText.trim() !== '-'
         ? sc.popupText.trim()
-        : pureVisual
+        : isPureVisualMotionScene(sc)
         ? ''
         : (() => {
             const match = sc.googleFlowPrompt?.match(/On-Screen Pop-up Text Overlay:\s*["']?([^"'\-\}\]]+)["']?/i);
@@ -250,13 +268,17 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           ? formatReferenceTagsForScene(sc.referencedImageIndexes || [1], referenceRoles, productName || title)
           : `[Image 1 Reference: ${title}]`;
         flowPrompt = pureVisual
-          ? `${refTag} Scene ${i + 1} (${sc.cameraAngle || 'Medium Shot'}): ${sc.visualAction} - no floating text, no on-screen text overlay, no voiceover dialogue, shot on raw smartphone camera 9:16 vertical 30fps.`
+          ? `${refTag} Scene ${i + 1} (${sc.cameraAngle || 'Medium Shot'}): ${sc.visualAction} - Zero AI-generated overlay text, zero invented labels or UI buttons, follow physical product & talent in reference image, shot on raw smartphone camera 9:16 vertical 30fps.`
           : `${refTag} Scene ${i + 1} (${sc.cameraAngle || 'Medium Shot'}): ${sc.visualAction} - On-Screen Pop-up Text Overlay: "${popupText}" - Follow physical packaging in reference image, shot on raw smartphone camera 9:16 vertical 30fps.`;
       } else if (!pureVisual && !/on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt)) {
         flowPrompt = `${flowPrompt} - On-Screen Pop-up Text Overlay: "${popupText}"`;
       }
 
-      const negPrompt = (sc.negativePrompt || visualBible?.negativePromptGlobal || '').trim();
+      const negPrompt = (
+        sc.negativePrompt ||
+        visualBible?.negativePromptGlobal ||
+        (isConsistencyLocked ? CONSISTENCY_LOCK_NEGATIVE_TOKENS : '')
+      ).trim();
 
       output += `=== ADEGAN ${i + 1} (${sc.duration}s | ${sc.cameraAngle || 'Shot'}) ===\n`;
       if (attachList.length > 0) {
@@ -270,7 +292,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       if (negPrompt) {
         output += `Negative Prompt: ${negPrompt}\n`;
       }
-      output += `Teks Pop-up Layar: ${popupText ? `"${popupText}"` : '(Tanpa Floating Text)'}\n`;
+      output += `Teks Pop-up Layar (CapCut Overlay): ${popupText ? `"${popupText}"` : '(Tanpa Floating Text)'}\n`;
       output += `Kepatuhan Referensi Image: ${sc.imageReferenceNote || 'Pastikan Produk sesuai Gambar referensi yang sudah di attached'}\n`;
       output += `Dialog VO: ${sc.dialogVO ? `"${sc.dialogVO}"` : '(Tanpa Voice Over)'}\n`;
       output += `SFX: ${sc.soundEffect || '-'}\n\n`;
@@ -288,12 +310,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         referenceCount: allRefs.length,
         referenceRoles,
         visualBible,
+        consistencyLockEnabled: isConsistencyLocked,
+        consistencyLockBlock: isConsistencyLocked ? masterLockBlock : undefined,
         totalDuration,
         googleFlowPipeline: scenes.map((sc, i) => {
-          const pureVisual = isPureVisualMotionScene(sc);
+          const pureVisual = isPureVisualMotionScene(sc) || isConsistencyLocked;
           const popupText = sc.popupText && sc.popupText.trim() && sc.popupText.trim() !== '-'
             ? sc.popupText.trim()
-            : pureVisual
+            : isPureVisualMotionScene(sc)
             ? ''
             : (() => {
                 const match = sc.googleFlowPrompt?.match(/On-Screen Pop-up Text Overlay:\s*["']?([^"'\-\}\]]+)["']?/i);
@@ -304,7 +328,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           let flowPrompt = sc.googleFlowPrompt && sc.googleFlowPrompt.trim() ? sc.googleFlowPrompt.trim() : '';
           if (!flowPrompt) {
             flowPrompt = pureVisual
-              ? `[Image 1 Reference: ${title}] Scene ${i + 1} (${sc.cameraAngle || 'Medium Shot'}): ${sc.visualAction} - no floating text, no on-screen text overlay, no voiceover dialogue, shot on raw smartphone camera 9:16 vertical 30fps.`
+              ? `[Image 1 Reference: ${title}] Scene ${i + 1} (${sc.cameraAngle || 'Medium Shot'}): ${sc.visualAction} - zero AI-generated overlay text, zero invented labels or marketplace UI, follow physical product & talent in reference image, shot on raw smartphone camera 9:16 vertical 30fps.`
               : `[Image 1 Reference: ${title}] Scene ${i + 1} (${sc.cameraAngle || 'Medium Shot'}): ${sc.visualAction} - On-Screen Pop-up Text Overlay: "${popupText}" - Follow reference image packaging, shot on raw smartphone camera 9:16 vertical 30fps.`;
           } else if (!pureVisual && !/on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt)) {
             flowPrompt = `${flowPrompt} - On-Screen Pop-up Text Overlay: "${popupText}"`;
@@ -319,7 +343,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             transitionBridge: sc.transitionBridge || '',
             popupText,
             googleFlowPrompt: flowPrompt,
-            negativePrompt: sc.negativePrompt || visualBible?.negativePromptGlobal || '',
+            negativePrompt:
+              sc.negativePrompt ||
+              visualBible?.negativePromptGlobal ||
+              (isConsistencyLocked ? CONSISTENCY_LOCK_NEGATIVE_TOKENS : ''),
             imageReferenceNote: sc.imageReferenceNote || 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
             visualAction: sc.visualAction,
             dialogVO: sc.dialogVO || '',
@@ -367,10 +394,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         caption,
         hookVariants,
         scenes: scenes.map((sc, i) => {
-          const pureVisual = isPureVisualMotionScene(sc);
+          const pureVisual = isPureVisualMotionScene(sc) || isConsistencyLocked;
           const popupText = sc.popupText && sc.popupText.trim() && sc.popupText.trim() !== '-'
             ? sc.popupText.trim()
-            : pureVisual
+            : isPureVisualMotionScene(sc)
             ? ''
             : (() => {
                 const match = sc.googleFlowPrompt?.match(/On-Screen Pop-up Text Overlay:\s*["']?([^"'\-\}\]]+)["']?/i);
@@ -381,7 +408,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           let flowPrompt = sc.googleFlowPrompt && sc.googleFlowPrompt.trim() ? sc.googleFlowPrompt.trim() : '';
           if (!flowPrompt) {
             flowPrompt = pureVisual
-              ? `[Image 1 Reference: ${title}] Scene ${i + 1} (${sc.cameraAngle || 'Medium Shot'}): ${sc.visualAction} - no floating text, no on-screen text overlay, no voiceover dialogue, shot on raw smartphone camera 9:16 vertical 30fps.`
+              ? `[Image 1 Reference: ${title}] Scene ${i + 1} (${sc.cameraAngle || 'Medium Shot'}): ${sc.visualAction} - zero AI-generated overlay text, zero invented labels or marketplace UI, follow physical product & talent in reference image, shot on raw smartphone camera 9:16 vertical 30fps.`
               : `[Image 1 Reference: ${title}] Scene ${i + 1} (${sc.cameraAngle || 'Medium Shot'}): ${sc.visualAction} - On-Screen Pop-up Text Overlay: "${popupText}" - Follow physical packaging in reference image, shot on raw smartphone camera 9:16 vertical 30fps.`;
           } else if (!pureVisual && !/on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt)) {
             flowPrompt = `${flowPrompt} - On-Screen Pop-up Text Overlay: "${popupText}"`;
@@ -891,8 +918,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   <p className="text-xs text-slate-400 mt-0.5">
                     Prompt AI Video yang selalu mengikuti referensi image produk secara ketat dan bebas dari typo.
                   </p>
-                  {(allRefs.length > 0 || visualBible) && (
+                  {(allRefs.length > 0 || visualBible || isConsistencyLocked) && (
                     <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                      {isConsistencyLocked && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-200 bg-emerald-950/70 border border-emerald-700/60 px-2 py-0.5 rounded-lg">
+                          <Lock className="w-3 h-3 shrink-0 text-emerald-400" />
+                          <span>Consistency Lock Aktif</span>
+                        </span>
+                      )}
                       {allRefs.length > 0 && (
                         <span className="inline-flex items-center gap-1.5 text-[10px] text-cyan-200 bg-cyan-950/60 border border-cyan-800/60 px-2 py-0.5 rounded-lg">
                           <ImageIcon className="w-3 h-3 shrink-0 text-cyan-400" />
@@ -911,6 +944,26 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                  {isConsistencyLocked && (
+                    <button
+                      onClick={() => handleCopyText(masterLockBlock, 'consistency_lock_master')}
+                      className="flex items-center gap-1.5 bg-emerald-950/80 hover:bg-emerald-900 text-emerald-200 text-xs font-bold px-3 py-2 rounded-lg border border-emerald-600/50 transition-all active:scale-95 cursor-pointer"
+                      title="Salin Master Consistency Lock (Kunci Produk, Talent, Lingkungan, Kontinuitas & Larangan)"
+                    >
+                      {copiedType === 'consistency_lock_master' ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Master Lock Tersalin!</span>
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Salin Master Consistency Lock</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+
                   <button
                     onClick={() => handleCopyText(getGoogleFlowJSON(), 'googleflow_json')}
                     className="flex items-center gap-1.5 bg-[#101b2e] hover:bg-[#182845] text-cyan-300 text-xs font-bold px-3 py-2 rounded-lg border border-cyan-700/50 transition-all active:scale-95"
@@ -961,10 +1014,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               <div className="space-y-3">
                 {scenes.map((sc, i) => {
                   const attachGuide = getSceneAttachGuide(sc, i);
-                  const effectiveNegative = (sc.negativePrompt || visualBible?.negativePromptGlobal || '').trim();
+                  const effectiveNegative = (
+                    sc.negativePrompt ||
+                    visualBible?.negativePromptGlobal ||
+                    (isConsistencyLocked ? CONSISTENCY_LOCK_NEGATIVE_TOKENS : '')
+                  ).trim();
                   const effectiveFlowPrompt =
                     sc.googleFlowPrompt ||
-                    `[Image 1 Reference: ${title}] Scene ${i + 1} (${sc.cameraAngle}): ${sc.visualAction}. Follow reference image packaging, shot on raw smartphone camera 9:16 vertical 30fps.`;
+                    (isConsistencyLocked
+                      ? `[Image 1 Reference: ${title}] Scene ${i + 1} (${sc.cameraAngle}): ${sc.visualAction}. Zero AI-generated overlay text, zero invented labels or marketplace UI, follow physical product & talent in reference image, shot on raw smartphone camera 9:16 vertical 30fps.`
+                      : `[Image 1 Reference: ${title}] Scene ${i + 1} (${sc.cameraAngle}): ${sc.visualAction}. Follow reference image packaging, shot on raw smartphone camera 9:16 vertical 30fps.`);
                   const copyBundle = effectiveNegative
                     ? `${effectiveFlowPrompt}\nNegative Prompt: ${effectiveNegative}`
                     : effectiveFlowPrompt;

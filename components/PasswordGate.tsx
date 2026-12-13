@@ -61,7 +61,7 @@ export const PasswordGate: React.FC<PasswordGateProps> = ({ onSuccess }) => {
         {/* Brand Logo Header */}
         <div className="flex flex-col items-center text-center mb-6">
           <Image
-            src="/assets/aistudio/file_0000000004dc82119cb1e14ad74b3554_optimized_500-removebg-preview_92599332.png"
+            src="/assets/aistudio/logo__1__888708fe.png"
             alt="UGC Master Studio"
             width={112}
             height={112}

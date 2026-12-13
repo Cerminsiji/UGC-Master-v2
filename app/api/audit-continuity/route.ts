@@ -9,6 +9,11 @@ import {
   selectSceneReferenceIndexes,
   formatReferenceTagsForScene,
 } from '@/lib/gemini-ugc';
+import {
+  buildConsistencyLockBlock,
+  buildClipConsistencyPromptSnippet,
+  CONSISTENCY_LOCK_NEGATIVE_TOKENS,
+} from '@/lib/consistency-lock';
 
 const ANGLE_VARIATION_POOL = [
   'Front Camera / Selfie Mode (Curhat Langsung)',
@@ -26,13 +31,22 @@ function deterministicContinuityRepair(params: {
   normalizedRoles: ReferenceRole[];
   refTotal: number;
   visualBible: Partial<VisualContinuityBible> | null;
+  consistencyLockEnabled?: boolean;
+  persona?: string;
 }) {
-  const { scenes, productName, normalizedRoles, refTotal, visualBible } = params;
+  const {
+    scenes,
+    productName,
+    normalizedRoles,
+    refTotal,
+    visualBible,
+    consistencyLockEnabled = true,
+    persona,
+  } = params;
   const total = scenes.length;
   const prod = productName || 'Produk';
   const defaultNeg =
-    visualBible?.negativePromptGlobal ||
-    'no altered brand text, no gibberish label, no extra fingers, no clipping hands, no floating object, no sudden lighting shift, no morphing';
+    visualBible?.negativePromptGlobal || CONSISTENCY_LOCK_NEGATIVE_TOKENS;
 
   let prevAngle = '';
   return scenes.map((sc, idx) => {
@@ -58,26 +72,40 @@ function deterministicContinuityRepair(params: {
     const popupText = String(sc.popupText || '').trim();
     const transitionBridge =
       idx === 0
-        ? `Mulai pose pembuka fokus ${prod} → arahkan gerakan tangan mengantar mulus ke Adegan 2.`
+        ? `Mulai klip pembuka fokus ${prod} sesuai gambar referensi → lanjutkan pose secara perlahan ke Klip 2 tanpa reset adegan.`
         : idx === total - 1
-        ? `Lanjutkan posisi produk dari Adegan ${idx} → tutup dengan gestur CTA mengunci kemasan ${prod} tetap stabil.`
-        : `Sambung mulus dari pose akhir Adegan ${idx} dengan pencahayaan seragam → akhiri di posisi siap masuk Adegan ${idx + 2}.`;
+        ? `Kelanjutan langsung frame terakhir Klip ${idx}: pertahankan posisi talent, tangan, produk & ruangan stabil tanpa mengganti desain.`
+        : `Kelanjutan langsung frame terakhir Klip ${idx}: gerakkan kamera perlahan tanpa cut ekstrem → lanjut ke Klip ${idx + 2}.`;
     const negativePrompt = String(sc.negativePrompt || '').trim() || defaultNeg;
 
     let flowPrompt = String(sc.googleFlowPrompt || '').trim();
-    const lockSnippet = visualBible?.exactLabelText
+    const lockSnippet = consistencyLockEnabled
+      ? buildClipConsistencyPromptSnippet(
+          { productName: prod, persona, visualBible: visualBible || undefined },
+          idx,
+          total
+        )
+      : visualBible?.exactLabelText
       ? `Visual Lock: exact shape & details (${visualBible.productShapeMaterial || prod}), exact label "${visualBible.exactLabelText}" (${visualBible.packagingColors || 'match reference'}), lighting (${visualBible.environmentLighting || 'consistent single directional light'})`
       : `Visual Lock: exact label "${prod}"`;
 
     if (!flowPrompt) {
-      flowPrompt = `${refTag} Scene ${idx + 1} (${angle}): ${visual} - ${lockSnippet}${popupText ? ` - On-Screen Pop-up Text Overlay: "${popupText}"` : ''} - strict physical laws, realistic mass inertia, biomechanical constraint adherence, natural indoor smartphone lighting, visible skin texture, shot on raw smartphone camera 9:16 vertical 30fps.`;
+      flowPrompt = consistencyLockEnabled
+        ? `${refTag} Clip ${idx + 1} (${angle}): ${visual}. ${lockSnippet}. strict physical laws, realistic mass inertia, biomechanical constraint adherence.`
+        : `${refTag} Scene ${idx + 1} (${angle}): ${visual} - ${lockSnippet}${popupText ? ` - On-Screen Pop-up Text Overlay: "${popupText}"` : ''} - strict physical laws, realistic mass inertia, biomechanical constraint adherence, natural indoor smartphone lighting, visible skin texture, shot on raw smartphone camera 9:16 vertical 30fps.`;
     } else {
       if (/\[Image\s+\d+[^\]]*\]/i.test(flowPrompt)) {
         flowPrompt = flowPrompt.replace(/(?:\[Image\s+\d+[^\]]*\]\s*)+/i, `${refTag} `);
       } else {
         flowPrompt = `${refTag} ${flowPrompt}`;
       }
-      if (!/visual lock|exact label/i.test(flowPrompt)) {
+      if (consistencyLockEnabled) {
+        flowPrompt = flowPrompt
+          .replace(/\s*[-|•]?\s*On-Screen Pop-up Text Overlay:\s*["'][^"']*["']/gi, '')
+          .replace(/\s*[-|•]?\s*Text Overlay:\s*["'][^"']*["']/gi, '')
+          .trim();
+      }
+      if (!/consistency lock|visual lock|exact label/i.test(flowPrompt)) {
         flowPrompt = `${flowPrompt} - ${lockSnippet}`;
       }
     }
@@ -120,7 +148,9 @@ export async function POST(req: NextRequest) {
       persona = '',
       tone = '',
       targetPlatform = 'TikTok Shop',
+      consistencyLockEnabled = true,
     } = body || {};
+    const enforceConsistencyLock = consistencyLockEnabled !== false;
 
     if (!Array.isArray(scenes) || scenes.length === 0) {
       return NextResponse.json(
@@ -177,11 +207,23 @@ ${refInventory}
 ${
   visualBible
     ? `- Visual Continuity Bible:
-  * Warna Kemasan: ${visualBible.packagingColors || '-'}
+  * Warna Produk: ${visualBible.packagingColors || '-'}
   * Teks Label Persis: ${visualBible.exactLabelText || productName}
   * Bentuk/Material: ${visualBible.productShapeMaterial || '-'}
+  * Motif Terkunci: ${visualBible.productMotif || '-'}
   * Talent: ${visualBible.talentAppearance || '-'}
+  * Outfit Talent: ${visualBible.talentOutfit || '-'}
+  * Lokasi Ruangan: ${visualBible.roomLocation || '-'}
   * Pencahayaan/Lokasi: ${visualBible.environmentLighting || '-'}`
+    : ''
+}
+${
+  enforceConsistencyLock
+    ? `\n${buildConsistencyLockBlock({
+        productName,
+        persona,
+        visualBible: visualBible || undefined,
+      })}`
     : ''
 }
 
@@ -191,11 +233,11 @@ ${timelineSummary}
 TUGAS PENYELARASAN:
 Untuk SETIAP adegan (berurutan 1..${scenes.length}), kembalikan penyempurnaan:
 1. \`order\`: nomor urut adegan (1..${scenes.length}).
-2. \`cameraAngle\`: pastikan TIDAK ADA dua adegan berurutan memakai sudut kamera sama.
-3. \`visualAction\`: pertajam sedikit sambungan pose/aksi dengan adegan sebelum & sesudahnya tanpa mengubah pesan inti produk, patuh hukum fisika (kontak solid, gravitasi, pencahayaan tunggal).
-4. \`transitionBridge\`: WAJIB rangkai Start Pose (menyambung tepat dari End Pose adegan sebelumnya) -> End Pose (mengantar ke adegan berikutnya).
+2. \`cameraAngle\`: hindari perubahan sudut ekstrem antar-klip; jaga pergerakan kamera eye-level vertikal 9:16 stabil & perlahan.
+3. \`visualAction\`: pertajam sambungan langsung frame terakhir klip sebelumnya dengan SATU aksi sederhana yang lambat (tanpa layar HP, tombol UI marketplace, motif baru, atau teks buatan AI).
+4. \`transitionBridge\`: WAJIB rangkai Start Pose (kelanjutan langsung frame terakhir klip sebelumnya) -> End Pose (gerakan mendekat perlahan tanpa reset adegan atau cut yang mengubah desain produk).
 5. \`referencedImageIndexes\`: indeks 1-based dari foto referensi yang paling tepat (rentang 1..${refTotal}).
-6. \`negativePrompt\`: larangan visual bahasa Inggris (no altered label, no extra fingers, no clipping, no lighting shift).
+6. \`negativePrompt\`: larangan visual bahasa Inggris termasuk no motif drift, no AI phone screen/marketplace UI, no invented text, no extra fingers, no clipping, no lighting shift.
 
 Jaga jumlah item \`repairs\` TEPAT ${scenes.length} buah sesuai urutan adegan.`;
 
@@ -269,13 +311,15 @@ Jaga jumlah item \`repairs\` TEPAT ${scenes.length} buah sesuai urutan adegan.`;
         normalizedRoles,
         refTotal,
         visualBible,
+        consistencyLockEnabled: enforceConsistencyLock,
+        persona,
       });
 
       return NextResponse.json({
         success: true,
         auditSummary:
           parsed.auditSummary ||
-          `Kontinuitas ${finalized.length} adegan berhasil diselaraskan dengan pengunci visual & transisi pose.`,
+          `Kontinuitas ${finalized.length} adegan berhasil diselaraskan dengan Consistency Lock & transisi pose.`,
         scenes: finalized,
         source: 'gemini',
       });
@@ -287,11 +331,13 @@ Jaga jumlah item \`repairs\` TEPAT ${scenes.length} buah sesuai urutan adegan.`;
       normalizedRoles,
       refTotal,
       visualBible,
+      consistencyLockEnabled: enforceConsistencyLock,
+      persona,
     });
 
     return NextResponse.json({
       success: true,
-      auditSummary: `Kontinuitas ${fallbackScenes.length} adegan diselaraskan otomatis (transisi pose, variasi angle kamera, & tag referensi).`,
+      auditSummary: `Kontinuitas ${fallbackScenes.length} adegan diselaraskan otomatis (Consistency Lock, transisi pose, variasi angle kamera, & tag referensi).`,
       scenes: fallbackScenes,
       source: 'deterministic-repair',
     });

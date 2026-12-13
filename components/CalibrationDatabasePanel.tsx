@@ -27,15 +27,18 @@ export default function CalibrationDatabasePanel() {
   const [selectedSample, setSelectedSample] = useState<any | null>(null);
   const [activeTab, setActiveTab] = useState<'samples' | 'stats' | 'import_export'>('samples');
   const [noteInput, setNoteInput] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const fetchDatabase = async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await fetch('/api/metacleaner/calibration');
       const json = await res.json();
       if (json.success) {
-        setData(json.database);
+        setData({ ...(json.database || {}), stats: json.stats });
       } else {
         setError(json.error || 'Gagal memuat database');
       }
@@ -51,6 +54,7 @@ export default function CalibrationDatabasePanel() {
   }, []);
 
   const handleLabel = async (sampleId: string, attemptId: string, label: string) => {
+    setFeedback(null);
     try {
       const res = await fetch('/api/metacleaner/calibration', {
         method: 'POST',
@@ -66,17 +70,18 @@ export default function CalibrationDatabasePanel() {
       const json = await res.json();
       if (json.success) {
         setNoteInput('');
+        setFeedback({ type: 'success', text: json.message || 'Label berhasil disimpan.' });
         fetchDatabase();
       } else {
-        alert(json.error || 'Gagal menyimpan label');
+        setFeedback({ type: 'error', text: json.error || 'Gagal menyimpan label.' });
       }
     } catch (err: any) {
-      alert(err.message || 'Terjadi kesalahan');
+      setFeedback({ type: 'error', text: err.message || 'Terjadi kesalahan jaringan.' });
     }
   };
 
   const handleDelete = async (sampleId: string) => {
-    if (!confirm('Hapus sampel kalibrasi ini?')) return;
+    setFeedback(null);
     try {
       const res = await fetch('/api/metacleaner/calibration', {
         method: 'POST',
@@ -85,23 +90,32 @@ export default function CalibrationDatabasePanel() {
       });
       const json = await res.json();
       if (json.success) {
+        setConfirmDeleteId(null);
         if (selectedSample?.id === sampleId) setSelectedSample(null);
+        setFeedback({ type: 'success', text: 'Sampel kalibrasi dihapus.' });
         fetchDatabase();
       } else {
-        alert(json.error || 'Gagal menghapus sampel');
+        setFeedback({ type: 'error', text: json.error || 'Gagal menghapus sampel.' });
       }
     } catch (err: any) {
-      alert(err.message || 'Terjadi kesalahan');
+      setFeedback({ type: 'error', text: err.message || 'Terjadi kesalahan jaringan.' });
     }
   };
 
   const handleExport = () => {
-    window.open('/api/metacleaner/calibration?action=export', '_blank');
+    const link = document.createElement('a');
+    link.href = '/api/metacleaner/calibration?action=export';
+    link.download = 'metacleaner_calibration_export.json';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
   };
 
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    setFeedback(null);
     try {
       const text = await file.text();
       const parsed = JSON.parse(text);
@@ -112,13 +126,13 @@ export default function CalibrationDatabasePanel() {
       });
       const json = await res.json();
       if (json.success) {
-        alert('Database kalibrasi berhasil diimpor!');
+        setFeedback({ type: 'success', text: json.message || 'Database kalibrasi berhasil diimpor!' });
         fetchDatabase();
       } else {
-        alert(json.error || 'Gagal mengimpor database');
+        setFeedback({ type: 'error', text: json.error || 'Gagal mengimpor database.' });
       }
     } catch (err: any) {
-      alert('File JSON tidak valid: ' + err.message);
+      setFeedback({ type: 'error', text: `File JSON tidak valid: ${err.message}` });
     }
   };
 
@@ -151,6 +165,28 @@ export default function CalibrationDatabasePanel() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 p-6">
+      {(error || feedback) && (
+        <div
+          className={`flex items-center justify-between rounded-xl border px-4 py-3 text-sm ${
+            error || feedback?.type === 'error'
+              ? 'border-rose-500/40 bg-rose-950/50 text-rose-200'
+              : 'border-emerald-500/40 bg-emerald-950/50 text-emerald-200'
+          }`}
+        >
+          <span>{error || feedback?.text}</span>
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              setFeedback(null);
+            }}
+            className="ml-4 text-xs underline opacity-80 hover:opacity-100"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-800 bg-slate-900/80 p-6 shadow-xl backdrop-blur-md">
         <div>
           <h1 className="flex items-center text-2xl font-bold tracking-tight text-white">
@@ -317,12 +353,34 @@ export default function CalibrationDatabasePanel() {
                       <h2 className="text-lg font-bold text-white">Detail Sampel: {selectedSample.id}</h2>
                       <p className="text-xs text-slate-400">Dibuat pada: {new Date(selectedSample.created_at).toLocaleString()}</p>
                     </div>
-                    <button
-                      onClick={() => handleDelete(selectedSample.id)}
-                      className="flex items-center rounded-lg bg-rose-950/50 px-3 py-1.5 text-xs font-medium text-rose-300 border border-rose-800 hover:bg-rose-900"
-                    >
-                      <Trash2 className="mr-1.5 h-3.5 w-3.5" /> Hapus Sampel
-                    </button>
+                    <div className="flex items-center gap-2">
+                      {confirmDeleteId === selectedSample.id ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(selectedSample.id)}
+                            className="flex items-center rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500"
+                          >
+                            Konfirmasi Hapus
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-300 hover:bg-slate-700"
+                          >
+                            Batal
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(selectedSample.id)}
+                          className="flex items-center rounded-lg border border-rose-800 bg-rose-950/50 px-3 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-900"
+                        >
+                          <Trash2 className="mr-1.5 h-3.5 w-3.5" /> Hapus Sampel
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-4 text-sm">
