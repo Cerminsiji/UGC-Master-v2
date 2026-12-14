@@ -1367,17 +1367,25 @@ async function analyzeAudioVisualForensics(
   const audioAiFlags: string[] = [];
   let isContinuousNoPauseAudio = false;
   let hasSyntheticHiss = false;
+  let hasInvertedStereoNoise = false;
+  let hasInvertedHfSpike = false;
   if (hasAudio) {
     if (channels === 1) {
       audioAiFlags.push('Channel Audio Mono Tunggal (Ciri AI TTS / Non-Kamera Stereo)');
     } else if (stereoSideGapDb >= 27.5) {
       audioAiFlags.push(`Audio Pseudo-Stereo / Mono Duplikat (Mid-Side ${stereoSideGapDb} dB • Ciri AI TTS)`);
+    } else if (stereoSideGapDb < 0.5 && overallRmsDb > -55) {
+      hasInvertedStereoNoise = true;
+      audioAiFlags.push(`Anomali Fase Stereo Terbalik / Side Noise Dominan (Mid-Side ${stereoSideGapDb} dB)`);
     }
     if (digitalSilenceCount > 0) {
       audioAiFlags.push(`Jeda Hening Digital Mutlak <-55dB (${digitalSilenceCount} segmen, ${digitalSilenceSec}s • Ciri AI TTS)`);
     }
     if (highBand17kDb <= -56 || airCliffDb >= 32.5) {
       audioAiFlags.push(`Pemotongan Spektrum Vocoder AI >17kHz (${highBand17kDb} dB • cliff ${airCliffDb} dB)`);
+    } else if (airCliffDb < -1.0 && highBand17kDb > -54) {
+      hasInvertedHfSpike = true;
+      audioAiFlags.push(`Anomali Spektrum >17kHz Lebih Tinggi dari Vokal (cliff ${airCliffDb} dB • Injeksi HF Sintetik)`);
     } else if (highBand14kDb <= -52) {
       audioAiFlags.push(`Energi Udara >14kHz sangat rendah (${highBand14kDb} dB)`);
     }
@@ -1387,12 +1395,14 @@ async function analyzeAudioVisualForensics(
       lowBandRmsDb - highBand14kDb >= 8.0 &&
       highBand14kDb < -37 &&
       highBand17kDb > -54.5 &&
-      airCliffDb < 32.5;
+      airCliffDb < 32.5 &&
+      airCliffDb >= 0;
     hasSyntheticHiss =
       !isContinuousNoPauseAudio &&
       (noiseFloorDb >= -35.5 ||
         (noiseFloorDb >= -38.5 &&
-          (highBand17kDb <= -54.5 || highBand14kDb >= -37 || overallRmsDb - noiseFloorDb < 11)));
+          (highBand17kDb <= -54.5 || highBand14kDb >= -37 || overallRmsDb - noiseFloorDb < 11)) ||
+        (noiseFloorDb >= -42.5 && overallRmsDb < -30 && overallRmsDb - noiseFloorDb < 4.5));
     if (noiseFloorDb <= -55) {
       audioAiFlags.push(`Noise Floor Audio Sintetik (${noiseFloorDb} dB)`);
     } else if (hasSyntheticHiss) {
@@ -1415,9 +1425,9 @@ async function analyzeAudioVisualForensics(
   if (hasAppleMp4HandlerMismatch) riskScore += 14;
   if (hasEmptyMetaTombstone) riskScore += 14;
   if (startTimeSec > 0.04) riskScore += 10;
-  if (hasAudio && (channels === 1 || stereoSideGapDb >= 27.5)) riskScore += 16;
+  if (hasAudio && (channels === 1 || stereoSideGapDb >= 27.5 || hasInvertedStereoNoise)) riskScore += 16;
   if (hasAudio && digitalSilenceCount > 0) riskScore += 20;
-  if (hasAudio && (highBand17kDb <= -56 || airCliffDb >= 32.5)) riskScore += 20;
+  if (hasAudio && (highBand17kDb <= -56 || airCliffDb >= 32.5 || hasInvertedHfSpike)) riskScore += 20;
   if (hasAudio && (noiseFloorDb <= -55 || hasSyntheticHiss)) {
     riskScore += 14;
   }
