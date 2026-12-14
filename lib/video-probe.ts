@@ -1306,6 +1306,7 @@ async function analyzeAudioVisualForensics(
   }
 
   const airCliffDb = Number((lowBandRmsDb - highBand17kDb).toFixed(2));
+  const maxAllowedAirCliff = lowBandRmsDb > -22.0 ? Math.min(43.0, 32.5 + (lowBandRmsDb + 22.0) * 0.8) : 32.5;
   const stereoSideGapDb = channels >= 2 ? Number((midRmsDb - sideRmsDb).toFixed(2)) : 99;
   const isAiFramerate =
     (fps >= 23.9 && fps <= 24.1) ||
@@ -1381,7 +1382,8 @@ async function analyzeAudioVisualForensics(
     if (digitalSilenceCount > 0) {
       audioAiFlags.push(`Jeda Hening Digital Mutlak <-55dB (${digitalSilenceCount} segmen, ${digitalSilenceSec}s • Ciri AI TTS)`);
     }
-    if (highBand17kDb <= -56 || airCliffDb >= 32.5) {
+    const maxAllowedAirCliff = lowBandRmsDb > -22.0 ? Math.min(43.0, 32.5 + (lowBandRmsDb + 22.0) * 0.8) : 32.5;
+    if (highBand17kDb <= -56 || (airCliffDb >= maxAllowedAirCliff && highBand17kDb <= -52.5)) {
       audioAiFlags.push(`Pemotongan Spektrum Vocoder AI >17kHz (${highBand17kDb} dB • cliff ${airCliffDb} dB)`);
     } else if (airCliffDb < -1.0 && highBand17kDb > -54) {
       hasInvertedHfSpike = true;
@@ -1395,7 +1397,7 @@ async function analyzeAudioVisualForensics(
       lowBandRmsDb - highBand14kDb >= 8.0 &&
       highBand14kDb < -37 &&
       highBand17kDb > -54.5 &&
-      airCliffDb < 32.5 &&
+      airCliffDb < maxAllowedAirCliff &&
       airCliffDb >= 0;
     hasSyntheticHiss =
       !isContinuousNoPauseAudio &&
@@ -1427,7 +1429,7 @@ async function analyzeAudioVisualForensics(
   if (startTimeSec > 0.04) riskScore += 10;
   if (hasAudio && (channels === 1 || stereoSideGapDb >= 27.5 || hasInvertedStereoNoise)) riskScore += 16;
   if (hasAudio && digitalSilenceCount > 0) riskScore += 20;
-  if (hasAudio && (highBand17kDb <= -56 || airCliffDb >= 32.5 || hasInvertedHfSpike)) riskScore += 20;
+  if (hasAudio && (highBand17kDb <= -56 || (airCliffDb >= maxAllowedAirCliff && highBand17kDb <= -52.5) || hasInvertedHfSpike)) riskScore += 20;
   if (hasAudio && (noiseFloorDb <= -55 || hasSyntheticHiss)) {
     riskScore += 14;
   }
