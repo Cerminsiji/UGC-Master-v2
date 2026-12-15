@@ -39,7 +39,7 @@ const CHUNK_RECOVERY_SCRIPT = `
     var text = String(msg || '');
     var url = String(src || '');
     var isChunkErr =
-      /Unexpected token\\s*['"]?<|ChunkLoadError|Loading chunk .* failed|Failed to fetch dynamically imported module|Importing a module script failed/i.test(text) ||
+      /Unexpected token\\s*['"]?<|Invalid or unexpected token|ChunkLoadError|Loading chunk .* failed|Failed to fetch dynamically imported module|Importing a module script failed/i.test(text) ||
       (url.indexOf('/_next/static/') !== -1 && (text === '' || /Script error/i.test(text)));
     if (!isChunkErr) return;
     try {

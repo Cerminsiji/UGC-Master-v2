@@ -1382,12 +1382,31 @@ async function analyzeAudioVisualForensics(
     if (digitalSilenceCount > 0) {
       audioAiFlags.push(`Jeda Hening Digital Mutlak <-55dB (${digitalSilenceCount} segmen, ${digitalSilenceSec}s • Ciri AI TTS)`);
     }
-    const maxAllowedAirCliff = lowBandRmsDb > -22.0 ? Math.min(43.0, 32.5 + (lowBandRmsDb + 22.0) * 0.8) : 32.5;
-    if (highBand17kDb <= -56 || (airCliffDb >= maxAllowedAirCliff && highBand17kDb <= -52.5)) {
+    const isMutedRoomClip = lowBandRmsDb < -42.0;
+    const reqMuted17 = Math.max(-72.0, lowBandRmsDb - 26.0);
+    const reqMuted14 = Math.max(-68.0, lowBandRmsDb - 22.0);
+    if (isMutedRoomClip) {
+      if (highBand17kDb <= reqMuted17 || (airCliffDb >= 28.0 && highBand17kDb <= -64.0)) {
+        audioAiFlags.push(`Pemotongan Spektrum Vocoder AI >17kHz (${highBand17kDb} dB • cliff ${airCliffDb} dB)`);
+      } else if (airCliffDb < 1.5 || (highBand17kDb > -70.0 && highBand14kDb - highBand17kDb < 2.2)) {
+        hasInvertedHfSpike = true;
+        audioAiFlags.push(
+          airCliffDb < 1.5
+            ? `Anomali Spektrum >17kHz Lebih Tinggi dari Vokal (cliff ${airCliffDb} dB • Injeksi HF Sintetik)`
+            : `Anomali Spektrum >17.5kHz Shelf Noise Terbalik (hi14-hi17 ${(highBand14kDb - highBand17kDb).toFixed(2)} dB • Injeksi HF Sintetik)`
+        );
+      } else if (highBand14kDb <= reqMuted14) {
+        audioAiFlags.push(`Energi Udara >14kHz sangat rendah (${highBand14kDb} dB)`);
+      }
+    } else if (highBand17kDb <= -56 || (airCliffDb >= maxAllowedAirCliff && highBand17kDb <= -52.5)) {
       audioAiFlags.push(`Pemotongan Spektrum Vocoder AI >17kHz (${highBand17kDb} dB • cliff ${airCliffDb} dB)`);
-    } else if (airCliffDb < -1.0 && highBand17kDb > -54) {
+    } else if ((airCliffDb < -1.0 && highBand17kDb > -54) || (highBand17kDb > -55.0 && highBand14kDb - highBand17kDb < 2.2)) {
       hasInvertedHfSpike = true;
-      audioAiFlags.push(`Anomali Spektrum >17kHz Lebih Tinggi dari Vokal (cliff ${airCliffDb} dB • Injeksi HF Sintetik)`);
+      audioAiFlags.push(
+        airCliffDb < -1.0
+          ? `Anomali Spektrum >17kHz Lebih Tinggi dari Vokal (cliff ${airCliffDb} dB • Injeksi HF Sintetik)`
+          : `Anomali Spektrum >17.5kHz Shelf Noise Terbalik (hi14-hi17 ${(highBand14kDb - highBand17kDb).toFixed(2)} dB • Injeksi HF Sintetik)`
+      );
     } else if (highBand14kDb <= -52) {
       audioAiFlags.push(`Energi Udara >14kHz sangat rendah (${highBand14kDb} dB)`);
     }
@@ -1399,12 +1418,14 @@ async function analyzeAudioVisualForensics(
       highBand17kDb > -54.5 &&
       airCliffDb < maxAllowedAirCliff &&
       airCliffDb >= 0;
+    const hasSuspiciousFlatHf =
+      highBand14kDb > lowBandRmsDb - 2.5 || airCliffDb < 2.5 || highBand14kDb >= -45;
     hasSyntheticHiss =
       !isContinuousNoPauseAudio &&
       (noiseFloorDb >= -35.5 ||
         (noiseFloorDb >= -38.5 &&
-          (highBand17kDb <= -54.5 || highBand14kDb >= -37 || overallRmsDb - noiseFloorDb < 11)) ||
-        (noiseFloorDb >= -42.5 && overallRmsDb < -30 && overallRmsDb - noiseFloorDb < 4.5));
+          (highBand17kDb <= (isMutedRoomClip ? reqMuted17 : -54.5) || highBand14kDb >= -37 || overallRmsDb - noiseFloorDb < 11)) ||
+        (noiseFloorDb >= -42.5 && overallRmsDb < -30 && overallRmsDb - noiseFloorDb < 4.5 && hasSuspiciousFlatHf));
     if (noiseFloorDb <= -55) {
       audioAiFlags.push(`Noise Floor Audio Sintetik (${noiseFloorDb} dB)`);
     } else if (hasSyntheticHiss) {
@@ -1429,7 +1450,15 @@ async function analyzeAudioVisualForensics(
   if (startTimeSec > 0.04) riskScore += 10;
   if (hasAudio && (channels === 1 || stereoSideGapDb >= 27.5 || hasInvertedStereoNoise)) riskScore += 16;
   if (hasAudio && digitalSilenceCount > 0) riskScore += 20;
-  if (hasAudio && (highBand17kDb <= -56 || (airCliffDb >= maxAllowedAirCliff && highBand17kDb <= -52.5) || hasInvertedHfSpike)) riskScore += 20;
+  if (
+    hasAudio &&
+    ((lowBandRmsDb < -42.0
+      ? highBand17kDb <= Math.max(-72.0, lowBandRmsDb - 26.0) || (airCliffDb >= 28.0 && highBand17kDb <= -64.0)
+      : highBand17kDb <= -56 || (airCliffDb >= maxAllowedAirCliff && highBand17kDb <= -52.5)) ||
+      hasInvertedHfSpike)
+  ) {
+    riskScore += 20;
+  }
   if (hasAudio && (noiseFloorDb <= -55 || hasSyntheticHiss)) {
     riskScore += 14;
   }
