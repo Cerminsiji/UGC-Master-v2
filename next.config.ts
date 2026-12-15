@@ -40,7 +40,10 @@ const nextConfig = (phase: string): NextConfig => ({
         headers: [
           {
             key: 'Cache-Control',
-            value: 'public, max-age=31536000, immutable',
+            value:
+              phase === PHASE_DEVELOPMENT_SERVER
+                ? 'private, no-cache, no-store, max-age=0, must-revalidate'
+                : 'public, max-age=31536000, immutable',
           },
           {
             key: 'X-Content-Type-Options',
