@@ -318,7 +318,6 @@ const FLAGGED_KEYWORDS = [
   'libx264',
   'ffmpeg',
   'libav',
-  'shopee',
   's264',
   'garena',
   'live-tech',
@@ -1411,11 +1410,13 @@ async function analyzeAudioVisualForensics(
       audioAiFlags.push(`Energi Udara >14kHz sangat rendah (${highBand14kDb} dB)`);
     }
     isContinuousNoPauseAudio =
-      noiseFloorDb >= -34.5 &&
-      overallRmsDb - noiseFloorDb < 5.5 &&
-      lowBandRmsDb - highBand14kDb >= 8.0 &&
-      highBand14kDb < -37 &&
-      highBand17kDb > -54.5 &&
+      digitalSilenceCount === 0 &&
+      noiseFloorDb >= -38.5 &&
+      noiseFloorDb < -31.0 &&
+      lowBandRmsDb - highBand14kDb >= (overallRmsDb - noiseFloorDb < 5.5 ? 8.0 : 18.0) &&
+      highBand14kDb < -40.5 &&
+      highBand14kDb - highBand17kDb >= 2.2 &&
+      highBand17kDb > (isMutedRoomClip ? reqMuted17 : -55.0) &&
       airCliffDb < maxAllowedAirCliff &&
       airCliffDb >= 0;
     const hasSuspiciousFlatHf =

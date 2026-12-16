@@ -59,10 +59,10 @@ async function handleGenerateStoryboardRequest(body: any) {
       targetSceneCount = 0,
       language = 'id',
       physicsConsistencyCheck = true,
-      consistencyLockEnabled = true,
+      consistencyLockEnabled = false,
     } = body || {};
     const enforcePhysicsCheck = physicsConsistencyCheck !== false;
-    const enforceConsistencyLock = consistencyLockEnabled !== false;
+    const enforceConsistencyLock = consistencyLockEnabled === true;
     const isAdaptiveMode = autoCreativeMode !== false;
 
     const allReferenceImages: string[] = Array.isArray(rawReferenceImages) && rawReferenceImages.length > 0
@@ -184,17 +184,24 @@ ${isAdaptiveMode ? 'Karena Mode Kreatif Adaptif aktif, kamu BEBAS memilih dan me
 - Gunakan CTA checkout universal yang natural dan fleksibel untuk lintas platform: misalnya "Klik keranjang di bawah", "Cek keranjang / link sekarang", "Amankan promonya di keranjang", atau ajakan simpan/share sesuai tujuan "${videoGoal}".
 - Tidak harus menyebut warna keranjang tertentu (seperti keranjang oren atau keranjang kuning) agar konten tetap universal untuk berbagai platform, kecuali pengguna memintanya secara eksplisit di brief.`;
 
+    const tiktokUgcStyleDirective = !enforceConsistencyLock
+      ? `\n=== GAYA KONTEN UTAMA: 9:16 TIKTOK UGC STYLE (VIRAL FYP CREATOR) ===
+- Format utama adalah **UGC TikTok Style**: gaya kreator vertikal 9:16 yang ekspresif, spontan, otentik seperti direkam langsung dengan kamera HP (raw handheld TikTok creator vibe), pacing lincah (fast-cut / dynamic multi-angle), dan dialog Indonesia yang relatable.
+- Tonjolkan elemen khas TikTok UGC: hook visual & VO 2-3 detik pertama yang langsung memancing rasa penasaran, perpindahan sudut kamera yang hidup (POV handheld, 0.5x Ultra-Wide, Macro tekstur/detail, OTS, Selfie Curhat), teks pop-up punchy (\`popupText\`) di layar, dan CTA keranjang di bawah yang natural.
+- WAJIB sertakan frasa **"9:16 TikTok UGC style"** dan **"On-Screen Pop-up Text Overlay: \\"<isi popupText>\\""** pada setiap \`googleFlowPrompt\`, sambil tetap menjaga kesesuaian bentuk fisik, warna, motif, dan label produk dengan gambar referensi (Visual Lock).`
+      : '';
+
     const physicalLawsAndLightingMandate = enforcePhysicsCheck
       ? `
 === PHYSICS CONSISTENCY CHECK MODULE (ANTI-FLOATY MOTION & AUTHENTIC PHYSICS) ===
 Semua visualAction dan googleFlowPrompt WAJIB mematuhi hukum fisika nyata agar hasil render AI video terlihat seperti rekaman kamera HP asli (anti-deteksi AI):
 1. REALISTIC MASS INERTIA: Produk "${productName}" memiliki bobot, inersia, dan gravitasi nyata (tidak melayang/zero-G).
 2. BIOMECHANICAL CONSTRAINT ADHERENCE: Tangan & 5 jari anatomis wajar, genggaman kokoh dengan solid contact tanpa clipping atau morphing.
-3. SINGLE-SOURCE NATURAL LIGHTING & 30FPS SMARTPHONE REALISM: Pencahayaan ruangan searah tunggal konsisten (window/softbox light dengan bayangan jatuh serasi), tekstur kulit & kain alami (visible skin pores, zero porcelain airbrush glow, raw smartphone 24mm 9:16 30fps). Wadah/blender/botol tertutup rapat saat beroperasi.
+3. SINGLE-SOURCE NATURAL LIGHTING & 30FPS SMARTPHONE REALISM: Pencahayaan ruangan searah tunggal konsisten (window/softbox light dengan bayangan jatuh serasi), tekstur kulit & kain alami (visible skin pores, zero porcelain airbrush glow, 9:16 TikTok UGC style raw smartphone 24mm 30fps). Wadah/blender/botol tertutup rapat saat beroperasi.
 4. Sertakan frasa eksplisit "realistic mass inertia" dan "biomechanical constraint adherence" pada setiap googleFlowPrompt.`
       : `
 === PANDUAN VISUAL STANDAR ===
-Jaga agar setiap visualAction dan googleFlowPrompt tetap konsisten dengan pencahayaan tunggal natural, komposisi rapi, dan referensi gambar produk 9:16 30fps.`;
+Jaga agar setiap visualAction dan googleFlowPrompt tetap konsisten dengan pencahayaan tunggal natural, komposisi rapi, 9:16 TikTok UGC style, dan referensi gambar produk 9:16 30fps.`;
 
     const consistencyLockBlockText = enforceConsistencyLock
       ? `\n${buildConsistencyLockBlock({
@@ -240,6 +247,7 @@ ${productBrief}
 ${consistencyLockBlockText}
 ${creativeAutonomyDirective}
 ${rdHookInstruction}
+${tiktokUgcStyleDirective}
 ${physicalLawsAndLightingMandate}
 ${googleFlowReferenceInstruction}
 ${handsOnlyInstruction}
@@ -415,9 +423,13 @@ Checklist Kualitas Akhir:
       },
     };
 
-    const systemPrompt = enforcePhysicsCheck
-      ? 'You are an adaptive, world-class Indonesian UGC Creative Director and AI Video Prompt Architect. Treat attached reference images as absolute ground truth for Consistency Lock across all clips: never alter product design/motif/color/labels, never alter talent face/hair/hijab/outfit, keep one identical room/lighting, only ONE simple slow action and ONE gentle eye-level 9:16 smartphone camera move per clip continuing directly from the previous clip final frame. NEVER generate smartphone screen UI, marketplace app buttons/icons, or AI overlay text inside googleFlowPrompt when Consistency Lock is active. Apply Physics Consistency Check (realistic mass inertia, biomechanical constraint adherence, solid 5-finger contact, raw smartphone 30fps). Never use "Stop scrolling", "Jangan skip dulu", or "3 alasan". Return strictly valid JSON matching the schema.'
-      : 'You are an adaptive Indonesian UGC Creative Director and AI Video Prompt Architect. Treat attached reference images as absolute ground truth for Consistency Lock across all clips, enforce one simple action continuing from the previous clip, zero AI screen UI or invented text overlays in googleFlowPrompt, and return strictly valid JSON matching the schema.';
+    const systemPrompt = enforceConsistencyLock
+      ? enforcePhysicsCheck
+        ? 'You are an adaptive, world-class Indonesian UGC Creative Director and AI Video Prompt Architect. Treat attached reference images as absolute ground truth for Consistency Lock across all clips: never alter product design/motif/color/labels, never alter talent face/hair/hijab/outfit, keep one identical room/lighting, only ONE simple slow action and ONE gentle eye-level 9:16 smartphone camera move per clip continuing directly from the previous clip final frame. NEVER generate smartphone screen UI, marketplace app buttons/icons, or AI overlay text inside googleFlowPrompt when Consistency Lock is active. Apply Physics Consistency Check (realistic mass inertia, biomechanical constraint adherence, solid 5-finger contact, raw smartphone 30fps). Never use "Stop scrolling", "Jangan skip dulu", or "3 alasan". Return strictly valid JSON matching the schema.'
+        : 'You are an adaptive Indonesian UGC Creative Director and AI Video Prompt Architect. Treat attached reference images as absolute ground truth for Consistency Lock across all clips, enforce one simple action continuing from the previous clip, zero AI screen UI or invented text overlays in googleFlowPrompt, and return strictly valid JSON matching the schema.'
+      : enforcePhysicsCheck
+      ? 'You are an adaptive, world-class Indonesian TikTok UGC Creative Director and AI Video Prompt Architect. Design high-retention 9:16 TikTok UGC style storyboards with authentic Indonesian creator energy, dynamic multi-angle fast-cut pacing, punchy On-Screen Pop-up Text Overlays, and strict Visual Lock fidelity to attached product/talent reference images (exact shape, colorway, motif, label text). Apply Physics Consistency Check (realistic mass inertia, biomechanical constraint adherence, solid 5-finger contact, raw smartphone 9:16 TikTok UGC style 30fps). Never use "Stop scrolling", "Jangan skip dulu", or "3 alasan". Return strictly valid JSON matching the schema.'
+      : 'You are an adaptive Indonesian TikTok UGC Creative Director and AI Video Prompt Architect. Design authentic 9:16 TikTok UGC style storyboards with energetic FYP pacing, multi-angle cuts, On-Screen Pop-up Text Overlays, and strict fidelity to attached product reference images. Return strictly valid JSON matching the schema.';
 
     const hasLockedVisualHints = Boolean(
       String(inputExactLabelText || '').trim() &&
@@ -577,9 +589,9 @@ Checklist Kualitas Akhir:
         );
         const physicsTokens = enforcePhysicsCheck
           ? isHardwareOrNonContainer
-            ? 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid-contact 5-finger grip without clipping, consistent natural indoor smartphone lighting, visible natural skin pores and fabric texture, shot on raw smartphone 24mm camera 9:16 vertical 30fps, zero floaty artifacts, zero morphing, zero porcelain glow'
-            : 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid-contact gravity without clipping, sealed lid/container intact during operation, consistent natural indoor smartphone lighting, visible natural skin pores and fabric texture, shot on raw smartphone 24mm camera 9:16 vertical 30fps, zero floaty artifacts, zero morphing, zero porcelain glow'
-          : 'natural product showcase, consistent indoor smartphone lighting, visible natural skin texture, shot on raw smartphone camera 9:16 vertical 30fps';
+            ? 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid-contact 5-finger grip without clipping, consistent natural indoor smartphone lighting, visible natural skin pores and fabric texture, 9:16 TikTok UGC style, shot on raw smartphone 24mm camera 9:16 vertical 30fps, zero floaty artifacts, zero morphing, zero porcelain glow'
+            : 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid-contact gravity without clipping, sealed lid/container intact during operation, consistent natural indoor smartphone lighting, visible natural skin pores and fabric texture, 9:16 TikTok UGC style, shot on raw smartphone 24mm camera 9:16 vertical 30fps, zero floaty artifacts, zero morphing, zero porcelain glow'
+          : '9:16 TikTok UGC style, natural product showcase, consistent indoor smartphone lighting, visible natural skin texture, shot on raw smartphone camera 9:16 vertical 30fps';
 
         const visualLockBlock = enforceConsistencyLock
           ? buildClipConsistencyPromptSnippet(
@@ -616,6 +628,9 @@ Checklist Kualitas Akhir:
             const hasOverlay = /on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt);
             if (!hasOverlay && popupText) {
               flowPrompt = `${flowPrompt} - On-Screen Pop-up Text Overlay: "${popupText}"`;
+            }
+            if (!/tiktok ugc/i.test(flowPrompt)) {
+              flowPrompt = `${flowPrompt} - 9:16 TikTok UGC style`;
             }
           }
           if (

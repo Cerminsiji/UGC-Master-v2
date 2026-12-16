@@ -153,7 +153,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
   const [language, setLanguage] = useState<'id' | 'en'>('id');
   const [physicsConsistencyCheck, setPhysicsConsistencyCheck] = useState<boolean>(true);
   const [consistencyLockEnabled, setConsistencyLockEnabled] = useState<boolean>(
-    initialProject?.consistencyLockEnabled ?? true
+    initialProject?.consistencyLockEnabled ?? false
   );
 
   const [prevCategoryName, setPrevCategoryName] = useState(currentCategoryName);
@@ -1863,20 +1863,22 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-xs font-bold text-amber-200">
-                        Consistency Lock — Wajib Dipatuhi di Semua Klip
+                        Mode Video: {consistencyLockEnabled ? 'Strict Consistency Lock' : 'UGC TikTok Style (Default)'}
                       </span>
                       <span
                         className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${
                           consistencyLockEnabled
                             ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                            : 'bg-slate-800 border-slate-700 text-slate-400'
+                            : 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
                         }`}
                       >
-                        {consistencyLockEnabled ? 'AKTIF (ANTI-DRIFT)' : 'NONAKTIF'}
+                        {consistencyLockEnabled ? 'STRICT LOCK (ANTI-OVERLAY)' : '9:16 TIKTOK UGC STYLE'}
                       </span>
                     </div>
                     <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
-                      Mengunci produk (bentuk, warna, motif persis tanpa elemen baru), talent (wajah, outfit, 5 jari normal), ruangan &amp; kamera 9:16 HP eye-level, kelanjutan frame antar-klip, serta melarang UI layar HP / tombol marketplace / teks buatan AI di dalam klip.
+                      {consistencyLockEnabled
+                        ? 'Mode Strict Lock aktif: mengunci gerak kamera lambat per klip dan melarang teks pop-up overlay maupun UI di dalam prompt AI video.'
+                        : 'Mode UGC TikTok Style aktif: gaya kreator 9:16 FYP dinamis, fast-cut multi-angle, lengkap dengan On-Screen Pop-up Text Overlay di prompt Google Flow sambil tetap menjaga Visual Lock produk & talent.'}
                     </p>
                   </div>
                 </div>
@@ -1888,10 +1890,10 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                   className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
                     consistencyLockEnabled
                       ? 'bg-amber-600/20 border-amber-500/50 text-amber-200 hover:bg-amber-600/30'
-                      : 'bg-[#141b2b] border-[#23304d] text-slate-400 hover:text-slate-200'
+                      : 'bg-[#141b2b] border-[#23304d] text-slate-300 hover:text-white'
                   }`}
                 >
-                  {consistencyLockEnabled ? 'Aktif • Kunci Penuh' : 'Aktifkan Lock'}
+                  {consistencyLockEnabled ? 'Strict Lock: ON' : 'Aktifkan Strict Lock'}
                 </button>
               </div>
 

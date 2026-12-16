@@ -1302,8 +1302,8 @@ export function resolveAdaptiveCreativeMetrics(params: {
       : `Ritme dinamis bertahap (${sceneCount} adegan dalam ${duration}s): pembukaan cepat 2-3s, pendalaman bukti 4-6s, penutup persuasif 3s.`;
 
   const visualStyle = combined.includes('tangan') || combined.includes('faceless')
-    ? 'Faceless Hands-Only Tactile Aesthetic (cahaya jendela searah, meja rapi lived-in)'
-    : 'Raw Authentic Smartphone 9:16 (pencahayaan indoor tunggal natural, tekstur kulit nyata 30fps)';
+    ? 'Faceless Hands-Only 9:16 TikTok UGC Style (cahaya jendela searah, meja rapi lived-in)'
+    : '9:16 TikTok UGC Style (Raw Authentic Smartphone, pencahayaan indoor tunggal natural, fast-cut dinamis 30fps)';
 
   return { duration, sceneCount, visualConcept, storytellingArc, pacingStrategy, visualStyle };
 }
@@ -1367,7 +1367,7 @@ export function generateRichFallback(
   });
 
   const shortUpper = safeName.toUpperCase().slice(0, 22);
-  const enforceConsistencyLock = adaptiveOptions.consistencyLockEnabled !== false;
+  const enforceConsistencyLock = adaptiveOptions.consistencyLockEnabled === true;
   const lockColorsText =
     adaptiveOptions.packagingColors?.trim() ||
     `exact colors, metallic accents & surface finish of ${safeName} strictly matching attached reference image (never brighter, darker, or shifted)`;
@@ -1418,7 +1418,7 @@ export function generateRichFallback(
   const full9Scenes = [
     {
       ...dynamicScene1,
-      googleFlowPrompt: `[Image 1 Reference: ${safeName}] ${dynamicScene1.cameraAngle}, ${dynamicScene1.visualAction}, strict physical silhouette, colorway, and exact branding matching reference image (${lockShapeText}; colors: ${lockColorsText}; label/mark: "${lockLabelText}"), strict physical laws, realistic gravity and mass inertia, natural hand biomechanics without clipping, consistent indoor smartphone lighting with matching cast shadows, visible natural skin texture, shot on raw smartphone camera 9:16 vertical 30fps, zero morphing.`,
+      googleFlowPrompt: `[Image 1 Reference: ${safeName}] ${dynamicScene1.cameraAngle}, ${dynamicScene1.visualAction}, strict physical silhouette, colorway, and exact branding matching reference image (${lockShapeText}; colors: ${lockColorsText}; label/mark: "${lockLabelText}"), strict physical laws, realistic gravity and mass inertia, natural hand biomechanics without clipping, consistent indoor smartphone lighting with matching cast shadows, visible natural skin texture, 9:16 TikTok UGC style, shot on raw smartphone camera 9:16 vertical 30fps, zero morphing.`,
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     },
     {
@@ -1763,9 +1763,9 @@ export function generateRichFallback(
 
   const physicsTokens = physicsConsistencyCheck
     ? isHardwareOrGadget
-      ? 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, real gravity and solid-contact 5-finger grip without clipping, natural indoor smartphone lighting with matching cast shadows, visible skin pores and natural texture, shot on raw smartphone camera 9:16 vertical 30fps, zero floaty artifacts, zero morphing'
-      : 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, real gravity and solid-contact mechanics without clipping, sealed container intact during operation, natural indoor smartphone lighting with matching cast shadows, visible skin pores and natural texture, shot on raw smartphone camera 9:16 vertical 30fps, zero floaty artifacts, zero morphing'
-    : 'natural product showcase, consistent indoor smartphone lighting, visible natural skin texture, shot on raw smartphone camera 9:16 vertical 30fps';
+      ? 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, real gravity and solid-contact 5-finger grip without clipping, natural indoor smartphone lighting with matching cast shadows, visible skin pores and natural texture, 9:16 TikTok UGC style, shot on raw smartphone camera 9:16 vertical 30fps, zero floaty artifacts, zero morphing'
+      : 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, real gravity and solid-contact mechanics without clipping, sealed container intact during operation, natural indoor smartphone lighting with matching cast shadows, visible skin pores and natural texture, 9:16 TikTok UGC style, shot on raw smartphone camera 9:16 vertical 30fps, zero floaty artifacts, zero morphing'
+    : '9:16 TikTok UGC style, natural product showcase, consistent indoor smartphone lighting, visible natural skin texture, shot on raw smartphone camera 9:16 vertical 30fps';
 
   const getFramingForAngle = (angleName: string, idx: number, total: number): string => {
     const a = angleName.toLowerCase();
@@ -1858,8 +1858,13 @@ export function generateRichFallback(
       if (!/consistency lock\s*:|visual lock\s*:/i.test(flowPrompt)) {
         flowPrompt = `${flowPrompt} - ${visualLockBlock}`;
       }
-      if (!enforceConsistencyLock && !/on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt)) {
-        flowPrompt = `${flowPrompt} - On-Screen Pop-up Text Overlay: "${popupText}"`;
+      if (!enforceConsistencyLock) {
+        if (!/on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt)) {
+          flowPrompt = `${flowPrompt} - On-Screen Pop-up Text Overlay: "${popupText}"`;
+        }
+        if (!/tiktok ugc/i.test(flowPrompt)) {
+          flowPrompt = `${flowPrompt} - 9:16 TikTok UGC style`;
+        }
       }
       if (
         physicsConsistencyCheck &&

@@ -63,7 +63,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   referenceImages = [],
   referenceRoles = [],
   visualBible,
-  consistencyLockEnabled = true,
+  consistencyLockEnabled = false,
   caption: initialCaption,
   scenes,
   hookVariants,
@@ -92,7 +92,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
   if (!isOpen) return null;
 
-  const isConsistencyLocked = consistencyLockEnabled !== false;
+  const isConsistencyLocked = consistencyLockEnabled === true;
   const masterLockBlock = buildConsistencyLockBlock({
     productName: productName || title,
     visualBible,
@@ -329,7 +329,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           if (!flowPrompt) {
             flowPrompt = pureVisual
               ? `[Image 1 Reference: ${title}] Scene ${i + 1} (${sc.cameraAngle || 'Medium Shot'}): ${sc.visualAction} - zero AI-generated overlay text, zero invented labels or marketplace UI, follow physical product & talent in reference image, shot on raw smartphone camera 9:16 vertical 30fps.`
-              : `[Image 1 Reference: ${title}] Scene ${i + 1} (${sc.cameraAngle || 'Medium Shot'}): ${sc.visualAction} - On-Screen Pop-up Text Overlay: "${popupText}" - Follow reference image packaging, shot on raw smartphone camera 9:16 vertical 30fps.`;
+              : `[Image 1 Reference: ${title}] Scene ${i + 1} (${sc.cameraAngle || 'Medium Shot'}): ${sc.visualAction} - On-Screen Pop-up Text Overlay: "${popupText}" - Follow reference image packaging, 9:16 TikTok UGC style, shot on raw smartphone camera 9:16 vertical 30fps.`;
           } else if (!pureVisual && !/on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt)) {
             flowPrompt = `${flowPrompt} - On-Screen Pop-up Text Overlay: "${popupText}"`;
           }
@@ -409,7 +409,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           if (!flowPrompt) {
             flowPrompt = pureVisual
               ? `[Image 1 Reference: ${title}] Scene ${i + 1} (${sc.cameraAngle || 'Medium Shot'}): ${sc.visualAction} - zero AI-generated overlay text, zero invented labels or marketplace UI, follow physical product & talent in reference image, shot on raw smartphone camera 9:16 vertical 30fps.`
-              : `[Image 1 Reference: ${title}] Scene ${i + 1} (${sc.cameraAngle || 'Medium Shot'}): ${sc.visualAction} - On-Screen Pop-up Text Overlay: "${popupText}" - Follow physical packaging in reference image, shot on raw smartphone camera 9:16 vertical 30fps.`;
+              : `[Image 1 Reference: ${title}] Scene ${i + 1} (${sc.cameraAngle || 'Medium Shot'}): ${sc.visualAction} - On-Screen Pop-up Text Overlay: "${popupText}" - Follow physical packaging in reference image, 9:16 TikTok UGC style, shot on raw smartphone camera 9:16 vertical 30fps.`;
           } else if (!pureVisual && !/on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt)) {
             flowPrompt = `${flowPrompt} - On-Screen Pop-up Text Overlay: "${popupText}"`;
           }
@@ -1023,7 +1023,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     sc.googleFlowPrompt ||
                     (isConsistencyLocked
                       ? `[Image 1 Reference: ${title}] Scene ${i + 1} (${sc.cameraAngle}): ${sc.visualAction}. Zero AI-generated overlay text, zero invented labels or marketplace UI, follow physical product & talent in reference image, shot on raw smartphone camera 9:16 vertical 30fps.`
-                      : `[Image 1 Reference: ${title}] Scene ${i + 1} (${sc.cameraAngle}): ${sc.visualAction}. Follow reference image packaging, shot on raw smartphone camera 9:16 vertical 30fps.`);
+                      : `[Image 1 Reference: ${title}] Scene ${i + 1} (${sc.cameraAngle}): ${sc.visualAction}. Follow reference image packaging, 9:16 TikTok UGC style, shot on raw smartphone camera 9:16 vertical 30fps.`);
                   const copyBundle = effectiveNegative
                     ? `${effectiveFlowPrompt}\nNegative Prompt: ${effectiveNegative}`
                     : effectiveFlowPrompt;

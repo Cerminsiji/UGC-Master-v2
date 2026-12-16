@@ -37,7 +37,6 @@ const WATERMARK_MARKERS = [
   'libx264',
   'ffmpeg',
   'libav',
-  'shopee',
   's264',
   'garena',
   'live-tech',

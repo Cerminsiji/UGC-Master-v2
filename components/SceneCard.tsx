@@ -87,7 +87,7 @@ export const SceneCard: React.FC<SceneCardProps> = ({
   referenceImages = [],
   referenceRoles = [],
   visualBible,
-  consistencyLockEnabled = true,
+  consistencyLockEnabled = false,
   onUpdate,
   onMoveUp,
   onMoveDown,
@@ -866,7 +866,7 @@ export const SceneCard: React.FC<SceneCardProps> = ({
                         ? `${referenceImages.length} Referensi Image Terhubung`
                         : 'Mengikuti Referensi Image'}
                     </span>
-                    {consistencyLockEnabled !== false && (
+                    {consistencyLockEnabled === true && (
                       <span className="inline-flex items-center gap-1 text-[9px] bg-emerald-950/80 text-emerald-300 border border-emerald-700/60 px-1.5 py-0.2 rounded font-semibold">
                         <Lock className="w-2.5 h-2.5" />
                         <span>Consistency Lock</span>
@@ -877,7 +877,7 @@ export const SceneCard: React.FC<SceneCardProps> = ({
               </div>
 
               <div className="flex items-center gap-1.5 flex-wrap">
-                {consistencyLockEnabled !== false && (
+                {consistencyLockEnabled === true && (
                   <button
                     type="button"
                     onClick={async () => {
@@ -924,7 +924,7 @@ export const SceneCard: React.FC<SceneCardProps> = ({
                       const neg = (
                         scene.negativePrompt ||
                         visualBible?.negativePromptGlobal ||
-                        (consistencyLockEnabled !== false ? CONSISTENCY_LOCK_NEGATIVE_TOKENS : '')
+                        (consistencyLockEnabled === true ? CONSISTENCY_LOCK_NEGATIVE_TOKENS : '')
                       ).trim();
                       const fullCopyText = neg
                         ? `${scene.googleFlowPrompt}\nNegative Prompt: ${neg}`

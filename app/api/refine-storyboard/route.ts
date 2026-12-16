@@ -62,7 +62,7 @@ export async function POST(req: NextRequest) {
     const isShopee = platform.toLowerCase().includes('shopee');
     const isTikTok = platform.toLowerCase().includes('tiktok');
     const enforcePhysics = project.physicsConsistencyCheck !== false;
-    const enforceConsistencyLock = project.consistencyLockEnabled !== false;
+    const enforceConsistencyLock = project.consistencyLockEnabled === true;
 
     const allReferenceImages: string[] =
       Array.isArray(project.referenceImages) && project.referenceImages.length > 0
@@ -189,7 +189,7 @@ ${JSON.stringify(currentScenesCompact, null, 2)}
 1. Terapkan instruksi pengguna secara cerdas dan kreatif, tingkatkan kualitas keseluruhan storyboard agar lebih realistis, konsisten antar-adegan, dan siap dijadikan prompt video AI.
 2. Satu klip hanya berisi SATU aksi sederhana + SATU perpindahan kamera perlahan dan melanjutkan frame terakhir klip sebelumnya.
 3. Jangan gunakan kalimat klise "Stop scrolling", "Jangan skip dulu", atau "3 alasan" di Adegan 1.
-4. Setiap \`googleFlowPrompt\` wajib memuat tag \`[Image X (Peran): ${productName}]\`, komposisi framing 9:16, Consistency Lock / Visual Lock, pencahayaan tunggal konsisten, dan realisme raw smartphone 30fps${enforcePhysics ? ' beserta "realistic mass inertia" dan "biomechanical constraint adherence"' : ''}. ${enforceConsistencyLock ? 'DILARANG menyuruh AI video merender teks overlay, stiker, harga, layar HP, aplikasi marketplace, tombol, atau UI di dalam `googleFlowPrompt`.' : ''}
+4. Setiap \`googleFlowPrompt\` wajib memuat tag \`[Image X (Peran): ${productName}]\`, komposisi framing 9:16, Consistency Lock / Visual Lock, pencahayaan tunggal konsisten, dan realisme raw smartphone 30fps${enforcePhysics ? ' beserta "realistic mass inertia" dan "biomechanical constraint adherence"' : ''}. ${enforceConsistencyLock ? 'DILARANG menyuruh AI video merender teks overlay, stiker, harga, layar HP, aplikasi marketplace, tombol, atau UI di dalam `googleFlowPrompt`.' : 'Sertakan gaya "9:16 TikTok UGC style" dan `On-Screen Pop-up Text Overlay: "<popupText>"` agar terasa otentik seperti video TikTok FYP.'}
 5. Isi \`refinementSummary\` dalam Bahasa Indonesia yang ringkas dan jelas (menjelaskan apa saja yang ditingkatkan sambil mengonfirmasi identitas produk, motif, talent & referensi visual tetap terkunci).
 6. Caption maksimal 150 karakter termasuk hashtag relevan.`;
 
@@ -301,8 +301,9 @@ ${JSON.stringify(currentScenesCompact, null, 2)}
       },
     };
 
-    const systemPrompt =
-      'You are an elite UGC Storyboard Refinement Specialist. Refine and elevate the provided storyboard according to the user instructions while STRICTLY locking the product identity (productName, brandName, exactLabelText, packagingColors, productShapeMaterial) and the intent of all role-labeled reference images. Maintain physical realism, consistent lighting, raw 9:16 30fps smartphone cinematography, and zero AI clichés. Return strictly valid JSON matching the schema.';
+    const systemPrompt = enforceConsistencyLock
+      ? 'You are an elite UGC Storyboard Refinement Specialist. Refine and elevate the provided storyboard according to the user instructions while STRICTLY locking the product identity (productName, brandName, exactLabelText, packagingColors, productShapeMaterial) and the intent of all role-labeled reference images. Maintain physical realism, consistent lighting, raw 9:16 30fps smartphone cinematography, and zero AI clichés. Return strictly valid JSON matching the schema.'
+      : 'You are an elite Indonesian TikTok UGC Storyboard Refinement Specialist. Refine and elevate the provided storyboard into energetic 9:16 TikTok UGC style with dynamic fast-cut angles, On-Screen Pop-up Text Overlays, and strict Visual Lock on product identity (productName, brandName, exactLabelText, packagingColors, productShapeMaterial) from reference images. Maintain physical realism and zero AI clichés. Return strictly valid JSON matching the schema.';
 
     const aiResult = await generateWithFallbackDetailed(
       prompt,
@@ -358,8 +359,12 @@ ${JSON.stringify(currentScenesCompact, null, 2)}
     );
 
     const physicsTokens = enforcePhysics
-      ? 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid-contact gravity without clipping, consistent natural indoor smartphone lighting, visible natural skin pores and fabric texture, shot on raw smartphone 24mm camera 9:16 vertical 30fps, zero floaty artifacts, zero morphing'
-      : 'consistent natural indoor smartphone lighting, visible natural skin texture, shot on raw smartphone camera 9:16 vertical 30fps';
+      ? enforceConsistencyLock
+        ? 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid-contact gravity without clipping, consistent natural indoor smartphone lighting, visible natural skin pores and fabric texture, shot on raw smartphone 24mm camera 9:16 vertical 30fps, zero floaty artifacts, zero morphing'
+        : 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid-contact gravity without clipping, consistent natural indoor smartphone lighting, visible natural skin pores and fabric texture, 9:16 TikTok UGC style, shot on raw smartphone 24mm camera 9:16 vertical 30fps, zero floaty artifacts, zero morphing'
+      : enforceConsistencyLock
+      ? 'consistent natural indoor smartphone lighting, visible natural skin texture, shot on raw smartphone camera 9:16 vertical 30fps'
+      : '9:16 TikTok UGC style, consistent natural indoor smartphone lighting, visible natural skin texture, shot on raw smartphone camera 9:16 vertical 30fps';
 
     const normalizedScenes: Scene[] = sanitized.map((sc: any, idx: number) => {
       const existingScene = project.scenes[idx];
@@ -424,8 +429,13 @@ ${JSON.stringify(currentScenesCompact, null, 2)}
         if (!/consistency lock\s*:|visual lock\s*:/i.test(flowPrompt)) {
           flowPrompt = `${flowPrompt} - ${visualLockBlock}`;
         }
-        if (!enforceConsistencyLock && !/on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt)) {
-          flowPrompt = `${flowPrompt} - On-Screen Pop-up Text Overlay: "${popupText}"`;
+        if (!enforceConsistencyLock) {
+          if (!/on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt)) {
+            flowPrompt = `${flowPrompt} - On-Screen Pop-up Text Overlay: "${popupText}"`;
+          }
+          if (!/tiktok ugc/i.test(flowPrompt)) {
+            flowPrompt = `${flowPrompt} - 9:16 TikTok UGC style`;
+          }
         }
         if (
           enforcePhysics &&

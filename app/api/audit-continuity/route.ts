@@ -40,7 +40,7 @@ function deterministicContinuityRepair(params: {
     normalizedRoles,
     refTotal,
     visualBible,
-    consistencyLockEnabled = true,
+    consistencyLockEnabled = false,
     persona,
   } = params;
   const total = scenes.length;
@@ -92,7 +92,7 @@ function deterministicContinuityRepair(params: {
     if (!flowPrompt) {
       flowPrompt = consistencyLockEnabled
         ? `${refTag} Clip ${idx + 1} (${angle}): ${visual}. ${lockSnippet}. strict physical laws, realistic mass inertia, biomechanical constraint adherence.`
-        : `${refTag} Scene ${idx + 1} (${angle}): ${visual} - ${lockSnippet}${popupText ? ` - On-Screen Pop-up Text Overlay: "${popupText}"` : ''} - strict physical laws, realistic mass inertia, biomechanical constraint adherence, natural indoor smartphone lighting, visible skin texture, shot on raw smartphone camera 9:16 vertical 30fps.`;
+        : `${refTag} Scene ${idx + 1} (${angle}): ${visual} - ${lockSnippet}${popupText ? ` - On-Screen Pop-up Text Overlay: "${popupText}"` : ''} - strict physical laws, realistic mass inertia, biomechanical constraint adherence, natural indoor smartphone lighting, visible skin texture, 9:16 TikTok UGC style, shot on raw smartphone camera 9:16 vertical 30fps.`;
     } else {
       if (/\[Image\s+\d+[^\]]*\]/i.test(flowPrompt)) {
         flowPrompt = flowPrompt.replace(/(?:\[Image\s+\d+[^\]]*\]\s*)+/i, `${refTag} `);
@@ -148,9 +148,9 @@ export async function POST(req: NextRequest) {
       persona = '',
       tone = '',
       targetPlatform = 'TikTok Shop',
-      consistencyLockEnabled = true,
+      consistencyLockEnabled = false,
     } = body || {};
-    const enforceConsistencyLock = consistencyLockEnabled !== false;
+    const enforceConsistencyLock = consistencyLockEnabled === true;
 
     if (!Array.isArray(scenes) || scenes.length === 0) {
       return NextResponse.json(

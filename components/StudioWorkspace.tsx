@@ -1116,7 +1116,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
   // Add new scene
   const handleAddScene = () => {
     const newOrder = currentProject.scenes.length + 1;
-    const isLocked = currentProject.consistencyLockEnabled !== false;
+    const isLocked = currentProject.consistencyLockEnabled === true;
     const prodLabel = currentProject.productName || 'Produk';
     const newScene: Scene = {
       id: generateId(),
@@ -1140,7 +1140,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
             newOrder - 1,
             newOrder
           )} - shot on raw smartphone camera 9:16 vertical 30fps.`
-        : `[Image 1 Reference: ${prodLabel}] Scene ${newOrder} (Medium Shot): Kreator memperlihatkan manfaat produk secara natural dengan kontak fisik solid tanpa tembus - On-Screen Pop-up Text Overlay: "HASIL MAKSIMAL ✨" - strict physical laws, realistic gravity, natural hand biomechanics without clipping, consistent directional lighting with matching cast shadows, shot on raw smartphone camera 9:16 vertical 30fps.`,
+        : `[Image 1 Reference: ${prodLabel}] Scene ${newOrder} (Medium Shot): Kreator memperlihatkan manfaat produk secara natural dengan kontak fisik solid tanpa tembus - On-Screen Pop-up Text Overlay: "HASIL MAKSIMAL ✨" - strict physical laws, realistic gravity, natural hand biomechanics without clipping, consistent directional lighting with matching cast shadows, 9:16 TikTok UGC style, shot on raw smartphone camera 9:16 vertical 30fps.`,
       imageReferenceNote: 'Pastikan Produk sesuai Gambar referensi yang sudah di attached',
     };
 
@@ -1192,7 +1192,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
           targetPlatform: currentProject.targetPlatform,
           targetAudience: currentProject.targetAudience,
           physicsConsistencyCheck: currentProject.physicsConsistencyCheck,
-          consistencyLockEnabled: currentProject.consistencyLockEnabled !== false,
+          consistencyLockEnabled: currentProject.consistencyLockEnabled === true,
           referenceImages: activeRefs,
           referenceRoles: currentProject.referenceRoles,
           visualBible: currentProject.visualBible,
@@ -1701,7 +1701,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
       });
 
       const enforcePhysicsCheck = payloadToSend.physicsConsistencyCheck !== false;
-      const isConsistencyLocked = payloadToSend.consistencyLockEnabled !== false;
+      const isConsistencyLocked = payloadToSend.consistencyLockEnabled === true;
       const effectiveSource: 'gemini' | 'smart-template' =
         resData?.source === 'gemini' ? 'gemini' : 'smart-template';
 
@@ -1826,8 +1826,8 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
 
         let flowPrompt = sc.googleFlowPrompt && typeof sc.googleFlowPrompt === 'string' ? sc.googleFlowPrompt.trim() : '';
         const physicsTokens = isHardwareOrNonContainer
-          ? 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid hand-to-object contact without clipping, natural indoor smartphone lighting with matching cast shadows, visible skin pores and natural texture, shot on raw smartphone camera 9:16 vertical 30fps, zero floaty motion, zero morphing'
-          : 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid hand-to-object contact without clipping, sealed container intact during operation, natural indoor smartphone lighting with matching cast shadows, visible skin pores and natural texture, shot on raw smartphone camera 9:16 vertical 30fps, zero floaty motion, zero morphing';
+          ? 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid hand-to-object contact without clipping, natural indoor smartphone lighting with matching cast shadows, visible skin pores and natural texture, 9:16 TikTok UGC style, shot on raw smartphone camera 9:16 vertical 30fps, zero floaty motion, zero morphing'
+          : 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid hand-to-object contact without clipping, sealed container intact during operation, natural indoor smartphone lighting with matching cast shadows, visible skin pores and natural texture, 9:16 TikTok UGC style, shot on raw smartphone camera 9:16 vertical 30fps, zero floaty motion, zero morphing';
         const visualLockBlock = resolvedVisualBible
           ? `Visual Lock: exact shape & details (${resolvedVisualBible.productShapeMaterial}), locked motif (${resolvedVisualBible.productMotif || payloadToSend.productMotif || 'match reference'}), exact colors (${resolvedVisualBible.packagingColors}), exact printed label/mark "${resolvedVisualBible.exactLabelText}"`
           : '';
@@ -1853,7 +1853,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
           } else {
             flowPrompt = enforcePhysicsCheck
               ? `${refTag} Scene ${i + 1} (${angle}${sc.compositionFraming ? ` | ${sc.compositionFraming}` : ''}): ${sc.visualAction || ''}${visualLockBlock ? ` - ${visualLockBlock}` : ''} - On-Screen Pop-up Text Overlay: "${popupText}" - ${physicsTokens}.`
-              : `${refTag} Scene ${i + 1} (${angle}${sc.compositionFraming ? ` | ${sc.compositionFraming}` : ''}): ${sc.visualAction || ''}${visualLockBlock ? ` - ${visualLockBlock}` : ''} - On-Screen Pop-up Text Overlay: "${popupText}" - shot on raw smartphone camera 9:16 vertical 30fps.`;
+              : `${refTag} Scene ${i + 1} (${angle}${sc.compositionFraming ? ` | ${sc.compositionFraming}` : ''}): ${sc.visualAction || ''}${visualLockBlock ? ` - ${visualLockBlock}` : ''} - On-Screen Pop-up Text Overlay: "${popupText}" - 9:16 TikTok UGC style, shot on raw smartphone camera 9:16 vertical 30fps.`;
           }
         } else {
           let cleanedExisting = flowPrompt.replace(/\[Image\s+\d+[^\]]*\]\s*/gi, '').trim();
@@ -1866,8 +1866,13 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
           } else if (!isConsistencyLocked && visualLockBlock && !/visual lock\s*:/i.test(flowPrompt)) {
             flowPrompt = `${flowPrompt} - ${visualLockBlock}`;
           }
-          if (!isConsistencyLocked && !/on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt)) {
-            flowPrompt = `${flowPrompt} - On-Screen Pop-up Text Overlay: "${popupText}"`;
+          if (!isConsistencyLocked) {
+            if (!/on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt)) {
+              flowPrompt = `${flowPrompt} - On-Screen Pop-up Text Overlay: "${popupText}"`;
+            }
+            if (!/tiktok ugc/i.test(flowPrompt)) {
+              flowPrompt = `${flowPrompt} - 9:16 TikTok UGC style`;
+            }
           }
           if (
             enforcePhysicsCheck &&
@@ -2082,7 +2087,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
       targetAudience: currentProject.targetAudience || '',
       language: 'id',
       physicsConsistencyCheck: currentProject.physicsConsistencyCheck !== false,
-      consistencyLockEnabled: currentProject.consistencyLockEnabled !== false,
+      consistencyLockEnabled: currentProject.consistencyLockEnabled === true,
     });
   };
 
@@ -2106,7 +2111,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
         scenes: currentProject.scenes,
         productName: currentProject.productName || 'Produk Unggulan',
         visualBible: currentProject.visualBible,
-        consistencyLockEnabled: currentProject.consistencyLockEnabled !== false,
+        consistencyLockEnabled: currentProject.consistencyLockEnabled === true,
         referenceImages: currentProject.visualBible ? undefined : refs,
         referenceRoles: currentProject.referenceRoles,
         persona: currentProject.persona,
@@ -2252,7 +2257,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
       productMotif: data.productMotif,
       talentOutfit: data.talentOutfit,
       roomLocation: data.roomLocation,
-      consistencyLockEnabled: true,
+      consistencyLockEnabled: false,
       productDescription: data.productDescription,
       targetAudience: data.targetAudience,
       keySellingPoints: enrichedSellingPoints,
@@ -2392,7 +2397,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
       const firstScene = p.scenes[0];
       const newScenes = [...p.scenes];
       const updatedDuration = Math.max(2, Math.min(4, Number(firstScene.duration) || 3));
-      const isLocked = p.consistencyLockEnabled !== false;
+      const isLocked = p.consistencyLockEnabled === true;
 
       const refs =
         p.referenceImages && p.referenceImages.length > 0
@@ -2419,7 +2424,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
             0,
             newScenes.length
           )} - shot on raw smartphone camera 9:16 vertical 30fps.`
-        : `${computedRefTag} Scene 1 (${firstScene.cameraAngle || 'POV / Close-up'}): ${hook.visualAction}${labelLock} - On-Screen Pop-up Text Overlay: "${hook.popupText}" - strict physical laws, realistic mass inertia, biomechanical constraint adherence, natural indoor smartphone lighting, visible skin texture, shot on raw smartphone camera 9:16 vertical 30fps.`;
+        : `${computedRefTag} Scene 1 (${firstScene.cameraAngle || 'POV / Close-up'}): ${hook.visualAction}${labelLock} - On-Screen Pop-up Text Overlay: "${hook.popupText}" - strict physical laws, realistic mass inertia, biomechanical constraint adherence, natural indoor smartphone lighting, visible skin texture, 9:16 TikTok UGC style, shot on raw smartphone camera 9:16 vertical 30fps.`;
 
       newScenes[0] = {
         ...firstScene,
@@ -3132,7 +3137,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
                           productMotif: currentProject.visualBible?.productMotif,
                           talentOutfit: currentProject.visualBible?.talentOutfit,
                           roomLocation: currentProject.visualBible?.roomLocation,
-                          consistencyLockEnabled: currentProject.consistencyLockEnabled !== false,
+                          consistencyLockEnabled: currentProject.consistencyLockEnabled === true,
                         });
                         setIsAIGeneratorOpen(true);
                       }}
@@ -3276,7 +3281,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
                                     productMotif: currentProject.visualBible?.productMotif,
                                     talentOutfit: currentProject.visualBible?.talentOutfit,
                                     roomLocation: currentProject.visualBible?.roomLocation,
-                                    consistencyLockEnabled: currentProject.consistencyLockEnabled !== false,
+                                    consistencyLockEnabled: currentProject.consistencyLockEnabled === true,
                                   });
                                   setIsAIGeneratorOpen(true);
                                 }}
@@ -3314,27 +3319,27 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
                         <button
                           type="button"
                           onClick={() => {
-                            const nextVal = currentProject.consistencyLockEnabled === false;
+                            const nextVal = currentProject.consistencyLockEnabled !== true;
                             updateCurrentProject((p) => ({
                               ...p,
                               consistencyLockEnabled: nextVal,
                             }));
                             showToast(
                               nextVal
-                                ? '🔒 Consistency Lock diaktifkan untuk semua klip & export Google Flow.'
-                                : 'Consistency Lock dinonaktifkan sementara.'
+                                ? '🔒 Strict Consistency Lock diaktifkan (tanpa teks overlay AI).'
+                                : '✨ Mode UGC TikTok Style aktif (dengan teks pop-up overlay).'
                             );
                           }}
                           className={`text-[10px] font-bold px-2 py-1 rounded-lg border transition-colors cursor-pointer flex items-center gap-1 ${
-                            currentProject.consistencyLockEnabled !== false
+                            currentProject.consistencyLockEnabled === true
                               ? 'bg-emerald-950/80 text-emerald-300 border-emerald-600/60 hover:bg-emerald-900/70'
-                              : 'bg-slate-900 text-slate-400 border-slate-700 hover:text-white'
+                              : 'bg-cyan-950/70 text-cyan-300 border-cyan-700/60 hover:text-white'
                           }`}
-                          title="Aktif/nonaktifkan aturan Consistency Lock agar produk, motif, outfit, dan ruangan tidak berubah antar-klip"
+                          title="Toggle Strict Consistency Lock (ON = gerak lambat tanpa teks overlay, OFF = UGC TikTok Style)"
                         >
                           <Lock className="w-2.5 h-2.5" />
                           <span>
-                            Lock: {currentProject.consistencyLockEnabled !== false ? 'ON' : 'OFF'}
+                            Strict Lock: {currentProject.consistencyLockEnabled === true ? 'ON' : 'OFF (TikTok UGC)'}
                           </span>
                         </button>
 
@@ -3895,7 +3900,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
                           }
                           referenceRoles={currentProject.referenceRoles}
                           visualBible={currentProject.visualBible}
-                          consistencyLockEnabled={currentProject.consistencyLockEnabled !== false}
+                          consistencyLockEnabled={currentProject.consistencyLockEnabled === true}
                           onUpdate={handleUpdateScene}
                           onDelete={() => handleDeleteScene(scene.id)}
                           onDuplicate={() => handleDuplicateScene(scene)}
@@ -4129,7 +4134,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
           }
           referenceRoles={currentProject.referenceRoles}
           visualBible={currentProject.visualBible}
-          consistencyLockEnabled={currentProject.consistencyLockEnabled !== false}
+          consistencyLockEnabled={currentProject.consistencyLockEnabled === true}
           caption={currentProject.caption}
           scenes={currentProject.scenes}
           hookVariants={currentProject.hookVariants}

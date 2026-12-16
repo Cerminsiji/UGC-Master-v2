@@ -36,8 +36,6 @@ import type { CleanerProgressState } from '@/lib/meta-cleaner-progress';
 import { WatermarkNoiseVisualizer } from './WatermarkNoiseVisualizer';
 import { analyzeVideoHumanization } from '@/lib/humanization-analyzer';
 import { safeJsonParse, safeParseJsonResponse } from '@/utils/helpers';
-import CalibrationDatabasePanel from './CalibrationDatabasePanel';
-import { Database } from 'lucide-react';
 
 interface LogEntry {
   id: string;
@@ -580,7 +578,6 @@ export const MetaCleanerPro: React.FC = () => {
 
   // Single collapsed Forensic Audit & Log drawer (collapsed by default for clean AIO UX)
   const [showAuditDrawer, setShowAuditDrawer] = useState(false);
-  const [showCalibrationModal, setShowCalibrationModal] = useState(false);
   const [auditTab, setAuditTab] = useState<'triggers' | 'av' | 'diag' | 'heatmap' | 'logs'>('triggers');
   const [diagTarget, setDiagTarget] = useState<'before' | 'after'>('after');
   const [showRawProbeJson, setShowRawProbeJson] = useState(false);
@@ -2322,13 +2319,6 @@ export const MetaCleanerPro: React.FC = () => {
           </div>
         </div>
         <div className="flex items-center gap-2 text-xs font-mono font-bold">
-          <button
-            onClick={() => setShowCalibrationModal(true)}
-            className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg flex items-center gap-1.5 shadow transition cursor-pointer"
-          >
-            <Database className="w-3.5 h-3.5" />
-            <span>DB Kalibrasi</span>
-          </button>
           <span className="px-2.5 py-1 bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 rounded-full flex items-center gap-1">
             <ShieldCheck className="w-3.5 h-3.5" />
             <span>Upload-First</span>
@@ -3287,25 +3277,6 @@ export const MetaCleanerPro: React.FC = () => {
           )}
         </div>
       </div>
-
-      {showCalibrationModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-          <div className="relative max-h-[90vh] w-full max-w-6xl overflow-y-auto rounded-2xl border border-slate-800 bg-slate-950 p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-4 mb-4">
-              <h2 className="text-xl font-bold text-white flex items-center gap-2">
-                <Database className="h-6 w-6 text-indigo-400" /> Database Kalibrasi MetaCleaner
-              </h2>
-              <button
-                onClick={() => setShowCalibrationModal(false)}
-                className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-300 hover:bg-slate-700"
-              >
-                Tutup [X]
-              </button>
-            </div>
-            <CalibrationDatabasePanel />
-          </div>
-        </div>
-      )}
     </div>
   );
 };
