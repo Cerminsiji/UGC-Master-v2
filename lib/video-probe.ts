@@ -1423,10 +1423,10 @@ async function analyzeAudioVisualForensics(
       highBand14kDb > lowBandRmsDb - 2.5 || airCliffDb < 2.5 || highBand14kDb >= -45;
     hasSyntheticHiss =
       !isContinuousNoPauseAudio &&
-      (noiseFloorDb >= -35.5 ||
-        (noiseFloorDb >= -38.5 &&
-          (highBand17kDb <= (isMutedRoomClip ? reqMuted17 : -54.5) || highBand14kDb >= -37 || overallRmsDb - noiseFloorDb < 11)) ||
-        (noiseFloorDb >= -42.5 && overallRmsDb < -30 && overallRmsDb - noiseFloorDb < 4.5 && hasSuspiciousFlatHf));
+      (noiseFloorDb >= -28.5 ||
+        (noiseFloorDb >= -31.5 &&
+          (highBand17kDb <= (isMutedRoomClip ? reqMuted17 : -54.5) || highBand14kDb >= -37 || overallRmsDb - noiseFloorDb < 8)) ||
+        (noiseFloorDb >= -36.5 && overallRmsDb < -30 && overallRmsDb - noiseFloorDb < 3.5 && hasSuspiciousFlatHf));
     if (noiseFloorDb <= -55) {
       audioAiFlags.push(`Noise Floor Audio Sintetik (${noiseFloorDb} dB)`);
     } else if (hasSyntheticHiss) {
@@ -1435,19 +1435,19 @@ async function analyzeAudioVisualForensics(
   }
 
   let riskScore = 0;
-  if (isAiFramerate) riskScore += 28;
-  if (isZeroBFrames) riskScore += 18;
-  if (hasPulldownDuplicates) riskScore += 18;
-  if (isPlasticZeroGrain) riskScore += 16;
-  if (hasColorMatrixMismatch) riskScore += 14;
+  if (isAiFramerate) riskScore += 24;
+  if (isZeroBFrames) riskScore += 10;
+  if (hasPulldownDuplicates) riskScore += 16;
+  if (isPlasticZeroGrain) riskScore += 14;
+  if (hasColorMatrixMismatch) riskScore += 12;
   if (isSub1080pDiffusionRes) riskScore += 10;
-  if (hasMoovFreeTombstone) riskScore += 14;
-  if (lumaEntropyAvg > 0 && lumaEntropyAvg < 0.72) riskScore += 14;
-  if (hasZeroCreationTime) riskScore += 16;
-  if (hasFfmpegMuxerBrand) riskScore += 15;
-  if (hasSpoofedMdtaBox) riskScore += 14;
-  if (hasAppleMp4HandlerMismatch) riskScore += 14;
-  if (hasEmptyMetaTombstone) riskScore += 14;
+  if (hasMoovFreeTombstone) riskScore += 12;
+  if (lumaEntropyAvg > 0 && lumaEntropyAvg < 0.72) riskScore += 12;
+  if (hasZeroCreationTime) riskScore += 14;
+  if (hasFfmpegMuxerBrand) riskScore += 12;
+  if (hasSpoofedMdtaBox) riskScore += 12;
+  if (hasAppleMp4HandlerMismatch) riskScore += 12;
+  if (hasEmptyMetaTombstone) riskScore += 12;
   if (startTimeSec > 0.04) riskScore += 10;
   if (hasAudio && (channels === 1 || stereoSideGapDb >= 27.5 || hasInvertedStereoNoise)) riskScore += 16;
   if (hasAudio && digitalSilenceCount > 0) riskScore += 20;
