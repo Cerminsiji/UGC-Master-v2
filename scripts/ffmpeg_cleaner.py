@@ -756,7 +756,9 @@ def _build_organic_room_and_voice_chain(
         f"{denoise_step}"
         f"{gain_step}"
         f"asetrate=48000*{p['pitch_ratio']},aresample=48000:resampler=soxr,atempo={atempo_val},"
-        "highpass=f=85,"
+        "highpass=f=80:poles=2,"
+        "lowpass=f=16500:poles=2,"
+        "vibrato=f=2.6:d=0.0022,"
         f"{hi14_tame}"
         f"equalizer=f=210:t=q:w=1.0:g={eq_g1:.2f},"
         f"equalizer=f=460:t=q:w=1.1:g={eq_g2:.2f},"
@@ -772,10 +774,10 @@ def _build_organic_room_and_voice_chain(
         f"aecho=0.96:0.94:{echo_delays}:{echo_decays},"
         f"stereotools=balance_out=0.01:delay={st_delay:.2f},"
         f"extrastereo=m={eff_extrastereo},"
-        "acompressor=threshold=-12dB:ratio=1.12:attack=15:release=160:makeup=0dB,"
+        "acompressor=threshold=-14dB:ratio=1.15:attack=12:release=140:makeup=0dB,"
         f"{apad_filter}[voice];"
         "[voice][room]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
-        f"highpass=f=30:poles=2,alimiter=limit=0.90:level=0,atrim=start=0.005,asetpts=PTS-STARTPTS{out_label}"
+        f"highpass=f=35:poles=2,alimiter=limit=0.90:level=0,atrim=start=0.005,asetpts=PTS-STARTPTS{out_label}"
     )
 
 

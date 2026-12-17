@@ -2310,18 +2310,20 @@ export const MetaCleanerPro: React.FC = () => {
           </div>
           <div>
             <h2 className="font-bold text-base sm:text-lg leading-tight text-white flex items-center gap-2 flex-wrap">
-              <span>MetaCleaner AIO</span>
-              <span className="text-[11px] font-mono text-emerald-300">· All-in-One Anti-AI &amp; Zero-SEI</span>
+              <span>MetaCleaner AIO v9.0 Pro</span>
+              <span className="text-[11px] font-mono text-emerald-300 bg-emerald-950/80 border border-emerald-700/50 px-2 py-0.5 rounded font-bold">
+                Anti-AI &amp; Broadcast Audio v9.0
+              </span>
             </h2>
             <p className="text-xs text-slate-400">
-              1-Klik pembersihan menyeluruh: Purge SEI/C2PA/UUID, SynthID Scrambler, Organic CMOS &amp; Stereo Room Air.
+              1-Klik purifikasi total: Zero-SEI Bitstream Scrubbing, SynthID Scrambler, Organic CMOS Grain &amp; Broadcast-Grade Acoustic Curve.
             </p>
           </div>
         </div>
         <div className="flex items-center gap-2 text-xs font-mono font-bold">
           <span className="px-2.5 py-1 bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 rounded-full flex items-center gap-1">
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Upload-First</span>
+            <span>Upload-First Engine</span>
           </span>
           <span className="hidden sm:flex px-2.5 py-1 bg-cyan-500/10 border border-cyan-500/25 text-cyan-300 rounded-full items-center gap-1">
             <Clock className="w-3.5 h-3.5" />

@@ -567,6 +567,11 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                     <div
                       key={proj.id}
                       onClick={() => setSelectedId(proj.id)}
+                      onDoubleClick={() => {
+                        setSelectedId(proj.id);
+                        onSelectProject(proj.id);
+                        onClose();
+                      }}
                       className={`p-3 rounded-2xl border transition-all cursor-pointer relative group ${
                         isSelected
                           ? 'bg-gradient-to-r from-purple-950/60 to-indigo-950/40 border-purple-500/80 shadow-lg shadow-purple-950/40 ring-1 ring-purple-500/30'
@@ -614,7 +619,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                         )}
                       </div>
 
-                      {/* Quick duplicate/delete row on hover */}
+                      {/* Quick action row: Muat, duplicate, delete */}
                       <div className="flex items-center justify-between pt-2 mt-2 border-t border-[#1a2336] text-[10px]">
                         <span className="text-slate-500">
                           {proj.createdAt ? new Date(proj.createdAt).toLocaleDateString('id-ID', {
@@ -623,14 +628,29 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                           }) : 'Baru saja'}
                         </span>
 
-                        <div className="flex items-center gap-1 opacity-80 group-hover:opacity-100">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedId(proj.id);
+                              onSelectProject(proj.id);
+                              onClose();
+                            }}
+                            className="flex items-center gap-1 bg-purple-600/30 hover:bg-purple-600 text-purple-200 hover:text-white px-2 py-1 rounded-lg transition-all font-bold text-[10px] cursor-pointer"
+                            title="Muat naskah ini langsung ke editor"
+                          >
+                            <span>Muat</span>
+                            <ArrowRight className="w-3 h-3" />
+                          </button>
+
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
                               onDuplicateProject(proj);
                             }}
-                            className="p-1 rounded text-slate-400 hover:text-white hover:bg-[#1f2b45] transition-colors"
+                            className="p-1 rounded text-slate-400 hover:text-white hover:bg-[#1f2b45] transition-colors cursor-pointer"
                             title="Duplikat naskah"
                           >
                             <Copy className="w-3.5 h-3.5" />
@@ -642,7 +662,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                               onDeleteProject(proj.id);
                             }}
                             disabled={projects.length <= 1}
-                            className="p-1 rounded text-rose-400 hover:text-rose-300 hover:bg-rose-950/50 transition-colors disabled:opacity-20"
+                            className="p-1 rounded text-rose-400 hover:text-rose-300 hover:bg-rose-950/50 transition-colors disabled:opacity-20 cursor-pointer"
                             title="Hapus naskah"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
