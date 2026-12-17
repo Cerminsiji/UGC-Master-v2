@@ -99,6 +99,24 @@ function resolvePythonScriptPath(): string {
   return candidates[0];
 }
 
+function resolveVoiceHumanizerScriptPath(): string | null {
+  const candidates = [
+    path.join(process.cwd(), 'scripts', 'voice_humanizer.py'),
+    path.join(process.cwd(), '.next', 'standalone', 'scripts', 'voice_humanizer.py'),
+    path.resolve(process.cwd(), '..', '..', 'scripts', 'voice_humanizer.py'),
+    '/workspace/scripts/voice_humanizer.py',
+    '/app/applet/scripts/voice_humanizer.py',
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (fsSync.existsSync(candidate) && fsSync.statSync(candidate).isFile()) {
+        return candidate;
+      }
+    } catch {}
+  }
+  return null;
+}
+
 function getExecEnv(): NodeJS.ProcessEnv {
   let ffmpegBin = '';
   let ffprobeBin = '';
@@ -492,13 +510,14 @@ async function generateZeroCropWarpMaps(
   if (warpW < 64 || warpH < 64) return false;
   const mw = warpW <= warpH ? 144 : 256;
   const mh = warpW <= warpH ? 256 : 144;
+  const warpDur = 12.0;
   const envExpr = `pow(max(0,sin(PI*X/${mw - 1})),0.42)*pow(max(0,sin(PI*Y/${mh - 1})),0.42)`;
   const xExpr =
     `clip(round((X/${mw - 1})*${warpW - 1}+${p.warpAx.toFixed(3)}*${envExpr}` +
-    `*(0.65*sin(2.4*PI*X/${mw - 1}+0.92*sin(2*PI*T/${p.warpP1.toFixed(2)})+${p.warpPh1.toFixed(3)})+0.35*cos(3.3*PI*Y/${mh - 1}+1.7*PI*X/${mw - 1}+0.78*cos(2*PI*T/${p.warpP2.toFixed(2)})+${p.warpPh2.toFixed(3)}))),0,${warpW - 1})`;
+    `*(0.65*sin(2.4*PI*X/${mw - 1}+0.92*sin(2*PI*T/${p.warpP1.toFixed(4)})+${p.warpPh1.toFixed(3)})+0.35*cos(3.3*PI*Y/${mh - 1}+1.7*PI*X/${mw - 1}+0.78*cos(2*PI*T/${p.warpP2.toFixed(4)})+${p.warpPh2.toFixed(3)}))),0,${warpW - 1})`;
   const yExpr =
     `clip(round((Y/${mh - 1})*${warpH - 1}+${p.warpAy.toFixed(3)}*${envExpr}` +
-    `*(0.65*cos(2.2*PI*Y/${mh - 1}+0.88*cos(2*PI*T/${p.warpP1.toFixed(2)})+${p.warpPh3.toFixed(3)})+0.35*sin(3.1*PI*X/${mw - 1}-1.5*PI*Y/${mh - 1}+0.76*sin(2*PI*T/${p.warpP2.toFixed(2)})+${p.warpPh4.toFixed(3)}))),0,${warpH - 1})`;
+    `*(0.65*cos(2.2*PI*Y/${mh - 1}+0.88*cos(2*PI*T/${p.warpP1.toFixed(4)})+${p.warpPh3.toFixed(3)})+0.35*sin(3.1*PI*X/${mw - 1}-1.5*PI*Y/${mh - 1}+0.76*sin(2*PI*T/${p.warpP2.toFixed(4)})+${p.warpPh4.toFixed(3)}))),0,${warpH - 1})`;
 
   try {
     await runFfmpeg(
@@ -507,7 +526,7 @@ async function generateZeroCropWarpMaps(
         '-f',
         'lavfi',
         '-i',
-        `nullsrc=s=${mw}x${mh}:d=7.5:r=30,format=gray16le`,
+        `nullsrc=s=${mw}x${mh}:d=${warpDur.toFixed(1)}:r=30,format=gray16le`,
         '-filter_complex',
         `[0:v]split=2[gx][gy];[gx]geq=lum='${xExpr}'[xm];[gy]geq=lum='${yExpr}'[ym]`,
         '-map',
@@ -645,6 +664,13 @@ function generateOrganicJobProfile(
   const postNoiseY = hasGrain ? 4 : 3;
   const postNoiseC = 1;
 
+  const warpLoopCycles: Array<[number, number]> = [
+    [3, 7],
+    [4, 9],
+    [5, 8],
+  ];
+  const [warpK1, warpK2] = warpLoopCycles[crypto.randomInt(0, warpLoopCycles.length)];
+
   return {
     trimStart: randFloat(0.006, 0.014, 3),
     speedPts,
@@ -656,8 +682,8 @@ function generateOrganicJobProfile(
     warpPh2: randFloat(0.15, 2.95, 3),
     warpPh3: randFloat(0.15, 2.95, 3),
     warpPh4: randFloat(0.15, 2.95, 3),
-    warpP1: randFloat(2.73, 4.31, 2),
-    warpP2: randFloat(1.41, 2.19, 2),
+    warpP1: Number((12.0 / warpK1).toFixed(4)),
+    warpP2: Number((12.0 / warpK2).toFixed(4)),
     lensCx: randFloat(0.478, 0.522, 3),
     lensCy: randFloat(0.478, 0.522, 3),
     lensK1: randFloat(-0.072, -0.048, 4),
@@ -702,7 +728,7 @@ function generateOrganicJobProfile(
     minKeyint: crypto.randomInt(12, 23),
     bframes: crypto.randomInt(2, 4),
     refs: crypto.randomInt(2, 4),
-    crf: '24',
+    crf: '22',
     pitchRatio: pitchChoice,
     eqG1: randFloat(0.85, 1.25, 2),
     eqG2: randFloat(-1.05, -0.65, 2),
@@ -912,32 +938,32 @@ function resolveAdaptiveAudioAirProfile(
   exFreq: number;
 } {
   if (suppressHfHiss) {
-    const pinkAmp = Number(Math.max(0.000001, Math.min(0.0015, 0.0002 * pinkScale)).toFixed(6));
-    const brownAmp = Number(Math.max(0.000001, Math.min(0.0015, 0.0003 * pinkScale)).toFixed(6));
-    const wMidAmp = Number(Math.max(0.000001, Math.min(0.0005, 0.00008 * airScale)).toFixed(6));
-    const wHiAmp = Number(Math.max(0.000001, Math.min(0.0002, 0.00003 * airScale)).toFixed(6));
+    const pinkAmp = Number(Math.max(0.00001, Math.min(0.0035, 0.00045 * pinkScale)).toFixed(6));
+    const brownAmp = Number(Math.max(0.00001, Math.min(0.004, 0.00065 * pinkScale)).toFixed(6));
+    const wMidAmp = Number(Math.max(0.00001, Math.min(0.0045, 0.00065 * airScale)).toFixed(6));
+    const wHiAmp = Number(Math.max(0.00001, Math.min(0.0025, 0.00032 * airScale)).toFixed(6));
     return { pinkAmp, brownAmp, wMidAmp, wHiAmp, exAmount: 0, exDrive: 1, exBlend: 0, exFreq: 7400 };
   }
 
   const targetHi17 =
     expectedVoiceDb < -26.5
-      ? Math.max(-54.8, Math.min(-52.4, expectedVoiceDb - 14.5))
-      : Math.max(-54.2, Math.min(-52.2, expectedVoiceDb - 31.4));
+      ? Math.max(-54.2, Math.min(-51.8, expectedVoiceDb - 14.5))
+      : Math.max(-53.2, Math.min(-50.8, expectedVoiceDb - 28.5));
   const effHi17 = Math.min(inputHi17Db, inputHi14Db - 3.6);
   const deficit17 = Math.max(0.0, targetHi17 - effHi17);
 
-  const voiceScale = Math.max(0.55, Math.min(1.25, Math.pow(10, (expectedVoiceDb + 22.0) / 40.0)));
-  const pinkAmp = Number(Math.max(0.000001, Math.min(0.0012, 0.0001 * voiceScale * pinkScale)).toFixed(6));
-  const brownAmp = Number(Math.max(0.000001, Math.min(0.0014, 0.00012 * voiceScale * pinkScale)).toFixed(6));
+  const voiceScale = Math.max(0.55, Math.min(1.3, Math.pow(10, (expectedVoiceDb + 22.0) / 40.0)));
+  const pinkAmp = Number(Math.max(0.00001, Math.min(0.0055, 0.00055 * voiceScale * pinkScale)).toFixed(6));
+  const brownAmp = Number(Math.max(0.00001, Math.min(0.0065, 0.00075 * voiceScale * pinkScale)).toFixed(6));
 
-  const relDb = targetHi17 - -53.6;
+  const relDb = targetHi17 - -52.2;
   let airMult = Math.pow(10, Math.max(-10.0, Math.min(8.0, relDb)) / 20.0);
   if (effHi17 > targetHi17 + 1.5) {
     const excessRatio = Math.min(0.84, Math.pow(10, (effHi17 - (targetHi17 + 1.5)) / 20.0) * 0.54);
     airMult *= Math.max(0.16, 1.0 - excessRatio);
   }
-  const wMidAmp = Number(Math.max(0.000001, Math.min(0.0018, 0.0006 * airMult * airScale)).toFixed(6));
-  const wHiAmp = Number(Math.max(0.000001, Math.min(0.0008, 0.0002 * airMult * airScale)).toFixed(6));
+  const wMidAmp = Number(Math.max(0.00005, Math.min(0.045, 0.0072 * airMult * airScale)).toFixed(6));
+  const wHiAmp = Number(Math.max(0.00002, Math.min(0.025, 0.0042 * airMult * airScale)).toFixed(6));
 
   const factor = Math.min(1.0, deficit17 / 22.0);
   const quietExDamp = expectedVoiceDb < -28.0 ? 0.35 : 1.0;
@@ -946,10 +972,10 @@ function resolveAdaptiveAudioAirProfile(
     brownAmp,
     wMidAmp,
     wHiAmp,
-    exAmount: Number(((0.24 + 0.72 * factor) * quietExDamp).toFixed(2)),
-    exDrive: Number((1.08 + 0.36 * factor * quietExDamp).toFixed(2)),
-    exBlend: Number(((0.18 + 0.24 * factor) * quietExDamp).toFixed(2)),
-    exFreq: deficit17 >= 8.0 ? 6200 : 7200,
+    exAmount: Number(((0.28 + 0.65 * factor) * quietExDamp).toFixed(2)),
+    exDrive: Number((1.1 + 0.34 * factor * quietExDamp).toFixed(2)),
+    exBlend: Number(((0.2 + 0.24 * factor) * quietExDamp).toFixed(2)),
+    exFreq: deficit17 >= 8.0 ? 6400 : 7400,
   };
 }
 
@@ -972,10 +998,10 @@ function buildOrganicRoomAndVoiceChain(
 ): string {
   const effSpeechGain = suppressHfHiss ? 0 : speechGainDb;
   const gainStep = Math.abs(effSpeechGain) >= 0.4 ? `volume=${effSpeechGain.toFixed(2)}dB,` : '';
-  const denoiseStep = useAdaptiveDenoise && !suppressHfHiss ? 'afftdn=nr=7.0:nf=-42:tn=1,' : '';
-  const recenterStep = recenterStereo ? 'pan=stereo|c0=0.58*c0+0.42*c1|c1=0.42*c0+0.58*c1,' : '';
-  const stDelay = recenterStereo ? 0.06 : (p.stDelay || 0.14);
-  const effExtrastereo = recenterStereo ? 1.04 : pinkScale <= 0.15 ? 1.05 : extrastereoM;
+  const denoiseStep = useAdaptiveDenoise && !suppressHfHiss ? 'afftdn=nr=6.0:nf=-44:tn=1,' : '';
+  const recenterStep = recenterStereo ? 'pan=stereo|c0=0.64*c0+0.36*c1|c1=0.34*c0+0.66*c1,' : '';
+  const stDelay = recenterStereo ? 0.28 : Number(Math.min(0.45, Math.max(0.22, (p.stDelay || 0.14) * 2.1)).toFixed(2));
+  const effExtrastereo = recenterStereo ? 1.12 : pinkScale <= 0.15 ? 1.08 : extrastereoM;
   const { pinkAmp, brownAmp, wMidAmp, wHiAmp, exAmount, exDrive, exBlend, exFreq } = resolveAdaptiveAudioAirProfile(
     expectedVoiceDb,
     inputHi14Db,
@@ -996,33 +1022,33 @@ function buildOrganicRoomAndVoiceChain(
   if (suppressHfHiss) {
     hi14Tame = 'lowpass=f=4500:poles=2,';
   } else if (hasPreHfShelf) {
-    hi14Tame = 'treble=g=-4.5:f=17200:t=q:w=0.70,';
+    hi14Tame = 'treble=g=-3.0:f=17200:t=q:w=0.70,';
   } else if (expectedVoiceDb < -26.5 && (inputHi14Db > expectedVoiceDb - 13.0 || inputHi17Db > expectedVoiceDb - 16.0)) {
-    hi14Tame = 'treble=g=-5.5:f=13400:t=q:w=0.65,';
+    hi14Tame = 'treble=g=-4.0:f=13800:t=q:w=0.65,';
   } else if (inputHi14Db > -44.0 || (expectedVoiceDb < -26.5 && inputHi14Db > -51.0)) {
-    hi14Tame = 'treble=g=-4.5:f=14200:t=q:w=0.65,';
+    hi14Tame = 'treble=g=-3.5:f=14500:t=q:w=0.65,';
   }
   const exciterStep = suppressHfHiss
     ? ''
-    : `aexciter=level_in=1:level_out=1:amount=${exAmount.toFixed(2)}:drive=${exDrive.toFixed(2)}:blend=${exBlend.toFixed(2)}:freq=${exFreq}:ceil=16200,`;
-  const echoDecays = pinkScale <= 0.15 ? '0.009|0.005|0.003' : '0.015|0.009|0.005';
+    : `aexciter=level_in=1:level_out=1:amount=${exAmount.toFixed(2)}:drive=${exDrive.toFixed(2)}:blend=${exBlend.toFixed(2)}:freq=${exFreq}:ceil=19200,`;
+  const echoDecays = pinkScale <= 0.15 ? '0.011|0.006|0.003' : '0.016|0.010|0.005';
 
   return [
     `anoisesrc=color=pink:amplitude=${pinkAmp.toFixed(6)}:sample_rate=48000:seed=${p.seedL}[pL]`,
     `anoisesrc=color=pink:amplitude=${pinkAmp.toFixed(6)}:sample_rate=48000:seed=${p.seedR}[pR]`,
     `anoisesrc=color=brown:amplitude=${brownAmp.toFixed(6)}:sample_rate=48000:seed=${p.seedB}[bRoom]`,
-    '[bRoom]highpass=f=45:poles=1,lowpass=f=1800:poles=1,pan=stereo|c0=c0|c1=c0[bSt]',
-    '[pL][pR]amerge=inputs=2,pan=stereo|c0=0.93*c0+0.15*c1|c1=0.93*c0-0.15*c1,highpass=f=75:poles=1,equalizer=f=1800:t=q:w=0.60:g=-1.5,lowpass=f=12500:poles=1,adelay=0|1[ambPink]',
-    `[ambPink][bSt]amix=inputs=2:normalize=0,atrim=start=0.10,asetpts=PTS-STARTPTS,tremolo=f=${tremF}:d=0.09[ambRoom]`,
+    '[bRoom]highpass=f=45:poles=1,lowpass=f=1400:poles=2,pan=stereo|c0=c0|c1=c0[bSt]',
+    '[pL][pR]amerge=inputs=2,pan=stereo|c0=0.88*c0+0.24*c1|c1=0.88*c1-0.24*c0,highpass=f=65:poles=1,equalizer=f=1600:t=q:w=0.65:g=-2.5,lowpass=f=3400:poles=2,adelay=0|3[ambPink]',
+    `[ambPink][bSt]amix=inputs=2:normalize=0,atrim=start=0.10,asetpts=PTS-STARTPTS,tremolo=f=${tremF}:d=0.07[ambRoom]`,
     `anoisesrc=color=white:amplitude=${wMidAmp.toFixed(6)}:sample_rate=48000:seed=${seedMidL}[mL]`,
     `anoisesrc=color=white:amplitude=${wMidAmp.toFixed(6)}:sample_rate=48000:seed=${seedMidR}[mR]`,
-    '[mL][mR]amerge=inputs=2,pan=stereo|c0=0.94*c0+0.14*c1|c1=0.94*c0-0.14*c1,highpass=f=12400:poles=1,lowpass=f=16000:poles=2[wMidAir]',
+    '[mL][mR]amerge=inputs=2,pan=stereo|c0=0.90*c0+0.22*c1|c1=0.90*c1-0.22*c0,highpass=f=14200:poles=2,lowpass=f=16900:poles=2[wMidAir]',
     `anoisesrc=color=white:amplitude=${wHiAmp.toFixed(6)}:sample_rate=48000:seed=${seedAirL}[aL]`,
     `anoisesrc=color=white:amplitude=${wHiAmp.toFixed(6)}:sample_rate=48000:seed=${seedAirR}[aR]`,
-    '[aL][aR]amerge=inputs=2,pan=stereo|c0=0.94*c0+0.14*c1|c1=0.94*c0-0.14*c1,highpass=f=16600:poles=1,lowpass=f=20200:poles=2,adelay=0|2[wHiAir]',
-    `[wMidAir][wHiAir]amix=inputs=2:normalize=0,atrim=start=0.10,asetpts=PTS-STARTPTS,tremolo=f=${airTremF}:d=0.06[micAir]`,
+    '[aL][aR]amerge=inputs=2,pan=stereo|c0=0.90*c0+0.22*c1|c1=0.90*c1-0.22*c0,highpass=f=17400:poles=2,lowpass=f=20600:poles=2,adelay=0|2[wHiAir]',
+    `[wMidAir][wHiAir]amix=inputs=2:normalize=0,atrim=start=0.10,asetpts=PTS-STARTPTS,tremolo=f=${airTremF}:d=0.05[micAir]`,
     '[ambRoom][micAir]amix=inputs=2:normalize=0[room]',
-    `${voicePrefix}aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,${recenterStep}${denoiseStep}${gainStep}asetrate=48000*${p.pitchRatio},aresample=48000:resampler=soxr,atempo=${atempoVal},highpass=f=75:poles=2,lowpass=f=17000:poles=2,vibrato=f=3.4:d=0.0032,chorus=0.6:0.9:50:0.3:0.2:2,${hi14Tame}equalizer=f=500:t=q:w=1.2:g=${p.eqG1.toFixed(2)},equalizer=f=1500:t=q:w=1.3:g=${p.eqG2.toFixed(2)},equalizer=f=2500:t=q:w=1.4:g=${p.eqG3.toFixed(2)},equalizer=f=3500:t=q:w=1.5:g=${p.eqG4.toFixed(2)},equalizer=f=5400:t=q:w=1.1:g=${p.eqG5.toFixed(2)},allpass=f=${p.apF1}:width_type=q:width=0.70,allpass=f=${p.apF2}:width_type=q:width=0.80,allpass=f=${p.apF3}:width_type=q:width=0.85,allpass=f=${p.apF4}:width_type=q:width=0.80,allpass=f=${p.apF5}:width_type=q:width=0.90,${exciterStep}aecho=0.96:0.94:${echoDelays}:${echoDecays},stereotools=balance_out=0.01:delay=${stDelay.toFixed(2)},extrastereo=m=${effExtrastereo},acompressor=threshold=-15dB:ratio=1.18:attack=10:release=130:makeup=0dB,${apadFilter}[voice]`,
+    `${voicePrefix}aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,${recenterStep}${denoiseStep}${gainStep}asetrate=48000*${p.pitchRatio},aresample=48000:resampler=soxr,atempo=${atempoVal},highpass=f=72:poles=2,${hi14Tame}equalizer=f=500:t=q:w=1.2:g=${p.eqG1.toFixed(2)},equalizer=f=1500:t=q:w=1.3:g=${p.eqG2.toFixed(2)},equalizer=f=2500:t=q:w=1.4:g=${p.eqG3.toFixed(2)},equalizer=f=3500:t=q:w=1.5:g=${p.eqG4.toFixed(2)},equalizer=f=5400:t=q:w=1.1:g=${p.eqG5.toFixed(2)},allpass=f=${p.apF1}:width_type=q:width=0.70,allpass=f=${p.apF2}:width_type=q:width=0.80,allpass=f=${p.apF3}:width_type=q:width=0.85,allpass=f=${p.apF4}:width_type=q:width=0.80,allpass=f=${p.apF5}:width_type=q:width=0.90,${exciterStep}aecho=0.96:0.94:${echoDelays}:${echoDecays},stereotools=balance_out=0.01:delay=${stDelay.toFixed(2)},extrastereo=m=${effExtrastereo},acompressor=threshold=-15dB:ratio=1.18:attack=10:release=130:makeup=0dB,${apadFilter}[voice]`,
     `[voice][room]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,highpass=f=30:poles=2,alimiter=limit=0.92:level=0,atrim=start=0.005,asetpts=PTS-STARTPTS${outLabel}`,
   ].join(';');
 }
@@ -1396,53 +1422,19 @@ async function renderCalibratedAudioWavNode(params: {
   const bestWavPath = `${params.wavPath}.best.wav`;
   const auditDur = params.expectedOutDur > 0.7 ? Math.max(0.5, params.expectedOutDur - 0.15) : 18.0;
 
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const effVoiceDb = params.expectedVoiceDb + (suppressHfHiss ? 0 : voiceGainAdj - params.speechGainDb);
-    const audioFc = params.isSafeMode
-      ? buildSafeModeAudioFilterComplex(
-          '[0:a]',
-          '[aout]',
-          params.jobProfile,
-          params.expectedOutDur,
-          voiceGainAdj,
-          params.effSpeedPts,
-          effVoiceDb,
-          params.audioHi14Db,
-          params.audioHi17Db,
-          pinkScale,
-          airScale,
-          useDenoise,
-          recenter,
-          suppressHfHiss
-        )
-      : buildUnifiedAudioFilterComplex(
-          '[0:a]',
-          '[aout]',
-          params.durationSec,
-          params.jobProfile,
-          params.audioDurationSec,
-          params.expectedOutDur,
-          voiceGainAdj,
-          params.effSpeedPts,
-          effVoiceDb,
-          params.audioHi14Db,
-          params.audioHi17Db,
-          pinkScale,
-          airScale,
-          useDenoise,
-          recenter,
-          suppressHfHiss
-        );
+  let sourceAudioPath = params.effectiveInputPath;
+  const humRawWav = `${params.wavPath}.hum_raw.wav`;
+  const humProcWav = `${params.wavPath}.hum_proc.wav`;
+  const humScript = resolveVoiceHumanizerScriptPath();
+  if (humScript && !suppressHfHiss && params.audioMeanDb > -65.0) {
     try {
       await runFfmpeg(
         [
           '-y',
           '-i',
           params.effectiveInputPath,
-          '-filter_complex',
-          audioFc,
           '-map',
-          '[aout]',
+          '0:a:0',
           '-vn',
           '-c:a',
           'pcm_s16le',
@@ -1450,27 +1442,109 @@ async function renderCalibratedAudioWavNode(params: {
           '48000',
           '-ac',
           '2',
-          params.wavPath,
+          '-map_metadata',
+          '-1',
+          '-fflags',
+          '+bitexact',
+          humRawWav,
         ],
-        120000
+        45000
       );
-    } catch {
-      const hasBest = await fs.stat(bestWavPath).catch(() => null);
-      if (hasBest && hasBest.size > 4096) {
-        await fs.rename(bestWavPath, params.wavPath).catch(() => {});
-        return { ok: true, pinkScale: bestPink, airScale: bestAir, voiceGainAdj: bestGain, recenterStereo: bestRecenter, audit: bestAudit };
+      const rawSt = await fs.stat(humRawWav).catch(() => null);
+      if (rawSt && rawSt.size > 4096) {
+        await execFileAsync(
+          'python3',
+          [humScript, humRawWav, humProcWav, String(params.jobProfile.seedAir || 123456)],
+          { env: getExecEnv(), timeout: 35000, maxBuffer: 4 * 1024 * 1024 }
+        );
+        const procSt = await fs.stat(humProcWav).catch(() => null);
+        if (procSt && procSt.size > 4096) {
+          sourceAudioPath = humProcWav;
+        }
       }
-      return { ok: false, pinkScale, airScale, voiceGainAdj, recenterStereo: recenter, audit: bestAudit };
+    } catch {
+      sourceAudioPath = params.effectiveInputPath;
+    } finally {
+      await fs.unlink(humRawWav).catch(() => {});
     }
-    const wavStat = await fs.stat(params.wavPath).catch(() => null);
-    if (!wavStat || wavStat.size <= 4096) {
-      return { ok: false, pinkScale, airScale, voiceGainAdj, recenterStereo: recenter, audit: bestAudit };
-    }
+  }
 
-    const audit = await auditWavForensicsNode(params.wavPath, auditDur);
-    if (!audit) {
-      return { ok: true, pinkScale, airScale, voiceGainAdj, recenterStereo: recenter, audit: null };
-    }
+  try {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const effVoiceDb = params.expectedVoiceDb + (suppressHfHiss ? 0 : voiceGainAdj - params.speechGainDb);
+      const audioFc = params.isSafeMode
+        ? buildSafeModeAudioFilterComplex(
+            '[0:a]',
+            '[aout]',
+            params.jobProfile,
+            params.expectedOutDur,
+            voiceGainAdj,
+            params.effSpeedPts,
+            effVoiceDb,
+            params.audioHi14Db,
+            params.audioHi17Db,
+            pinkScale,
+            airScale,
+            useDenoise,
+            recenter,
+            suppressHfHiss
+          )
+        : buildUnifiedAudioFilterComplex(
+            '[0:a]',
+            '[aout]',
+            params.durationSec,
+            params.jobProfile,
+            params.audioDurationSec,
+            params.expectedOutDur,
+            voiceGainAdj,
+            params.effSpeedPts,
+            effVoiceDb,
+            params.audioHi14Db,
+            params.audioHi17Db,
+            pinkScale,
+            airScale,
+            useDenoise,
+            recenter,
+            suppressHfHiss
+          );
+      try {
+        await runFfmpeg(
+          [
+            '-y',
+            '-i',
+            sourceAudioPath,
+            '-filter_complex',
+            audioFc,
+            '-map',
+            '[aout]',
+            '-vn',
+            '-c:a',
+            'pcm_s16le',
+            '-ar',
+            '48000',
+            '-ac',
+            '2',
+            params.wavPath,
+          ],
+          120000
+        );
+      } catch {
+        const hasBest = await fs.stat(bestWavPath).catch(() => null);
+        if (hasBest && hasBest.size > 4096) {
+          await fs.rename(bestWavPath, params.wavPath).catch(() => {});
+          return { ok: true, pinkScale: bestPink, airScale: bestAir, voiceGainAdj: bestGain, recenterStereo: bestRecenter, audit: bestAudit };
+        }
+        return { ok: false, pinkScale, airScale, voiceGainAdj, recenterStereo: recenter, audit: bestAudit };
+      }
+      const wavStat = await fs.stat(params.wavPath).catch(() => null);
+      if (!wavStat || wavStat.size <= 4096) {
+        return { ok: false, pinkScale, airScale, voiceGainAdj, recenterStereo: recenter, audit: bestAudit };
+      }
+
+      const audit = await auditWavForensicsNode(params.wavPath, auditDur);
+      if (!audit) {
+        return { ok: true, pinkScale, airScale, voiceGainAdj, recenterStereo: recenter, audit: null };
+      }
     const curScore = scoreAudioAuditViolationsNode(audit, suppressHfHiss);
     if (curScore < bestScore) {
       bestScore = curScore;
@@ -1587,10 +1661,13 @@ async function renderCalibratedAudioWavNode(params: {
         Math.min(8.0, airScale * Math.pow(10, Math.max(0.5, Math.min(14.0, deficitAir)) / 20.0))
       );
     }
-  }
+    }
 
-  await fs.rename(bestWavPath, params.wavPath).catch(() => {});
-  return { ok: true, pinkScale: bestPink, airScale: bestAir, voiceGainAdj: bestGain, recenterStereo: bestRecenter, audit: bestAudit };
+    await fs.rename(bestWavPath, params.wavPath).catch(() => {});
+    return { ok: true, pinkScale: bestPink, airScale: bestAir, voiceGainAdj: bestGain, recenterStereo: bestRecenter, audit: bestAudit };
+  } finally {
+    await fs.unlink(humProcWav).catch(() => {});
+  }
 }
 
 /**
