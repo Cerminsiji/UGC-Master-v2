@@ -2310,13 +2310,13 @@ export const MetaCleanerPro: React.FC = () => {
           </div>
           <div>
             <h2 className="font-bold text-base sm:text-lg leading-tight text-white flex items-center gap-2 flex-wrap">
-              <span>MetaCleaner AIO v9.0 Pro</span>
+              <span>MetaCleaner Pro v12.0 AIO Engine</span>
               <span className="text-[11px] font-mono text-emerald-300 bg-emerald-950/80 border border-emerald-700/50 px-2 py-0.5 rounded font-bold">
-                Anti-AI &amp; Broadcast Audio v9.0
+                Formant-Articulatory &amp; Intonation v12.0
               </span>
             </h2>
             <p className="text-xs text-slate-400">
-              1-Klik purifikasi total: Zero-SEI Bitstream Scrubbing, SynthID Scrambler, Organic CMOS Grain &amp; Broadcast-Grade Acoustic Curve.
+              Purifikasi tingkat lanjut v12.0: F1–F4 Formant Trajectory, Natural Intonation Contour, Zero-SEI Scrubbing &amp; Organic CMOS.
             </p>
           </div>
         </div>
@@ -2607,21 +2607,21 @@ export const MetaCleanerPro: React.FC = () => {
                       : `${beforeState.seiCount} SEI`}
                   </span>
                 </div>
-                <div className="flex justify-between gap-2">
-                  <span className="text-slate-500">Vendor / Container:</span>
-                  <span className="text-slate-200 truncate max-w-[200px]">{beforeState.encoder}</span>
+                <div className="flex justify-between gap-3 items-start">
+                  <span className="text-slate-500 shrink-0">Vendor / Container:</span>
+                  <span className="text-slate-200 text-right break-words whitespace-normal">{beforeState.encoder}</span>
                 </div>
-                <div className="flex justify-between gap-2">
-                  <span className="text-slate-500">Visual &amp; FPS:</span>
-                  <span className={beforeProbe?.audioVisualForensics.visual.visualClean ? 'text-emerald-400' : 'text-amber-300'}>
+                <div className="flex justify-between gap-3 items-start">
+                  <span className="text-slate-500 shrink-0">Visual &amp; FPS:</span>
+                  <span className={`text-right break-words whitespace-normal ${beforeProbe?.audioVisualForensics.visual.visualClean ? 'text-emerald-400' : 'text-amber-300'}`}>
                     {beforeProbe
                       ? `${beforeProbe.audioVisualForensics.visual.width}x${beforeProbe.audioVisualForensics.visual.height} • ${beforeProbe.audioVisualForensics.visual.fps}fps (${beforeProbe.audioVisualForensics.visual.visualClean ? 'Organik' : 'AI Signal'})`
                       : beforeState.containerType}
                   </span>
                 </div>
-                <div className="flex justify-between gap-2">
-                  <span className="text-slate-500">Audio &amp; Spektrum:</span>
-                  <span className={beforeProbe?.audioVisualForensics.audio.audioClean ? 'text-emerald-400' : 'text-amber-300'}>
+                <div className="flex justify-between gap-3 items-start">
+                  <span className="text-slate-500 shrink-0">Audio &amp; Spektrum:</span>
+                  <span className={`text-right break-words whitespace-normal ${beforeProbe?.audioVisualForensics.audio.audioClean ? 'text-emerald-400' : 'text-amber-300'}`}>
                     {beforeProbe
                       ? beforeProbe.audioVisualForensics.audio.hasAudio
                         ? `Air ${beforeProbe.audioVisualForensics.audio.highBand17kDb}dB • Gap ${beforeProbe.audioVisualForensics.audio.stereoSideGapDb}dB (${beforeProbe.audioVisualForensics.audio.audioClean ? 'Organik' : 'AI Audio'})`
@@ -2629,9 +2629,9 @@ export const MetaCleanerPro: React.FC = () => {
                       : 'Menunggu Probe'}
                   </span>
                 </div>
-                <div className="flex justify-between gap-2 pt-1 border-t border-slate-800/70">
-                  <span className="text-slate-500">Status Detektor:</span>
-                  <span className={beforeState.riskClean ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold truncate max-w-[210px]'}>
+                <div className="flex justify-between gap-3 items-start pt-1 border-t border-slate-800/70">
+                  <span className="text-slate-500 shrink-0">Status Detektor:</span>
+                  <span className={`text-right break-words whitespace-normal ${beforeState.riskClean ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}`}>
                     {beforeState.riskText}
                   </span>
                 </div>
@@ -2669,29 +2669,29 @@ export const MetaCleanerPro: React.FC = () => {
               </div>
 
               <div className="bg-slate-950 rounded-xl border border-slate-800 p-3 text-[11px] font-mono space-y-1.5 flex-1">
-                <div className="flex justify-between gap-2">
-                  <span className="text-slate-500">SEI / C2PA / UUID:</span>
-                  <span className={afterState.seiClean && afterState.c2paClean && afterState.uuidClean ? 'text-emerald-400 font-bold' : 'text-slate-400'}>
+                <div className="flex justify-between gap-3 items-start">
+                  <span className="text-slate-500 shrink-0">SEI / C2PA / UUID:</span>
+                  <span className={`text-right break-words whitespace-normal ${afterState.seiClean && afterState.c2paClean && afterState.uuidClean ? 'text-emerald-400 font-bold' : 'text-slate-400'}`}>
                     {afterProbe
                       ? `${afterProbe.seiReport.totalSeiUnits} SEI • ${afterProbe.jumbfManifests.length} C2PA • ${afterProbe.uuidClaims.length} UUID`
                       : afterState.sei}
                   </span>
                 </div>
-                <div className="flex justify-between gap-2">
-                  <span className="text-slate-500">Kamera OEM:</span>
-                  <span className="text-slate-200 truncate max-w-[200px]">{afterState.encoder}</span>
+                <div className="flex justify-between gap-3 items-start">
+                  <span className="text-slate-500 shrink-0">Kamera OEM:</span>
+                  <span className="text-slate-200 text-right break-words whitespace-normal">{afterState.encoder}</span>
                 </div>
-                <div className="flex justify-between gap-2">
-                  <span className="text-slate-500">Visual &amp; FPS:</span>
-                  <span className={afterProbe?.audioVisualForensics.visual.visualClean ? 'text-emerald-400 font-bold' : 'text-slate-400'}>
+                <div className="flex justify-between gap-3 items-start">
+                  <span className="text-slate-500 shrink-0">Visual &amp; FPS:</span>
+                  <span className={`text-right break-words whitespace-normal ${afterProbe?.audioVisualForensics.visual.visualClean ? 'text-emerald-400 font-bold' : 'text-slate-400'}`}>
                     {afterProbe
                       ? `${afterProbe.audioVisualForensics.visual.width}x${afterProbe.audioVisualForensics.visual.height} • ${afterProbe.audioVisualForensics.visual.fps}fps (${afterProbe.audioVisualForensics.visual.visualClean ? 'Organik' : 'Perlu Cek'})`
                       : 'Menunggu proses'}
                   </span>
                 </div>
-                <div className="flex justify-between gap-2">
-                  <span className="text-slate-500">Audio &amp; Spektrum:</span>
-                  <span className={afterProbe?.audioVisualForensics.audio.audioClean ? 'text-emerald-400 font-bold' : 'text-slate-400'}>
+                <div className="flex justify-between gap-3 items-start">
+                  <span className="text-slate-500 shrink-0">Audio &amp; Spektrum:</span>
+                  <span className={`text-right break-words whitespace-normal ${afterProbe?.audioVisualForensics.audio.audioClean ? 'text-emerald-400 font-bold' : 'text-slate-400'}`}>
                     {afterProbe
                       ? afterProbe.audioVisualForensics.audio.hasAudio
                         ? `Air ${afterProbe.audioVisualForensics.audio.highBand17kDb}dB • Gap ${afterProbe.audioVisualForensics.audio.stereoSideGapDb}dB (${afterProbe.audioVisualForensics.audio.audioClean ? 'Organik' : 'Perlu Cek'})`
@@ -2699,9 +2699,9 @@ export const MetaCleanerPro: React.FC = () => {
                       : 'Menunggu proses'}
                   </span>
                 </div>
-                <div className="flex justify-between gap-2 pt-1 border-t border-slate-800/70">
-                  <span className="text-slate-500">Ukuran &amp; Status:</span>
-                  <span className={afterState.riskClean ? 'text-emerald-400 font-bold' : 'text-slate-300'}>
+                <div className="flex justify-between gap-3 items-start pt-1 border-t border-slate-800/70">
+                  <span className="text-slate-500 shrink-0">Ukuran &amp; Status:</span>
+                  <span className={`text-right break-words whitespace-normal ${afterState.riskClean ? 'text-emerald-400 font-bold' : 'text-slate-300'}`}>
                     {outBytes > 0 && currentFile?.size
                       ? `${(currentFile.size / (1024 * 1024)).toFixed(2)} MB → ${(outBytes / (1024 * 1024)).toFixed(2)} MB • ${afterProbe?.audioVisualForensics.aiVerdict || 'SIAP'}`
                       : afterState.riskText}
