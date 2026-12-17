@@ -1397,7 +1397,7 @@ async function analyzeAudioVisualForensics(
       } else if (highBand14kDb <= reqMuted14) {
         audioAiFlags.push(`Energi Udara >14kHz sangat rendah (${highBand14kDb} dB)`);
       }
-    } else if (highBand17kDb <= -56 || (airCliffDb >= maxAllowedAirCliff && highBand17kDb <= -52.5)) {
+    } else if (highBand17kDb <= -58 || (airCliffDb >= maxAllowedAirCliff && highBand17kDb <= -54.5)) {
       audioAiFlags.push(`Pemotongan Spektrum Vocoder AI >17kHz (${highBand17kDb} dB • cliff ${airCliffDb} dB)`);
     } else if ((airCliffDb < -1.0 && highBand17kDb > -54) || (highBand17kDb > -55.0 && highBand14kDb - highBand17kDb < 2.2)) {
       hasInvertedHfSpike = true;
