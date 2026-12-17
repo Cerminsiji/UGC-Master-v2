@@ -912,10 +912,10 @@ function resolveAdaptiveAudioAirProfile(
   exFreq: number;
 } {
   if (suppressHfHiss) {
-    const pinkAmp = Number(Math.max(0.00015, Math.min(0.035, 0.0055 * pinkScale)).toFixed(6));
-    const brownAmp = Number(Math.max(0.00020, Math.min(0.035, 0.0075 * pinkScale)).toFixed(6));
-    const wMidAmp = Number(Math.max(0.00010, Math.min(0.010, 0.0020 * airScale)).toFixed(6));
-    const wHiAmp = Number(Math.max(0.00005, Math.min(0.005, 0.0008 * airScale)).toFixed(6));
+    const pinkAmp = Number(Math.max(0.000001, Math.min(0.0015, 0.0002 * pinkScale)).toFixed(6));
+    const brownAmp = Number(Math.max(0.000001, Math.min(0.0015, 0.0003 * pinkScale)).toFixed(6));
+    const wMidAmp = Number(Math.max(0.000001, Math.min(0.0005, 0.00008 * airScale)).toFixed(6));
+    const wHiAmp = Number(Math.max(0.000001, Math.min(0.0002, 0.00003 * airScale)).toFixed(6));
     return { pinkAmp, brownAmp, wMidAmp, wHiAmp, exAmount: 0, exDrive: 1, exBlend: 0, exFreq: 7400 };
   }
 
@@ -927,8 +927,8 @@ function resolveAdaptiveAudioAirProfile(
   const deficit17 = Math.max(0.0, targetHi17 - effHi17);
 
   const voiceScale = Math.max(0.55, Math.min(1.25, Math.pow(10, (expectedVoiceDb + 22.0) / 40.0)));
-  const pinkAmp = Number(Math.max(0.00005, Math.min(0.025, 0.0022 * voiceScale * pinkScale)).toFixed(6));
-  const brownAmp = Number(Math.max(0.00005, Math.min(0.028, 0.0028 * voiceScale * pinkScale)).toFixed(6));
+  const pinkAmp = Number(Math.max(0.000001, Math.min(0.0012, 0.0001 * voiceScale * pinkScale)).toFixed(6));
+  const brownAmp = Number(Math.max(0.000001, Math.min(0.0014, 0.00012 * voiceScale * pinkScale)).toFixed(6));
 
   const relDb = targetHi17 - -53.6;
   let airMult = Math.pow(10, Math.max(-10.0, Math.min(8.0, relDb)) / 20.0);
@@ -936,8 +936,8 @@ function resolveAdaptiveAudioAirProfile(
     const excessRatio = Math.min(0.84, Math.pow(10, (effHi17 - (targetHi17 + 1.5)) / 20.0) * 0.54);
     airMult *= Math.max(0.16, 1.0 - excessRatio);
   }
-  const wMidAmp = Number(Math.max(0.00012, Math.min(0.036, 0.0145 * airMult * airScale)).toFixed(6));
-  const wHiAmp = Number(Math.max(0.00005, Math.min(0.016, 0.0060 * airMult * airScale)).toFixed(6));
+  const wMidAmp = Number(Math.max(0.000001, Math.min(0.0018, 0.0006 * airMult * airScale)).toFixed(6));
+  const wHiAmp = Number(Math.max(0.000001, Math.min(0.0008, 0.0002 * airMult * airScale)).toFixed(6));
 
   const factor = Math.min(1.0, deficit17 / 22.0);
   const quietExDamp = expectedVoiceDb < -28.0 ? 0.35 : 1.0;

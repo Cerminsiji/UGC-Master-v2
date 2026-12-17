@@ -645,10 +645,10 @@ def _resolve_adaptive_audio_air_profile(
     Returns: (pink_amp, brown_amp, w_mid_amp, w_hi_amp, ex_amount, ex_drive, ex_blend, ex_freq)
     """
     if suppress_hf_hiss:
-        pink_amp = round(max(0.00015, min(0.0350, 0.0055 * pink_scale)), 6)
-        brown_amp = round(max(0.00020, min(0.0350, 0.0075 * pink_scale)), 6)
-        w_mid_amp = round(max(0.00010, min(0.0100, 0.0020 * air_scale)), 6)
-        w_hi_amp = round(max(0.00005, min(0.0050, 0.0008 * air_scale)), 6)
+        pink_amp = round(max(0.000001, min(0.00150, 0.0002 * pink_scale)), 6)
+        brown_amp = round(max(0.000001, min(0.00150, 0.0003 * pink_scale)), 6)
+        w_mid_amp = round(max(0.000001, min(0.00050, 0.00008 * air_scale)), 6)
+        w_hi_amp = round(max(0.000001, min(0.00020, 0.00003 * air_scale)), 6)
         return (pink_amp, brown_amp, w_mid_amp, w_hi_amp, 0.0, 1.0, 0.0, 7400)
 
     if expected_voice_db < -26.5:
@@ -659,16 +659,16 @@ def _resolve_adaptive_audio_air_profile(
     deficit_17 = max(0.0, target_hi17 - eff_hi17)
 
     voice_scale = max(0.55, min(1.25, 10.0 ** ((expected_voice_db + 22.0) / 40.0)))
-    pink_amp = round(max(0.00005, min(0.0250, 0.0022 * voice_scale * pink_scale)), 6)
-    brown_amp = round(max(0.00005, min(0.0280, 0.0028 * voice_scale * pink_scale)), 6)
+    pink_amp = round(max(0.000001, min(0.00120, 0.0001 * voice_scale * pink_scale)), 6)
+    brown_amp = round(max(0.000001, min(0.00140, 0.00012 * voice_scale * pink_scale)), 6)
 
     rel_db = target_hi17 - (-53.6)
     air_mult = 10.0 ** (max(-10.0, min(8.0, rel_db)) / 20.0)
     if eff_hi17 > target_hi17 + 1.5:
         excess_ratio = min(0.84, 10.0 ** ((eff_hi17 - (target_hi17 + 1.5)) / 20.0) * 0.54)
         air_mult *= max(0.16, 1.0 - excess_ratio)
-    w_mid_amp = round(max(0.00012, min(0.0360, 0.0145 * air_mult * air_scale)), 6)
-    w_hi_amp = round(max(0.00005, min(0.0160, 0.0060 * air_mult * air_scale)), 6)
+    w_mid_amp = round(max(0.000001, min(0.00180, 0.0006 * air_mult * air_scale)), 6)
+    w_hi_amp = round(max(0.000001, min(0.00080, 0.0002 * air_mult * air_scale)), 6)
 
     factor = min(1.0, deficit_17 / 22.0)
     quiet_ex_damp = 0.35 if expected_voice_db < -28.0 else 1.0
