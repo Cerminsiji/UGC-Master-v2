@@ -931,10 +931,10 @@ function buildUnifiedVideoFilter(
 }
 
 /**
- * Decoupled Self-Adapting Audio Room & Smooth 4-Pole Monotonic Air Profile (V12.2):
- * - Low-stationary warm indoor room bed <3.4kHz (dynamic ~-49..-53dB floor; zero -42dB flat noise brick)
- * - Steep 4-pole isolated ultrasonic mic air [wMidAir] + [wHiAir]
- * - Coherent positive L/R acoustic cross-feed (zero Haas lag-7 comb notch or negative-phase Side spike)
+ * Decoupled Self-Adapting Audio Room & Strictly Downward-Sloping Condenser Air Profile (V12.3):
+ * - Low-stationary warm indoor room bed <3.4kHz (clean floor; zero stationary white hiss)
+ * - Continuous 8.2–19.8kHz downward-sloping condenser air (fills 8.5–11.5kHz canyon without >15kHz upward shelf)
+ * - Coherent positive L/R acoustic cross-feed (zero Haas lag comb notch)
  */
 function resolveAdaptiveAudioAirProfile(
   expectedVoiceDb = -22.0,
@@ -954,32 +954,32 @@ function resolveAdaptiveAudioAirProfile(
   exFreq: number;
 } {
   if (suppressHfHiss) {
-    const pinkAmp = Number(Math.max(0.00001, Math.min(0.0035, 0.00024 * pinkScale)).toFixed(6));
-    const brownAmp = Number(Math.max(0.00001, Math.min(0.004, 0.00038 * pinkScale)).toFixed(6));
-    const wMidAmp = Number(Math.max(0.00001, Math.min(0.0045, 0.00045 * airScale)).toFixed(6));
-    const wHiAmp = Number(Math.max(0.00001, Math.min(0.0025, 0.00022 * airScale)).toFixed(6));
-    return { pinkAmp, brownAmp, wMidAmp, wHiAmp, exAmount: 0, exDrive: 1, exBlend: 0, exFreq: 7400 };
+    const pinkAmp = Number(Math.max(0.00001, Math.min(0.003, 0.00018 * pinkScale)).toFixed(6));
+    const brownAmp = Number(Math.max(0.00001, Math.min(0.0035, 0.00028 * pinkScale)).toFixed(6));
+    const wMidAmp = Number(Math.max(0.00001, Math.min(0.004, 0.00038 * airScale)).toFixed(6));
+    const wHiAmp = Number(Math.max(0.00001, Math.min(0.0022, 0.00018 * airScale)).toFixed(6));
+    return { pinkAmp, brownAmp, wMidAmp, wHiAmp, exAmount: 0, exDrive: 1, exBlend: 0, exFreq: 5600 };
   }
 
   const targetHi17 =
     expectedVoiceDb < -26.5
-      ? Math.max(-54.2, Math.min(-51.8, expectedVoiceDb - 14.5))
-      : Math.max(-53.2, Math.min(-50.8, expectedVoiceDb - 28.5));
+      ? Math.max(-54.4, Math.min(-52.2, expectedVoiceDb - 15.0))
+      : Math.max(-53.6, Math.min(-51.4, expectedVoiceDb - 29.0));
   const effHi17 = Math.min(inputHi17Db, inputHi14Db - 3.6);
   const deficit17 = Math.max(0.0, targetHi17 - effHi17);
 
-  const voiceScale = Math.max(0.55, Math.min(1.3, Math.pow(10, (expectedVoiceDb + 22.0) / 40.0)));
-  const pinkAmp = Number(Math.max(0.00001, Math.min(0.0055, 0.00032 * voiceScale * pinkScale)).toFixed(6));
-  const brownAmp = Number(Math.max(0.00001, Math.min(0.0065, 0.00046 * voiceScale * pinkScale)).toFixed(6));
+  const voiceScale = Math.max(0.55, Math.min(1.25, Math.pow(10, (expectedVoiceDb + 22.0) / 40.0)));
+  const pinkAmp = Number(Math.max(0.00001, Math.min(0.004, 0.00015 * voiceScale * pinkScale)).toFixed(6));
+  const brownAmp = Number(Math.max(0.00001, Math.min(0.005, 0.00024 * voiceScale * pinkScale)).toFixed(6));
 
-  const relDb = targetHi17 - -52.2;
+  const relDb = targetHi17 - -52.6;
   let airMult = Math.pow(10, Math.max(-10.0, Math.min(8.0, relDb)) / 20.0);
   if (effHi17 > targetHi17 + 1.5) {
-    const excessRatio = Math.min(0.45, Math.pow(10, (effHi17 - (targetHi17 + 1.5)) / 20.0) * 0.38);
+    const excessRatio = minExcess(effHi17, targetHi17);
     airMult *= Math.max(0.42, 1.0 - excessRatio);
   }
-  const wMidAmp = Number(Math.max(0.00005, Math.min(0.08, 0.0036 * airMult * airScale)).toFixed(6));
-  const wHiAmp = Number(Math.max(0.00002, Math.min(0.05, 0.0030 * airMult * airScale)).toFixed(6));
+  const wMidAmp = Number(Math.max(0.00005, Math.min(0.075, 0.0056 * airMult * airScale)).toFixed(6));
+  const wHiAmp = Number(Math.max(0.00002, Math.min(0.042, 0.0028 * airMult * airScale)).toFixed(6));
 
   const factor = Math.min(1.0, deficit17 / 22.0);
   const quietExDamp = expectedVoiceDb < -28.0 ? 0.35 : 1.0;
@@ -988,11 +988,15 @@ function resolveAdaptiveAudioAirProfile(
     brownAmp,
     wMidAmp,
     wHiAmp,
-    exAmount: Number(((0.28 + 0.65 * factor) * quietExDamp).toFixed(2)),
-    exDrive: Number((1.1 + 0.34 * factor * quietExDamp).toFixed(2)),
-    exBlend: Number(((0.2 + 0.24 * factor) * quietExDamp).toFixed(2)),
-    exFreq: deficit17 >= 8.0 ? 6400 : 7400,
+    exAmount: Number(((0.20 + 0.45 * factor) * quietExDamp).toFixed(2)),
+    exDrive: Number((1.08 + 0.28 * factor * quietExDamp).toFixed(2)),
+    exBlend: Number(((0.18 + 0.20 * factor) * quietExDamp).toFixed(2)),
+    exFreq: deficit17 >= 8.0 ? 5400 : 6200,
   };
+}
+
+function minExcess(effHi17: number, targetHi17: number): number {
+  return Math.min(0.45, Math.pow(10, (effHi17 - (targetHi17 + 1.5)) / 20.0) * 0.38);
 }
 
 function buildOrganicRoomAndVoiceChain(
@@ -1018,7 +1022,7 @@ function buildOrganicRoomAndVoiceChain(
   const recenterStep = recenterStereo
     ? 'pan=stereo|c0=0.58*c0+0.42*c1|c1=0.42*c0+0.58*c1,'
     : 'pan=stereo|c0=0.56*c0+0.44*c1|c1=0.44*c0+0.56*c1,';
-  const { pinkAmp, brownAmp, wMidAmp, wHiAmp, exAmount, exDrive, exBlend, exFreq } = resolveAdaptiveAudioAirProfile(
+  const { pinkAmp, brownAmp, wMidAmp, exAmount, exDrive, exBlend, exFreq } = resolveAdaptiveAudioAirProfile(
     expectedVoiceDb,
     inputHi14Db,
     inputHi17Db,
@@ -1026,30 +1030,29 @@ function buildOrganicRoomAndVoiceChain(
     airScale,
     suppressHfHiss
   );
+  const wAirSlopeAmp = Number(Math.min(0.032, wMidAmp * 1.35).toFixed(6));
   const seedAirL = p.seedAir || 404041;
   const seedAirR = (seedAirL ^ 0x5a5a5) + 137;
-  const seedMidL = (seedAirL ^ 0x33333) + 29;
-  const seedMidR = (seedAirR ^ 0x66666) + 73;
   const tremF = (p.tremF || 0.29).toFixed(2);
   const tremF2 = ((p.tremF || 0.29) * 1.73).toFixed(2);
   const airTremF = (p.airTremF || 0.37).toFixed(2);
   const apSideL = p.apSide || 2120;
   const apSideR = p.apSideR || 2420;
   const echoDelays = p.echoDelays || '8|17|29';
-  const hasPreHfShelf = !suppressHfHiss && inputHi17Db > -55.5 && inputHi14Db - inputHi17Db < 2.8;
+  const hasPreHfShelf = !suppressHfHiss && inputHi17Db > -55.5 && inputHi14Db - inputHi17Db < 3.5;
   let hi14Tame = '';
   if (suppressHfHiss) {
     hi14Tame = 'lowpass=f=4500:poles=2,';
   } else if (hasPreHfShelf) {
-    hi14Tame = 'treble=g=-3.0:f=17200:t=q:w=0.70,';
+    hi14Tame = 'treble=g=-5.5:f=15000:t=q:w=0.65,highshelf=f=17200:g=-4.0:t=q:w=0.70,';
   } else if (expectedVoiceDb < -26.5 && (inputHi14Db > expectedVoiceDb - 13.0 || inputHi17Db > expectedVoiceDb - 16.0)) {
-    hi14Tame = 'treble=g=-4.0:f=13800:t=q:w=0.65,';
+    hi14Tame = 'treble=g=-4.5:f=14500:t=q:w=0.65,';
   } else if (inputHi14Db > -44.0 || (expectedVoiceDb < -26.5 && inputHi14Db > -51.0)) {
-    hi14Tame = 'treble=g=-3.5:f=14500:t=q:w=0.65,';
+    hi14Tame = 'treble=g=-4.0:f=14800:t=q:w=0.65,';
   }
   const exciterStep = suppressHfHiss
     ? ''
-    : `aexciter=level_in=1:level_out=1:amount=${exAmount.toFixed(2)}:drive=${exDrive.toFixed(2)}:blend=${exBlend.toFixed(2)}:freq=${exFreq}:ceil=19200,`;
+    : `aexciter=level_in=1:level_out=1:amount=${exAmount.toFixed(2)}:drive=${exDrive.toFixed(2)}:blend=${exBlend.toFixed(2)}:freq=${exFreq}:ceil=17200,`;
   const echoDecays = pinkScale <= 0.15 ? '0.011|0.006|0.003' : '0.016|0.010|0.005';
 
   return [
@@ -1057,17 +1060,13 @@ function buildOrganicRoomAndVoiceChain(
     `anoisesrc=color=pink:amplitude=${pinkAmp.toFixed(6)}:sample_rate=48000:seed=${p.seedR}[pR]`,
     `anoisesrc=color=brown:amplitude=${brownAmp.toFixed(6)}:sample_rate=48000:seed=${p.seedB}[bRoom]`,
     '[bRoom]highpass=f=45:poles=1,lowpass=f=1400:poles=2,pan=stereo|c0=c0|c1=c0[bSt]',
-    '[pL][pR]amerge=inputs=2,pan=stereo|c0=0.84*c0+0.36*c1|c1=0.84*c1+0.36*c0,highpass=f=65:poles=1,equalizer=f=1600:t=q:w=0.65:g=-2.5,lowpass=f=3400:poles=2[ambPink]',
+    '[pL][pR]amerge=inputs=2,pan=stereo|c0=0.88*c0+0.42*c1|c1=0.88*c1+0.42*c0,highpass=f=65:poles=1,equalizer=f=1600:t=q:w=0.65:g=-2.5,lowpass=f=3600:poles=2[ambPink]',
     `[ambPink][bSt]amix=inputs=2:normalize=0,atrim=start=0.10,asetpts=PTS-STARTPTS,tremolo=f=${tremF}:d=0.14,tremolo=f=${tremF2}:d=0.09[ambRoom]`,
-    `anoisesrc=color=white:amplitude=${wMidAmp.toFixed(6)}:sample_rate=48000:seed=${seedMidL}[mL]`,
-    `anoisesrc=color=white:amplitude=${wMidAmp.toFixed(6)}:sample_rate=48000:seed=${seedMidR}[mR]`,
-    '[mL][mR]amerge=inputs=2,pan=stereo|c0=0.86*c0+0.34*c1|c1=0.86*c1+0.34*c0,highpass=f=14200:poles=2,highpass=f=14200:poles=2,lowpass=f=16900:poles=2[wMidAir]',
-    `anoisesrc=color=white:amplitude=${wHiAmp.toFixed(6)}:sample_rate=48000:seed=${seedAirL}[aL]`,
-    `anoisesrc=color=white:amplitude=${wHiAmp.toFixed(6)}:sample_rate=48000:seed=${seedAirR}[aR]`,
-    '[aL][aR]amerge=inputs=2,pan=stereo|c0=0.86*c0+0.34*c1|c1=0.86*c1+0.34*c0,highpass=f=17400:poles=2,highpass=f=17400:poles=2,lowpass=f=20600:poles=2[wHiAir]',
-    `[wMidAir][wHiAir]amix=inputs=2:normalize=0,atrim=start=0.10,asetpts=PTS-STARTPTS,tremolo=f=${airTremF}:d=0.16[micAir]`,
+    `anoisesrc=color=white:amplitude=${wAirSlopeAmp.toFixed(6)}:sample_rate=48000:seed=${seedAirL}[aL]`,
+    `anoisesrc=color=white:amplitude=${wAirSlopeAmp.toFixed(6)}:sample_rate=48000:seed=${seedAirR}[aR]`,
+    '[aL][aR]amerge=inputs=2,pan=stereo|c0=0.90*c0+0.44*c1|c1=0.90*c1+0.44*c0,highpass=f=8200:poles=2,treble=g=-2.5:f=12500:t=q:w=0.55,highshelf=f=16800:g=-2.5:t=q:w=0.65,lowpass=f=20200:poles=2,atrim=start=0.10,asetpts=PTS-STARTPTS,tremolo=f=' + airTremF + ':d=0.14[micAir]',
     '[ambRoom][micAir]amix=inputs=2:normalize=0[room]',
-    `${voicePrefix}aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,${recenterStep}${denoiseStep}${gainStep}asetrate=48000*${p.pitchRatio},aresample=48000:resampler=soxr,atempo=${atempoVal},highpass=f=72:poles=2,${hi14Tame}equalizer=f=500:t=q:w=1.2:g=${p.eqG1.toFixed(2)},equalizer=f=1500:t=q:w=1.3:g=${p.eqG2.toFixed(2)},equalizer=f=2500:t=q:w=1.4:g=${p.eqG3.toFixed(2)},equalizer=f=3500:t=q:w=1.5:g=${p.eqG4.toFixed(2)},equalizer=f=5400:t=q:w=1.1:g=${p.eqG5.toFixed(2)},allpass=f=${p.apF1}:width_type=q:width=0.70,allpass=f=${p.apF2}:width_type=q:width=0.80,allpass=f=${p.apF3}:width_type=q:width=0.85,allpass=f=${p.apF4}:width_type=q:width=0.80,allpass=f=${p.apF5}:width_type=q:width=0.90,${exciterStep}aecho=0.96:0.94:${echoDelays}:${echoDecays},channelsplit=channel_layout=stereo[vL0][vR0];[vL0]allpass=f=${apSideL}:width_type=q:width=0.42,equalizer=f=2850:t=q:w=0.9:g=0.65,equalizer=f=5200:t=q:w=1.0:g=-0.65,aecho=0.96:0.94:11|23:0.068|0.034[vL1];[vR0]allpass=f=${apSideR}:width_type=q:width=0.42,equalizer=f=2850:t=q:w=0.9:g=-0.65,equalizer=f=5200:t=q:w=1.0:g=0.65,aecho=0.96:0.94:17|31:0.064|0.030[vR1];[vL1][vR1]amerge=inputs=2,acompressor=threshold=-15dB:ratio=1.18:attack=10:release=130:makeup=0dB,${apadFilter}[voice]`,
+    `${voicePrefix}aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,${recenterStep}${denoiseStep}${gainStep}asetrate=48000*${p.pitchRatio},aresample=48000:resampler=soxr,atempo=${atempoVal},highpass=f=72:poles=2,${hi14Tame}equalizer=f=500:t=q:w=1.2:g=${p.eqG1.toFixed(2)},equalizer=f=1500:t=q:w=1.3:g=${p.eqG2.toFixed(2)},equalizer=f=2500:t=q:w=1.4:g=${p.eqG3.toFixed(2)},equalizer=f=3500:t=q:w=1.5:g=${p.eqG4.toFixed(2)},equalizer=f=5400:t=q:w=1.1:g=${p.eqG5.toFixed(2)},allpass=f=${p.apF1}:width_type=q:width=0.70,allpass=f=${p.apF2}:width_type=q:width=0.80,allpass=f=${p.apF3}:width_type=q:width=0.85,allpass=f=${p.apF4}:width_type=q:width=0.80,allpass=f=${p.apF5}:width_type=q:width=0.90,${exciterStep}aecho=0.96:0.94:${echoDelays}:${echoDecays},channelsplit=channel_layout=stereo[vL0][vR0];[vL0]allpass=f=${apSideL}:width_type=q:width=0.42,equalizer=f=2850:t=q:w=0.9:g=0.60,equalizer=f=5200:t=q:w=1.0:g=-0.60,aecho=0.96:0.94:11|23:0.048|0.024[vL1];[vR0]allpass=f=${apSideR}:width_type=q:width=0.42,equalizer=f=2850:t=q:w=0.9:g=-0.60,equalizer=f=5200:t=q:w=1.0:g=0.60,aecho=0.96:0.94:12|25:0.044|0.021[vR1];[vL1][vR1]amerge=inputs=2,acompressor=threshold=-15dB:ratio=1.18:attack=10:release=130:makeup=0dB,${apadFilter}[voice]`,
     `[voice][room]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,highpass=f=30:poles=2,alimiter=limit=0.92:level=0,atrim=start=0.005,asetpts=PTS-STARTPTS${outLabel}`,
   ].join(';');
 }

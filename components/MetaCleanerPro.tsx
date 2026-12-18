@@ -616,7 +616,7 @@ export const MetaCleanerPro: React.FC = () => {
     {
       id: 'init-1',
       time: '--:--:--',
-      text: '[MetaCleaner AIO] Pipeline terpadu aktif: Deep Scrambler + Zero-SEI Remux + Organic CMOS Grain + Dual-Mic Stereo Air.',
+      text: '[MetaCleaner Pro v12.3] Pipeline aktif: Frame-by-Frame De-Ghost MCFI + Formant F1–F4 + Downward Condenser Air + Zero-Haas Stereo + Zero-SEI.',
       color: 'indigo',
     },
   ]);
@@ -980,7 +980,7 @@ export const MetaCleanerPro: React.FC = () => {
           const isOverallClean = probe.cleanliness.overallClean;
           const asciiHint = probe.seiReport.asciiTraces.slice(0, 2).join(', ');
           const avSummary = av
-            ? `Risk ${av.aiRiskScore}/100 • ${av.visual.fps}fps${av.visual.hasBFrames ? ' (B-Frame)' : ' (0 B-Frame)'}${av.audio.hasAudio ? ` • Air>17k=${av.audio.highBand17kDb}dB` : ''}`
+            ? `Risk ${av.aiRiskScore}/100 • ${av.visual.fps}fps${av.visual.hasBFrames ? ' (B-Frame)' : ' (0 B-Frame)'} • Grain Δ=${av.visual.staticPatchTemporalDiff}${av.audio.hasAudio ? ` • >17k=${av.audio.highBand17kDb}dB • M/S=${av.audio.stereoSideGapDb}dB` : ''}`
             : '';
 
           return {
@@ -2323,10 +2323,10 @@ export const MetaCleanerPro: React.FC = () => {
             </div>
             <div className="min-w-0 flex-1 space-y-0.5">
               <h2 className="font-bold text-base sm:text-lg leading-tight text-white">
-                MetaCleaner Pro v12.2
+                MetaCleaner Pro v12.3
               </h2>
               <p className="text-xs text-slate-400 leading-snug break-words whitespace-normal">
-                Trajektori Formant F1–F4, Speech-Coupled Air, Zero-Haas Stereo, Pulldown ROI-Tengah &amp; Zero-SEI.
+                Frame-by-Frame De-Ghost MCFI, Formant F1–F4, Downward Air, Zero-Haas Stereo &amp; Zero-SEI.
               </p>
             </div>
           </div>
@@ -2355,21 +2355,21 @@ export const MetaCleanerPro: React.FC = () => {
           <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5 grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px] leading-relaxed">
             <div className="p-2.5 rounded-lg bg-slate-900/90 border border-emerald-500/25 space-y-1">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="font-bold text-emerald-300">v12.2 — Formant F1–F4 &amp; Speech-Coupled Air</span>
+                <span className="font-bold text-emerald-300">v12.3 — Frame-by-Frame De-Ghost &amp; MCFI</span>
                 <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-emerald-500/15 text-emerald-300">TERBARU</span>
               </div>
               <p className="text-slate-300 break-words whitespace-normal">
-                Upgrade `voice_humanizer.py` v2: C99 LPC-LSF 5-tahap dengan pelacakan ZCR frikatif &amp; udara kondensor &gt;11.5–17.5 kHz yang bergerak dinamis mengikuti ucapan/jeda (menggantikan bata noise stasioner di jeda).
+                Inspeksi triplet frame-demi-frame menghapus frame double-exposure ghost &amp; duplikat beku satu per satu, lalu mensintesis ulang frame CFR via 1px-refined MCFI, sub-pixel warp, PRNU Bayer 2x2 &amp; Poisson shot noise.
               </p>
             </div>
 
             <div className="p-2.5 rounded-lg bg-slate-900/90 border border-cyan-500/25 space-y-1">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="font-bold text-cyan-300">v12.2 — Zero-Haas Acoustic Stereo</span>
+                <span className="font-bold text-cyan-300">v12.3 — Harmonic BWE &amp; Downward Air</span>
                 <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-cyan-500/15 text-cyan-300">AUDIO FIX</span>
               </div>
               <p className="text-slate-300 break-words whitespace-normal">
-                Menghapus total `stereotools` delay, `extrastereo`, &amp; `adelay` pemicu comb-filter lag-7 dan inversi fase M-S. Diganti dual allpass L/R komplementer, early reflections ringan, dan cross-feed positif lag=0.
+                Harmonic BWE + udara kondensor melandai mulus 8.2–20 kHz yang menutup lembah vocoder 9–11 kHz tanpa rak ultrasonik &gt;15 kHz, serta Formant F1–F4 &amp; Zero-Haas lag=0.
               </p>
             </div>
 
@@ -2379,7 +2379,7 @@ export const MetaCleanerPro: React.FC = () => {
                 <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-indigo-500/15 text-indigo-300">VISUAL FIX</span>
               </div>
               <p className="text-slate-300 break-words whitespace-normal">
-                Deteksi cadence 24→30fps modulo-5 pada ROI tengah (tahan overlay teks), `decimate=cycle=5:ppsrc=1` + interpolasi blend lebar, CRF 21, `deblock=-2,-2`, serta sensor grain CMOS alami &amp; warp 12 detik.
+                Deteksi cadence 24→30fps modulo-5, sharpness rata-rata antar-siklus &gt;95%, CRF 21, `deblock=-2,-2`, serta sensor grain CMOS alami &amp; warp aperiodik 12 detik.
               </p>
             </div>
 
@@ -2419,8 +2419,8 @@ export const MetaCleanerPro: React.FC = () => {
             <div className="w-11 h-11 bg-emerald-500/15 text-emerald-400 rounded-full flex items-center justify-center">
               <UploadCloud className="w-6 h-6" />
             </div>
-            <div className="space-y-1">
-              <p className="text-xs sm:text-sm font-semibold text-slate-200">
+            <div className="space-y-1 max-w-full min-w-0">
+              <p className="text-xs sm:text-sm font-semibold text-slate-200 break-all sm:break-words">
                 {currentFile ? currentFile.name : 'Pilih atau Tarik Berkas Video ke Sini'}
               </p>
               <p className="text-[11px] text-slate-400">
@@ -2513,8 +2513,8 @@ export const MetaCleanerPro: React.FC = () => {
                 </div>
               </div>
 
-              <div className="p-2.5 rounded-lg bg-emerald-950/20 border border-emerald-900/40 text-[10px] font-mono text-emerald-300/90 leading-relaxed">
-                Otomatis Aktif: Zero-SEI/C2PA/UUID • SynthID CSPRNG Scramble + Hue Drift • 30fps Shutter Blend + CMOS Grain • Dual-Mic Room Air Audio (224k AAC).
+              <div className="p-2.5 rounded-lg bg-emerald-950/20 border border-emerald-900/40 text-[10px] font-mono text-emerald-300/90 leading-relaxed break-words whitespace-normal">
+                Otomatis Aktif v12.3: Frame-by-Frame De-Ghost &amp; MCFI • Formant F1–F4 + Downward Air • Zero-Haas Stereo • CMOS Grain (CRF 21) • Zero-SEI/C2PA.
               </div>
             </div>
 
@@ -2986,15 +2986,15 @@ export const MetaCleanerPro: React.FC = () => {
               <FileSearch className="w-4 h-4 text-cyan-400" />
               <span>Audit Forensik &amp; Log</span>
               {activeAuditProbe && (
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-slate-200 break-words whitespace-normal">
                   {activeAuditProbe.cleanliness.overallClean
-                    ? '0 SEI • 0 C2PA • CLEAN'
-                    : `${activeAuditProbe.ffprobeDiagnostic?.aiTriggerChecklist.length ?? 0} Pemicu AI`}
+                    ? `Risk ${activeAuditProbe.audioVisualForensics.aiRiskScore}/100 • 0 SEI • Δ${activeAuditProbe.audioVisualForensics.visual.staticPatchTemporalDiff}${activeAuditProbe.audioVisualForensics.audio.hasAudio ? ` • >17k ${activeAuditProbe.audioVisualForensics.audio.highBand17kDb}dB` : ''}`
+                    : `Risk ${activeAuditProbe.audioVisualForensics.aiRiskScore}/100 • ${activeAuditProbe.ffprobeDiagnostic?.aiTriggerChecklist.length ?? 0} Pemicu AI`}
                 </span>
               )}
             </button>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {currentFile && (
                 <button
                   type="button"

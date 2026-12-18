@@ -223,7 +223,7 @@ export const Header: React.FC<HeaderProps> = ({
             }`}
           >
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>MetaCleaner AIO</span>
+            <span>MetaCleaner v12.3</span>
           </button>
         </div>
 

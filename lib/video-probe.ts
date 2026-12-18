@@ -43,6 +43,10 @@ export interface VisualAiForensics {
   nearDuplicateFrameCount: number;
   nearDuplicateFrameRatio: number;
   hasPulldownDuplicates: boolean;
+  blendedGhostFrameCount?: number;
+  blendedGhostFrameRatio?: number;
+  cadenceSharpnessRatio?: number;
+  hasBlendedGhostFrames?: boolean;
   moovFreeBoxCount: number;
   moovFreeBoxBytes: number;
   hasMoovFreeTombstone: boolean;
@@ -72,12 +76,14 @@ export interface AudioAiForensics {
   overallRmsDb: number;
   noiseFloorDb: number;
   lowBandRmsDb: number;
+  band8to11kDb?: number;
   highBand14kDb: number;
   highBand17kDb: number;
   airCliffDb: number;
   midRmsDb: number;
   sideRmsDb: number;
   stereoSideGapDb: number;
+  hasVocoderCanyon?: boolean;
   audioAiFlags: string[];
   audioClean: boolean;
 }
@@ -1103,6 +1109,10 @@ async function analyzeAudioVisualForensics(
   let chromaUEntropyAvg = 0;
   let nearDuplicateFrameCount = 0;
   let nearDuplicateFrameRatio = 0;
+  let blendedGhostFrameCount = 0;
+  let blendedGhostFrameRatio = 0;
+  let cadenceSharpnessRatio = 1;
+  let totalTripletFrames = 0;
   let totalDeltaFrames = 0;
   let roiMod5Ratio = 1;
   let roiCycle5Dip = false;
@@ -1112,13 +1122,14 @@ async function analyzeAudioVisualForensics(
   let overallRmsDb = -60;
   let noiseFloorDb = -80;
   let lowBandRmsDb = -60;
+  let band8to11kDb = -80;
   let highBand14kDb = -80;
   let highBand17kDb = -80;
   let midRmsDb = -60;
   let sideRmsDb = -60;
 
   try {
-    const [entDifRes, bgRes, roiRes] = await Promise.all([
+    const [entDifRes, bgRes, roiRes, blendRawRes] = await Promise.all([
       execFileAsync(
         ffmpegBin,
         [
@@ -1190,6 +1201,27 @@ async function analyzeAudioVisualForensics(
         ],
         { env: EXEC_ENV, timeout: 15000, maxBuffer: 6 * 1024 * 1024 }
       ).catch((e) => ({ stdout: e?.stdout || '', stderr: e?.stderr || '' })),
+      execFileAsync(
+        ffmpegBin,
+        [
+          '-hide_banner',
+          '-threads',
+          '2',
+          '-t',
+          '6',
+          '-i',
+          filePath,
+          '-vf',
+          'scale=180:320:flags=bilinear',
+          '-pix_fmt',
+          'gray',
+          '-f',
+          'rawvideo',
+          '-an',
+          '-',
+        ],
+        { env: EXEC_ENV, encoding: 'buffer', timeout: 12000, maxBuffer: 14 * 1024 * 1024 }
+      ).catch(() => ({ stdout: Buffer.alloc(0) })),
     ]);
 
     const combinedV = `${String(entDifRes.stdout || '')}\n${String(entDifRes.stderr || '')}`;
@@ -1245,9 +1277,93 @@ async function analyzeAudioVisualForensics(
         }
       }
     }
+
+    const rawGrayBuf = Buffer.isBuffer(blendRawRes?.stdout) ? blendRawRes.stdout : Buffer.alloc(0);
+    const gw = 180;
+    const gh = 320;
+    const gFrameSize = gw * gh;
+    const nFrames = Math.floor(rawGrayBuf.length / gFrameSize);
+    if (nFrames >= 20) {
+      const sharpArr: number[] = new Array(nFrames).fill(0);
+      const rx0 = Math.floor(gw * 0.15);
+      const rx1 = Math.floor(gw * 0.85);
+      const ry0 = Math.floor(gh * 0.2);
+      const ry1 = Math.floor(gh * 0.8);
+      const roiPix = (rx1 - rx0) * (ry1 - ry0);
+      for (let i = 0; i < nFrames; i++) {
+        const base = i * gFrameSize;
+        let g2 = 0;
+        for (let y = ry0; y < ry1 - 1; y++) {
+          const row = base + y * gw;
+          const nrow = row + gw;
+          for (let x = rx0; x < rx1 - 1; x++) {
+            const dx = rawGrayBuf[row + x + 1] - rawGrayBuf[row + x];
+            const dy = rawGrayBuf[nrow + x] - rawGrayBuf[row + x];
+            g2 += dx * dx + dy * dy;
+          }
+        }
+        sharpArr[i] = g2 / Math.max(1, (rx1 - rx0 - 1) * (ry1 - ry0 - 1));
+      }
+      const modBuckets: number[][] = [[], [], [], [], []];
+      for (let i = 0; i < nFrames; i++) {
+        modBuckets[i % 5].push(sharpArr[i]);
+      }
+      const modMedians = modBuckets
+        .filter((b) => b.length >= 3)
+        .map((b) => {
+          const s = [...b].sort((a, b) => a - b);
+          return s[Math.floor(s.length / 2)];
+        });
+      if (modMedians.length === 5) {
+        const maxM = Math.max(...modMedians);
+        const minM = Math.min(...modMedians);
+        if (maxM > 1) {
+          cadenceSharpnessRatio = Number((minM / maxM).toFixed(4));
+        }
+      }
+      for (let i = 1; i < nFrames - 1; i++) {
+        const b0 = (i - 1) * gFrameSize;
+        const b1 = i * gFrameSize;
+        const b2 = (i + 1) * gFrameSize;
+        let dp = 0;
+        let dn = 0;
+        const db = [0, 0, 0, 0, 0, 0, 0];
+        for (let y = ry0; y < ry1; y++) {
+          for (let x = rx0; x < rx1; x++) {
+            const off = y * gw + x;
+            const v0 = rawGrayBuf[b0 + off];
+            const v1 = rawGrayBuf[b1 + off];
+            const v2 = rawGrayBuf[b2 + off];
+            dp += Math.abs(v1 - v0);
+            dn += Math.abs(v2 - v1);
+            for (let a = 0; a < 7; a++) {
+              const w1 = a + 2;
+              const pred = (w1 * v0 + (10 - w1) * v2 + 5) / 10;
+              db[a] += Math.abs(v1 - pred);
+            }
+          }
+        }
+        const mind = Math.min(dp, dn);
+        const mindMean = mind / Math.max(1, roiPix);
+        totalTripletFrames++;
+        if (mindMean >= 1.25) {
+          const minb = Math.min(...db);
+          const br = minb / mind;
+          const avgSh = 0.5 * (sharpArr[i - 1] + sharpArr[i + 1]);
+          if ((br < 0.68 && sharpArr[i] < avgSh * 0.968) || br < 0.44) {
+            blendedGhostFrameCount++;
+          }
+        }
+      }
+      if (totalTripletFrames > 0) {
+        blendedGhostFrameRatio = Number((blendedGhostFrameCount / totalTripletFrames).toFixed(4));
+      }
+    }
   } catch {}
 
   const hasPulldownDuplicates = (totalDeltaFrames >= 30 && nearDuplicateFrameRatio >= 0.10) || roiCycle5Dip;
+  const hasBlendedGhostFrames =
+    (totalTripletFrames >= 18 && blendedGhostFrameRatio >= 0.14) || cadenceSharpnessRatio < 0.91;
   const isPlasticZeroGrain = staticPatchTemporalDiff >= 0 && staticPatchTemporalDiff < 0.22;
 
   if (hasAudio) {
@@ -1274,6 +1390,10 @@ async function analyzeAudioVisualForensics(
           '-map', '[side]', '-f', 'null', '-'
         );
       }
+      filterBranches.push(
+        '[0:a]highpass=f=8500,lowpass=f=11500,astats=measure_perchannel=0:measure_overall=RMS_level[canyon811]'
+      );
+      mapArgs.push('-map', '[canyon811]', '-f', 'null', '-');
 
       const { stderr: aErr } = await execFileAsync(
         ffmpegBin,
@@ -1331,13 +1451,16 @@ async function analyzeAudioVisualForensics(
 
       // Filter node indices in filterBranches:
       // 0:silencedetect, 1:astats(raw), 2:lowpass, 3:astats(low), 4:hp14a, 5:hp14b, 6:astats(hi14),
-      // 7:hp17a, 8:hp17b, 9:astats(hi17), 10:pan(mid), 11:astats(mid), 12:pan(side), 13:astats(side)
+      // 7:hp17a, 8:hp17b, 9:astats(hi17), [stereo: 10:pan(mid), 11:astats(mid), 12:pan(side), 13:astats(side)],
+      // end: hp8500 -> lp11500 -> astats(canyon811) (idx 16 if stereo, 12 if mono)
       if (branchRms.has(1)) overallRmsDb = Number(branchRms.get(1)!.toFixed(2));
       if (branchRms.has(3)) lowBandRmsDb = Number(branchRms.get(3)!.toFixed(2));
       if (branchRms.has(6)) highBand14kDb = Number(branchRms.get(6)!.toFixed(2));
       if (branchRms.has(9)) highBand17kDb = Number(branchRms.get(9)!.toFixed(2));
       if (branchRms.has(11)) midRmsDb = Number(branchRms.get(11)!.toFixed(2));
       if (branchRms.has(13)) sideRmsDb = Number(branchRms.get(13)!.toFixed(2));
+      const canyonIdx = channels >= 2 ? 16 : 12;
+      if (branchRms.has(canyonIdx)) band8to11kDb = Number(branchRms.get(canyonIdx)!.toFixed(2));
 
       if (noiseFloorDb === -80) {
         const nfMatch = errText.match(/Noise floor dB:\s*([-\d.]+|-inf)/i);
@@ -1376,6 +1499,11 @@ async function analyzeAudioVisualForensics(
       roiCycle5Dip && nearDuplicateFrameRatio < 0.10
         ? `Anomali Cadence Pulldown 24->30fps Tersembunyi di ROI Tengah (Rasio Siklus-5=${(roiMod5Ratio * 100).toFixed(1)}% < 72%)`
         : `Anomali Cadence Pulldown / Duplikat Frame Periodik (${nearDuplicateFrameCount}/${totalDeltaFrames} = ${(nearDuplicateFrameRatio * 100).toFixed(1)}%)`
+    );
+  }
+  if (hasBlendedGhostFrames) {
+    visualAiFlags.push(
+      `Frame Alpha-Blend / Double-Exposure Ghost Terdeteksi (${blendedGhostFrameCount}/${totalTripletFrames} = ${(blendedGhostFrameRatio * 100).toFixed(1)}%, Siklus Ketajaman=${(cadenceSharpnessRatio * 100).toFixed(1)}%)`
     );
   }
   if (isPlasticZeroGrain) {
@@ -1482,10 +1610,23 @@ async function analyzeAudioVisualForensics(
     }
   }
 
+  const hasVocoderCanyon =
+    hasAudio &&
+    lowBandRmsDb >= -42.0 &&
+    band8to11kDb > -90 &&
+    highBand14kDb > -65 &&
+    highBand14kDb - band8to11kDb >= 2.2;
+  if (hasVocoderCanyon) {
+    audioAiFlags.push(
+      `Vocoder Canyon 8.5-11.5kHz (${band8to11kDb} dB < >14k ${highBand14kDb} dB • Injeksi HF Terpisah)`
+    );
+  }
+
   let riskScore = 0;
   if (isAiFramerate) riskScore += 24;
   if (isZeroBFrames) riskScore += 10;
   if (hasPulldownDuplicates) riskScore += 16;
+  if (hasBlendedGhostFrames) riskScore += 20;
   if (isPlasticZeroGrain) riskScore += 14;
   if (hasColorMatrixMismatch) riskScore += 12;
   if (isSub1080pDiffusionRes) riskScore += 10;
@@ -1504,7 +1645,8 @@ async function analyzeAudioVisualForensics(
     ((lowBandRmsDb < -42.0
       ? highBand17kDb <= Math.max(-72.0, lowBandRmsDb - 26.0) || (airCliffDb >= 28.0 && highBand17kDb <= -64.0)
       : highBand17kDb <= -56 || (airCliffDb >= maxAllowedAirCliff && highBand17kDb <= -52.5)) ||
-      hasInvertedHfSpike)
+      hasInvertedHfSpike ||
+      hasVocoderCanyon)
   ) {
     riskScore += 20;
   }
@@ -1532,6 +1674,10 @@ async function analyzeAudioVisualForensics(
       nearDuplicateFrameCount,
       nearDuplicateFrameRatio,
       hasPulldownDuplicates,
+      blendedGhostFrameCount,
+      blendedGhostFrameRatio,
+      cadenceSharpnessRatio,
+      hasBlendedGhostFrames,
       moovFreeBoxCount,
       moovFreeBoxBytes,
       hasMoovFreeTombstone,
@@ -1560,12 +1706,14 @@ async function analyzeAudioVisualForensics(
       overallRmsDb,
       noiseFloorDb,
       lowBandRmsDb,
+      band8to11kDb,
       highBand14kDb,
       highBand17kDb,
       airCliffDb,
       midRmsDb,
       sideRmsDb,
       stereoSideGapDb,
+      hasVocoderCanyon,
       audioAiFlags,
       audioClean,
     },

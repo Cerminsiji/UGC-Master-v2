@@ -53,14 +53,16 @@ export function analyzeVideoHumanization(probe: any): HumanizationAnalysisReport
   if (!cleanliness.isZeroAiVendor) markers.push('AI Generator / Encoder Vendor Tag');
   if (av.visual && av.visual.isPlasticZeroGrain) markers.push('Hiper-Smooth Plastic Background (Zero-Grain)');
   if (av.visual && av.visual.hasPulldownDuplicates) markers.push('AI Frame Interpolation / Pulldown Artifacts');
+  if (av.visual && av.visual.hasBlendedGhostFrames) markers.push('Frame Alpha-Blend / Ghosting Motion Artifacts');
   if (av.audio && (av.audio.airCliffDb >= 32.5 || av.audio.highBand17kDb <= -56)) markers.push('Vocoder Audio High-Freq Cliff (>17.5kHz)');
+  if (av.audio && av.audio.hasVocoderCanyon) markers.push('Vocoder Audio Spectral Canyon (8.5-11.5kHz)');
 
   let metadataScore =
     cleanliness.isZeroUuid && cleanliness.isZeroSei && cleanliness.isZeroJumbf && cleanliness.isZeroAiVendor
       ? 25
       : 8;
   let entropyScore = av.visual && !av.visual.isPlasticZeroGrain ? 23 : 10;
-  let motionScore = av.visual && av.visual.hasBFrames && !av.visual.hasPulldownDuplicates ? 24 : 12;
+  let motionScore = av.visual && av.visual.hasBFrames && !av.visual.hasPulldownDuplicates && !av.visual.hasBlendedGhostFrames ? 24 : 12;
   let audioScore = av.audio && av.audio.audioClean ? 24 : 14;
 
   if (cleanliness.overallClean) {

@@ -614,13 +614,16 @@ int main(int argc, char **argv) {
         prev_g = g;
     }
 
-    /* Recombine <6kHz formant delta + Glottal Onset Aspiration + Speech-Coupled Dynamic >11.5kHz Air Texture */
+    /* Recombine <6kHz formant delta + Glottal Onset Aspiration + Voiced Shimmer + Harmonic BWE (8-16kHz) + Downward-Sloping Mic Air */
     double *M_mod = (double *)malloc((size_t)n_frames_48 * sizeof(double));
     double b_lp1 = 0.0, b_lp2 = 0.0;
-    double air_hp_l1 = 0.0, prev_hp_l1 = 0.0, air_hp_l2 = 0.0, air_lp_l = 0.0;
-    double air_hp_r1 = 0.0, prev_hp_r1 = 0.0, air_hp_r2 = 0.0, air_lp_r = 0.0;
+    double bwe_hp1 = 0.0, bwe_hp2 = 0.0, prev_m = 0.0, prev_hp1 = 0.0;
+    double bwe_out_hp1 = 0.0, prev_nl_raw = 0.0, bwe_out_hp2 = 0.0, prev_bo1 = 0.0, bwe_lp = 0.0;
+    double air_hp_l1 = 0.0, prev_hp_l1 = 0.0, air_hp_l2 = 0.0, air_lp_l1 = 0.0, air_lp_l2 = 0.0;
+    double air_hp_r1 = 0.0, prev_hp_r1 = 0.0, air_hp_r2 = 0.0, air_lp_r1 = 0.0, air_lp_r2 = 0.0;
     double prev_nl = 0.0, prev_nr = 0.0;
     double hf_env = 0.0;
+    double shim_state = 0.0;
     double speech_lin = pow(10.0, mean_speech_db / 20.0);
     if (speech_lin < 0.015) speech_lin = 0.015;
     if (speech_lin > 0.25) speech_lin = 0.25;
@@ -646,37 +649,63 @@ int main(int argc, char **argv) {
                 breath = (b_lp1 - b_lp2) * 0.0095;
             }
         }
-        M_mod[i] = M[i] + delta + breath;
+        /* Subtle natural voiced glottal shimmer (+/-1.2% organic micro-envelope modulation) */
+        double vg_s = voicing[tf] > 0.55 ? (voicing[tf] - 0.55) / 0.45 : 0.0;
+        if (vg_s > 1.0) vg_s = 1.0;
+        shim_state = 0.996 * shim_state + 0.004 * (rand_norm_unit(&seed) * 0.018);
+        double shim_gain = 1.0 + vg_s * shim_state;
 
-        /* Speech-Coupled Dynamic HF Sibilance/Air Texture (>11.5kHz..20kHz):
-           Tracks active syllable energy, unvoiced fricative ZCR, and breath onsets,
-           staying microscopic during pauses so >12kHz energy breathes dynamically like a real mic. */
+        double m_base = (M[i] + delta) * shim_gain + breath;
+
+        /* Harmonic Bandwidth Extension (BWE) bridging 7.8kHz -> 16kHz from active 3.6-7.8kHz speech harmonics:
+           Highpass M[i] > ~3.8kHz, synthesize 2nd/3rd harmonics (bp^2, bp^3), highpass > 7.8kHz, lowpass ~16kHz */
+        bwe_hp1 = 0.62 * bwe_hp1 + 0.81 * (M[i] - prev_m);
+        bwe_hp2 = 0.62 * bwe_hp2 + 0.81 * (bwe_hp1 - prev_hp1);
+        prev_m = M[i];
+        prev_hp1 = bwe_hp1;
+        double norm_bp = bwe_hp2 / (speech_lin * 0.25 + 0.004);
+        if (norm_bp > 2.2) norm_bp = 2.2;
+        if (norm_bp < -2.2) norm_bp = -2.2;
+        double h2_raw = (norm_bp * fabs(norm_bp) * 0.55 + norm_bp * norm_bp * norm_bp * 0.28) * (speech_lin * 0.22);
+        bwe_out_hp1 = 0.46 * bwe_out_hp1 + 0.73 * (h2_raw - prev_nl_raw);
+        bwe_out_hp2 = 0.46 * bwe_out_hp2 + 0.73 * (bwe_out_hp1 - prev_bo1);
+        prev_nl_raw = h2_raw;
+        prev_bo1 = bwe_out_hp1;
+        bwe_lp = 0.54 * bwe_lp + 0.46 * bwe_out_hp2;
+        M_mod[i] = m_base + bwe_lp * 0.16;
+
+        /* Speech-Coupled Downward-Sloping HF Sibilance/Air Texture (>8.0kHz..18kHz):
+           Strictly gated to active speech + downward condenser rolloff so power monotonically decreases
+           from 6kHz -> 9kHz -> 12kHz -> 15kHz -> 18kHz without elevating pause noise floor. */
         double cur_lin = pow(10.0, e_db[tf] / 20.0);
         double speech_act = cur_lin / (speech_lin + 1e-6);
         if (speech_act > 1.85) speech_act = 1.85;
+        double active_gate = speech_act > 0.32 ? (speech_act - 0.32) : 0.0;
         double fric_boost = (zcr_arr[tf] > 0.16 && e_db[tf] > mean_speech_db - 22.0) ? ((zcr_arr[tf] - 0.16) * 4.2) : 0.0;
         if (fric_boost > 1.45) fric_boost = 1.45;
-        double target_hf = (0.00012 + 0.0175 * speech_act + 0.0155 * fric_boost + (is_onset ? 0.0055 : 0.0)) * (speech_lin / 0.08);
-        if (target_hf > 0.048) target_hf = 0.048;
+        double target_hf = (0.0052 * active_gate + 0.0068 * fric_boost + (is_onset ? 0.0028 : 0.0)) * (speech_lin / 0.08);
+        if (target_hf > 0.020) target_hf = 0.020;
         hf_env = 0.9960 * hf_env + 0.0040 * target_hf;
 
         double nl = rand_norm_unit(&seed);
         double nr = rand_norm_unit(&seed);
-        /* Proper 2-pole ~11.8kHz highpass + 1-pole ~20kHz gentle condenser roll-off */
-        air_hp_l1 = 0.24 * air_hp_l1 + 0.62 * (nl - prev_nl);
-        air_hp_l2 = 0.24 * air_hp_l2 + 0.62 * (air_hp_l1 - prev_hp_l1);
+        /* 7.8kHz HPF + steep ~12.5kHz downward roll-off */
+        air_hp_l1 = 0.50 * air_hp_l1 + 0.75 * (nl - prev_nl);
+        air_hp_l2 = 0.50 * air_hp_l2 + 0.75 * (air_hp_l1 - prev_hp_l1);
         prev_hp_l1 = air_hp_l1;
-        air_lp_l  = 0.16 * air_lp_l + 0.84 * air_hp_l2;
+        air_lp_l1 = 0.68 * air_lp_l1 + 0.32 * air_hp_l2;
+        air_lp_l2 = 0.62 * air_lp_l2 + 0.38 * air_lp_l1;
         prev_nl = nl;
 
-        air_hp_r1 = 0.24 * air_hp_r1 + 0.62 * (nr - prev_nr);
-        air_hp_r2 = 0.24 * air_hp_r2 + 0.62 * (air_hp_r1 - prev_hp_r1);
+        air_hp_r1 = 0.50 * air_hp_r1 + 0.75 * (nr - prev_nr);
+        air_hp_r2 = 0.50 * air_hp_r2 + 0.75 * (air_hp_r1 - prev_hp_r1);
         prev_hp_r1 = air_hp_r1;
-        air_lp_r  = 0.16 * air_lp_r + 0.84 * air_hp_r2;
+        air_lp_r1 = 0.68 * air_lp_r1 + 0.32 * air_hp_r2;
+        air_lp_r2 = 0.62 * air_lp_r2 + 0.38 * air_lp_r1;
         prev_nr = nr;
 
-        double sp_l = hf_env * (0.86 * air_lp_l + 0.34 * air_lp_r);
-        double sp_r = hf_env * (0.86 * air_lp_r + 0.34 * air_lp_l);
+        double sp_l = hf_env * (0.90 * air_lp_l2 + 0.44 * air_lp_r2);
+        double sp_r = hf_env * (0.90 * air_lp_r2 + 0.44 * air_lp_l2);
         L[i] = M_mod[i] + S[i] + sp_l;
         R[i] = M_mod[i] - S[i] + sp_r;
     }
@@ -740,7 +769,7 @@ int main(int argc, char **argv) {
 
     double mean_f1 = f_cnt > 0 ? f1_sum / f_cnt : 0.0;
     double mean_f2 = f_cnt > 0 ? f2_sum / f_cnt : 0.0;
-    printf("{\"ok\":true,\"engine\":\"c_lpc_lsf_intonation_v2\",\"frames\":%d,\"voiced\":%d,\"artifacts_smoothed\":%d,\"transitions_preserved\":%d,\"mean_f1\":%.1f,\"mean_f2\":%.1f}\n",
+    printf("{\"ok\":true,\"engine\":\"c_lpc_lsf_intonation_bwe_v3\",\"frames\":%d,\"voiced\":%d,\"artifacts_smoothed\":%d,\"transitions_preserved\":%d,\"mean_f1\":%.1f,\"mean_f2\":%.1f}\n",
         num_tf, speech_cnt, artifacts_smoothed, transitions_preserved, mean_f1, mean_f2);
 
     free(L); free(R); free(M); free(S); free(m12); free(m12_morph); free(M_mod); free(pcm);
@@ -749,8 +778,8 @@ int main(int argc, char **argv) {
 }
 """
 
-_BIN_CACHE_PATH = "/tmp/mc_voice_dsp_v2"
-_SRC_CACHE_PATH = "/tmp/mc_voice_dsp_v2.c"
+_BIN_CACHE_PATH = "/tmp/mc_voice_dsp_v3"
+_SRC_CACHE_PATH = "/tmp/mc_voice_dsp_v3.c"
 
 
 def _ensure_c_dsp_binary() -> str | None:

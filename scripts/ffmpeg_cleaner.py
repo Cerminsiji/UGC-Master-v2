@@ -26,14 +26,10 @@ try:
     from voice_humanizer import humanize_voice_wav
 except Exception:
     humanize_voice_wav = None
-
-_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-if _SCRIPT_DIR not in sys.path:
-    sys.path.insert(0, _SCRIPT_DIR)
 try:
-    from voice_humanizer import humanize_voice_wav
+    from frame_humanizer import ensure_frame_humanizer_binary
 except Exception:
-    humanize_voice_wav = None
+    ensure_frame_humanizer_binary = None
 
 def _map_node_arch(machine: str) -> str:
     m = machine.lower()
@@ -505,13 +501,9 @@ def _build_cadence_finish(
     effective_fps: float = 0.0,
 ) -> str:
     """
-    Convert 24/25fps AI sources smoothly to 30fps using wide-window phase-interpolated framerate
-    (64..192 blend = zero duplicate-frame pulldown & scene-cut safe),
-    or crisp fps=30 for native 30/60fps sources.
+    Use crisp fps={out_fps} when fallback FFmpeg path runs (never alpha-blend ghosting).
+    When frame_humanizer C99 MCFI is active, frame_humanizer handles 24->30fps motion-compensated synthesis directly.
     """
-    base_fps = effective_fps if (pulldown_detected and effective_fps >= 18.0) else (src_fps if src_fps > 0 else 30.0)
-    if pulldown_detected or (18.0 <= base_fps < 28.5):
-        return f"framerate=fps={out_fps}:interp_start=64:interp_end=192:scene=7.0"
     return f"fps={out_fps}"
 
 
@@ -675,44 +667,45 @@ def _resolve_adaptive_audio_air_profile(
     suppress_hf_hiss: bool = False,
 ) -> tuple[float, float, float, float, float, float, float, int]:
     """
-    Decoupled Self-Adapting Audio Room & Smooth 4-Pole Monotonic Air Profile (V12.2):
-    - Low-stationary warm indoor room bed <3.4kHz (dynamic ~-49..-53dB floor; zero -42dB flat noise brick)
-    - Steep 4-pole isolated ultrasonic mic air [wMidAir] (14.2-16.9kHz) + [wHiAir] (17.4-20.6kHz)
-    - Coherent positive L/R acoustic cross-feed (zero Haas lag-7 comb notch or negative-phase Side spike)
+    Decoupled Self-Adapting Audio Room & Strictly Downward-Sloping Mic Air Profile (V12.3):
+    - Low-stationary warm indoor room bed <3.4kHz (clean ~-47..-51dB floor; zero -35dB stationary hiss)
+    - 3-band monotonic downward bridge [wBridgeAir] (8.0-13.8kHz) > [wMidAir] (13.8-16.9kHz) > [wHiAir] (17.4-20.6kHz)
+      eliminating any 9-10.5kHz vocoder canyon or upward-sloping ultrasonic plateau
+    - Matched L/R coherence (~+13..15dB M-S) & lag=0 symmetric acoustic early reflections
     Returns: (pink_amp, brown_amp, w_mid_amp, w_hi_amp, ex_amount, ex_drive, ex_blend, ex_freq)
     """
     if suppress_hf_hiss:
-        pink_amp = round(max(0.00001, min(0.00350, 0.00024 * pink_scale)), 6)
-        brown_amp = round(max(0.00001, min(0.00400, 0.00038 * pink_scale)), 6)
-        w_mid_amp = round(max(0.00001, min(0.00450, 0.00045 * air_scale)), 6)
-        w_hi_amp = round(max(0.00001, min(0.00250, 0.00022 * air_scale)), 6)
-        return (pink_amp, brown_amp, w_mid_amp, w_hi_amp, 0.0, 1.0, 0.0, 7400)
+        pink_amp = round(max(0.00001, min(0.00300, 0.00018 * pink_scale)), 6)
+        brown_amp = round(max(0.00001, min(0.00350, 0.00028 * pink_scale)), 6)
+        w_mid_amp = round(max(0.00001, min(0.00400, 0.00038 * air_scale)), 6)
+        w_hi_amp = round(max(0.00001, min(0.00220, 0.00018 * air_scale)), 6)
+        return (pink_amp, brown_amp, w_mid_amp, w_hi_amp, 0.0, 1.0, 0.0, 5600)
 
     if expected_voice_db < -26.5:
-        target_hi17 = max(-54.2, min(-51.8, expected_voice_db - 14.5))
+        target_hi17 = max(-54.4, min(-52.2, expected_voice_db - 15.0))
     else:
-        target_hi17 = max(-53.2, min(-50.8, expected_voice_db - 28.5))
+        target_hi17 = max(-53.6, min(-51.4, expected_voice_db - 29.0))
     eff_hi17 = min(input_hi17_db, input_hi14_db - 3.6)
     deficit_17 = max(0.0, target_hi17 - eff_hi17)
 
-    voice_scale = max(0.55, min(1.30, 10.0 ** ((expected_voice_db + 22.0) / 40.0)))
-    pink_amp = round(max(0.00001, min(0.00550, 0.00032 * voice_scale * pink_scale)), 6)
-    brown_amp = round(max(0.00001, min(0.00650, 0.00046 * voice_scale * pink_scale)), 6)
+    voice_scale = max(0.55, min(1.25, 10.0 ** ((expected_voice_db + 22.0) / 40.0)))
+    pink_amp = round(max(0.00001, min(0.00400, 0.00015 * voice_scale * pink_scale)), 6)
+    brown_amp = round(max(0.00001, min(0.00500, 0.00024 * voice_scale * pink_scale)), 6)
 
-    rel_db = target_hi17 - (-52.2)
+    rel_db = target_hi17 - (-52.6)
     air_mult = 10.0 ** (max(-10.0, min(8.0, rel_db)) / 20.0)
     if eff_hi17 > target_hi17 + 1.5:
         excess_ratio = min(0.45, 10.0 ** ((eff_hi17 - (target_hi17 + 1.5)) / 20.0) * 0.38)
         air_mult *= max(0.42, 1.0 - excess_ratio)
-    w_mid_amp = round(max(0.00005, min(0.08000, 0.0036 * air_mult * air_scale)), 6)
-    w_hi_amp = round(max(0.00002, min(0.05000, 0.0030 * air_mult * air_scale)), 6)
+    w_mid_amp = round(max(0.00005, min(0.07500, 0.0056 * air_mult * air_scale)), 6)
+    w_hi_amp = round(max(0.00002, min(0.04200, 0.0028 * air_mult * air_scale)), 6)
 
     factor = min(1.0, deficit_17 / 22.0)
     quiet_ex_damp = 0.35 if expected_voice_db < -28.0 else 1.0
-    ex_amount = round((0.28 + 0.65 * factor) * quiet_ex_damp, 2)
-    ex_drive = round(1.10 + 0.34 * factor * quiet_ex_damp, 2)
-    ex_blend = round((0.20 + 0.24 * factor) * quiet_ex_damp, 2)
-    ex_freq = 6400 if deficit_17 >= 8.0 else 7400
+    ex_amount = round((0.20 + 0.45 * factor) * quiet_ex_damp, 2)
+    ex_drive = round(1.08 + 0.28 * factor * quiet_ex_damp, 2)
+    ex_blend = round((0.18 + 0.20 * factor) * quiet_ex_damp, 2)
+    ex_freq = 5400 if deficit_17 >= 8.0 else 6200
     return (pink_amp, brown_amp, w_mid_amp, w_hi_amp, ex_amount, ex_drive, ex_blend, ex_freq)
 
 
@@ -744,10 +737,9 @@ def _build_organic_room_and_voice_chain(
     pink_amp, brown_amp, w_mid_amp, w_hi_amp, ex_amount, ex_drive, ex_blend, ex_freq = _resolve_adaptive_audio_air_profile(
         expected_voice_db, input_hi14_db, input_hi17_db, pink_scale, air_scale, suppress_hf_hiss
     )
+    w_air_slope_amp = round(min(0.03200, w_mid_amp * 1.35), 6)
     seed_air_l = int(p.get("seed_air", 404041))
     seed_air_r = (seed_air_l ^ 0x5A5A5) + 137
-    seed_mid_l = (seed_air_l ^ 0x33333) + 29
-    seed_mid_r = (seed_air_r ^ 0x66666) + 73
     eq_g1 = float(p.get("eq_g1", 1.05))
     eq_g2 = float(p.get("eq_g2", -0.85))
     eq_g3 = float(p.get("eq_g3", 0.75))
@@ -759,21 +751,21 @@ def _build_organic_room_and_voice_chain(
     ap_side_l = int(p.get("ap_side", 2120))
     ap_side_r = int(p.get("ap_side_r", 2420))
     echo_delays = str(p.get("echo_delays", "8|17|29"))
-    has_pre_hf_shelf = (not suppress_hf_hiss) and (input_hi17_db > -55.5) and ((input_hi14_db - input_hi17_db) < 2.8)
+    has_pre_hf_shelf = (not suppress_hf_hiss) and (input_hi17_db > -55.5) and ((input_hi14_db - input_hi17_db) < 3.5)
     if suppress_hf_hiss:
         hi14_tame = "lowpass=f=4500:poles=2,"
     elif has_pre_hf_shelf:
-        hi14_tame = "treble=g=-3.0:f=17200:t=q:w=0.70,"
+        hi14_tame = "treble=g=-5.5:f=15000:t=q:w=0.65,highshelf=f=17200:g=-4.0:t=q:w=0.70,"
     elif expected_voice_db < -26.5 and (input_hi14_db > expected_voice_db - 13.0 or input_hi17_db > expected_voice_db - 16.0):
-        hi14_tame = "treble=g=-4.0:f=13800:t=q:w=0.65,"
+        hi14_tame = "treble=g=-4.5:f=14500:t=q:w=0.65,"
     elif input_hi14_db > -44.0 or (expected_voice_db < -26.5 and input_hi14_db > -51.0):
-        hi14_tame = "treble=g=-3.5:f=14500:t=q:w=0.65,"
+        hi14_tame = "treble=g=-4.0:f=14800:t=q:w=0.65,"
     else:
         hi14_tame = ""
     exciter_step = (
         ""
         if suppress_hf_hiss
-        else f"aexciter=level_in=1:level_out=1:amount={ex_amount:.2f}:drive={ex_drive:.2f}:blend={ex_blend:.2f}:freq={ex_freq}:ceil=19200,"
+        else f"aexciter=level_in=1:level_out=1:amount={ex_amount:.2f}:drive={ex_drive:.2f}:blend={ex_blend:.2f}:freq={ex_freq}:ceil=17200,"
     )
     echo_decays = "0.011|0.006|0.003" if pink_scale <= 0.15 else "0.016|0.010|0.005"
     return (
@@ -781,16 +773,14 @@ def _build_organic_room_and_voice_chain(
         f"anoisesrc=color=pink:amplitude={pink_amp:.6f}:sample_rate=48000:seed={p['seed_r']}[pR];"
         f"anoisesrc=color=brown:amplitude={brown_amp:.6f}:sample_rate=48000:seed={p['seed_b']}[bRoom];"
         "[bRoom]highpass=f=45:poles=1,lowpass=f=1400:poles=2,pan=stereo|c0=c0|c1=c0[bSt];"
-        "[pL][pR]amerge=inputs=2,pan=stereo|c0=0.84*c0+0.36*c1|c1=0.84*c1+0.36*c0,highpass=f=65:poles=1,"
-        "equalizer=f=1600:t=q:w=0.65:g=-2.5,lowpass=f=3400:poles=2[ambPink];"
+        "[pL][pR]amerge=inputs=2,pan=stereo|c0=0.88*c0+0.42*c1|c1=0.88*c1+0.42*c0,highpass=f=65:poles=1,"
+        "equalizer=f=1600:t=q:w=0.65:g=-2.5,lowpass=f=3600:poles=2[ambPink];"
         f"[ambPink][bSt]amix=inputs=2:normalize=0,atrim=start=0.10,asetpts=PTS-STARTPTS,tremolo=f={trem_f:.2f}:d=0.14,tremolo=f={trem_f2:.2f}:d=0.09[ambRoom];"
-        f"anoisesrc=color=white:amplitude={w_mid_amp:.6f}:sample_rate=48000:seed={seed_mid_l}[mL];"
-        f"anoisesrc=color=white:amplitude={w_mid_amp:.6f}:sample_rate=48000:seed={seed_mid_r}[mR];"
-        "[mL][mR]amerge=inputs=2,pan=stereo|c0=0.86*c0+0.34*c1|c1=0.86*c1+0.34*c0,highpass=f=14200:poles=2,highpass=f=14200:poles=2,lowpass=f=16900:poles=2[wMidAir];"
-        f"anoisesrc=color=white:amplitude={w_hi_amp:.6f}:sample_rate=48000:seed={seed_air_l}[aL];"
-        f"anoisesrc=color=white:amplitude={w_hi_amp:.6f}:sample_rate=48000:seed={seed_air_r}[aR];"
-        "[aL][aR]amerge=inputs=2,pan=stereo|c0=0.86*c0+0.34*c1|c1=0.86*c1+0.34*c0,highpass=f=17400:poles=2,highpass=f=17400:poles=2,lowpass=f=20600:poles=2[wHiAir];"
-        f"[wMidAir][wHiAir]amix=inputs=2:normalize=0,atrim=start=0.10,asetpts=PTS-STARTPTS,tremolo=f={air_trem_f:.2f}:d=0.16[micAir];"
+        f"anoisesrc=color=white:amplitude={w_air_slope_amp:.6f}:sample_rate=48000:seed={seed_air_l}[aL];"
+        f"anoisesrc=color=white:amplitude={w_air_slope_amp:.6f}:sample_rate=48000:seed={seed_air_r}[aR];"
+        "[aL][aR]amerge=inputs=2,pan=stereo|c0=0.90*c0+0.44*c1|c1=0.90*c1+0.44*c0,"
+        "highpass=f=8200:poles=2,treble=g=-2.5:f=12500:t=q:w=0.55,highshelf=f=16800:g=-2.5:t=q:w=0.65,lowpass=f=20200:poles=2,"
+        f"atrim=start=0.10,asetpts=PTS-STARTPTS,tremolo=f={air_trem_f:.2f}:d=0.14[micAir];"
         "[ambRoom][micAir]amix=inputs=2:normalize=0[room];"
         f"{voice_prefix}aresample=48000:async=1:first_pts=0,"
         "aformat=channel_layouts=stereo,"
@@ -813,8 +803,8 @@ def _build_organic_room_and_voice_chain(
         f"{exciter_step}"
         f"aecho=0.96:0.94:{echo_delays}:{echo_decays},"
         "channelsplit=channel_layout=stereo[vL0][vR0];"
-        f"[vL0]allpass=f={ap_side_l}:width_type=q:width=0.42,equalizer=f=2850:t=q:w=0.9:g=0.65,equalizer=f=5200:t=q:w=1.0:g=-0.65,aecho=0.96:0.94:11|23:0.068|0.034[vL1];"
-        f"[vR0]allpass=f={ap_side_r}:width_type=q:width=0.42,equalizer=f=2850:t=q:w=0.9:g=-0.65,equalizer=f=5200:t=q:w=1.0:g=0.65,aecho=0.96:0.94:17|31:0.064|0.030[vR1];"
+        f"[vL0]allpass=f={ap_side_l}:width_type=q:width=0.42,equalizer=f=2850:t=q:w=0.9:g=0.60,equalizer=f=5200:t=q:w=1.0:g=-0.60,aecho=0.96:0.94:11|23:0.048|0.024[vL1];"
+        f"[vR0]allpass=f={ap_side_r}:width_type=q:width=0.42,equalizer=f=2850:t=q:w=0.9:g=-0.60,equalizer=f=5200:t=q:w=1.0:g=0.60,aecho=0.96:0.94:12|25:0.044|0.021[vR1];"
         "[vL1][vR1]amerge=inputs=2,"
         "acompressor=threshold=-15dB:ratio=1.18:attack=10:release=130:makeup=0dB,"
         f"{apad_filter}[voice];"
@@ -1241,8 +1231,8 @@ def _render_calibrated_audio_wav(
                 target_air = min(max_hi17 - 1.5, audit["low"] - 7.0) if is_quiet_clip else -44.0
                 air_scale = max(0.01, air_scale * (10.0 ** (max(-12.0, min(-1.5, target_air - audit["hi17"])) / 20.0)))
             elif audit["hi17"] < req_hi17 or audit["hi14"] < hi14_floor:
-                deficit_air = max(req_hi17 + 1.2 - audit["hi17"], hi14_floor + 1.0 - audit["hi14"]) + 2.5
-                air_scale = max(0.01, min(32.0, air_scale * (10.0 ** (max(1.5, min(16.0, deficit_air)) / 20.0))))
+                deficit_air = max(req_hi17 + 0.5 - audit["hi17"], hi14_floor + 0.5 - audit["hi14"])
+                air_scale = max(0.01, min(3.2, air_scale * (10.0 ** (max(0.8, min(10.0, deficit_air)) / 20.0))))
 
         if os.path.isfile(best_wav_path):
             try:
@@ -1735,6 +1725,189 @@ def run_ffmpeg_streaming(
     if returncode == 0:
         tracker.update(force=True, percent=end_pct)
     return returncode, full_stderr
+
+
+def run_frame_humanized_pipe_encode(
+    input_path: str,
+    fh_bin: str,
+    pre_vf: str,
+    target_w: int,
+    target_h: int,
+    eff_in_fps: float,
+    out_fps: int,
+    warp_ax: float,
+    warp_ay: float,
+    grain_amp: float,
+    seed: int,
+    audio_input_path: str | None,
+    audio_fc_fallback: str | None,
+    enc_tail_args: list[str],
+    output_mp4: str,
+    tracker: ProgressTracker,
+    stage: str,
+    stage_label: str,
+    start_pct: int,
+    end_pct: int,
+    expected_duration: float,
+    expected_frames: int,
+    prefix: str,
+) -> tuple[int, str, dict | None]:
+    """
+    3-Stage Streaming Pipe:
+      ffmpeg (decode + ISP color/scale) -> C99 frame_humanizer (frame-by-frame de-ghost/de-dup,
+      bidirectional MCFI, bilinear sub-pixel warp, PRNU/Bayer shot noise) -> ffmpeg libx264/aac
+    """
+    tracker.update(force=True, stage=stage, message=stage_label, percent=start_pct)
+
+    pre_cmd = [
+        FFMPEG_BIN, "-nostdin", "-hide_banner", "-loglevel", "error",
+        "-threads", "2", "-i", input_path,
+        "-vf", pre_vf,
+        "-vsync", "passthrough",
+        "-an", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-",
+    ]
+    fh_cmd = [
+        fh_bin,
+        str(target_w),
+        str(target_h),
+        f"{max(5.0, eff_in_fps):.5f}",
+        f"{float(out_fps):.2f}",
+        f"{abs(warp_ax):.3f}",
+        f"{abs(warp_ay):.3f}",
+        f"{grain_amp:.3f}",
+        str(max(1, seed)),
+    ]
+
+    enc_cmd = [
+        FFMPEG_BIN, "-nostdin", "-y", "-stats_period", "0.25",
+        "-threads", CLOUD_ENC_THREADS,
+        "-f", "rawvideo", "-pix_fmt", "yuv420p",
+        "-s", f"{target_w}x{target_h}",
+        "-r", str(out_fps),
+        "-i", "-",
+    ]
+    if audio_input_path:
+        enc_cmd.extend(["-i", audio_input_path, "-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "224k", "-ar", "48000", "-cutoff", "22050"])
+    elif audio_fc_fallback:
+        enc_cmd.extend(["-i", input_path, "-filter_complex", audio_fc_fallback, "-map", "0:v:0", "-map", "[aout]", "-c:a", "aac", "-b:a", "224k", "-ar", "48000", "-cutoff", "22050"])
+    else:
+        enc_cmd.extend(["-map", "0:v:0", "-an"])
+    enc_cmd.extend(enc_tail_args)
+    enc_cmd.append(output_mp4)
+
+    p_pre = subprocess.Popen(pre_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    p_fh = subprocess.Popen(fh_cmd, stdin=p_pre.stdout, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    p_enc = subprocess.Popen(enc_cmd, stdin=p_fh.stdout, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, bufsize=0)
+    if p_pre.stdout:
+        p_pre.stdout.close()
+    if p_fh.stdout:
+        p_fh.stdout.close()
+
+    tracker.update(force=True, childPid=p_enc.pid)
+
+    stderr_lines: list[str] = []
+    line_buf = b""
+    frame_re = re.compile(r"frame=\s*(\d+)")
+    fps_re = re.compile(r"fps=\s*([\d.]+)")
+    time_re = re.compile(r"time=\s*(\d+:\d+:\d+(?:\.\d+)?)")
+    speed_re = re.compile(r"speed=\s*([^\s]+)")
+    last_telemetry_ts = [time.monotonic()]
+    stop_hb = threading.Event()
+
+    def _hb():
+        while not stop_hb.wait(0.9):
+            if p_enc.poll() is not None:
+                break
+            if (time.monotonic() - last_telemetry_ts[0]) < 1.0:
+                continue
+            cur_pct = tracker.max_percent
+            tracker.update(
+                force=True,
+                stage=stage,
+                message=f"{stage_label} — frame-by-frame MCFI + PRNU encoding...",
+                percent=min(end_pct - 1, cur_pct + 1) if cur_pct < end_pct - 1 else cur_pct,
+                childPid=p_enc.pid,
+            )
+            last_telemetry_ts[0] = time.monotonic()
+
+    hb_t = threading.Thread(target=_hb, daemon=True)
+    hb_t.start()
+
+    def _on_line(line: str):
+        if not line:
+            return
+        if len(stderr_lines) < 250 or not line.startswith("frame="):
+            stderr_lines.append(line)
+        else:
+            stderr_lines[-1] = line
+        if line.startswith("frame="):
+            last_telemetry_ts[0] = time.monotonic()
+            fm = frame_re.search(line)
+            fpm = fps_re.search(line)
+            tm = time_re.search(line)
+            sm = speed_re.search(line)
+            cf = int(fm.group(1)) if fm else tracker.state["frame"]
+            cfps = float(fpm.group(1)) if fpm else tracker.state["fps"]
+            ct = parse_time_to_sec(tm.group(1)) if tm else tracker.state["outTimeSec"]
+            cs = sm.group(1) if sm else tracker.state["speed"]
+            tr = min(1.0, ct / expected_duration) if (expected_duration > 0.1 and ct > 0) else 0.0
+            fr = min(1.0, cf / float(expected_frames)) if (expected_frames > 0 and cf > 0) else 0.0
+            ratio = max(tr, fr)
+            ecap = max(start_pct, end_pct - 2)
+            pct = min(ecap, max(start_pct, int(start_pct + ratio * (ecap - start_pct))))
+            tracker.update(
+                force=False, stage=stage,
+                message=f"{stage_label} (frame {cf}{'/' + str(expected_frames) if expected_frames > 0 else ''} • {cs})",
+                percent=pct, frame=cf, totalFrames=expected_frames, fps=cfps, speed=cs, outTimeSec=round(ct, 2), childPid=p_enc.pid,
+            )
+
+    fh_stats = None
+    try:
+        fd = p_enc.stderr.fileno() if p_enc.stderr else -1
+        while fd >= 0:
+            try:
+                chunk = os.read(fd, 4096)
+            except OSError:
+                break
+            if not chunk:
+                break
+            line_buf += chunk
+            parts = line_buf.replace(b"\r", b"\n").split(b"\n")
+            line_buf = parts.pop()
+            for rp in parts:
+                _on_line(rp.decode("utf-8", errors="replace").strip())
+        if line_buf:
+            _on_line(line_buf.decode("utf-8", errors="replace").strip())
+
+        rc_enc = p_enc.wait()
+        try:
+            _, fh_err = p_fh.communicate(timeout=10)
+            fh_txt = (fh_err or b"").decode("utf-8", errors="replace").strip()
+            for fl in reversed(fh_txt.splitlines()):
+                if fl.startswith("{") and fl.endswith("}"):
+                    fh_stats = json.loads(fl)
+                    break
+        except Exception:
+            try:
+                p_fh.kill()
+                p_fh.wait(timeout=3)
+            except Exception:
+                pass
+        try:
+            p_pre.wait(timeout=5)
+        except Exception:
+            try:
+                p_pre.kill()
+                p_pre.wait(timeout=3)
+            except Exception:
+                pass
+    finally:
+        stop_hb.set()
+        hb_t.join(timeout=1.0)
+
+    if rc_enc == 0:
+        tracker.update(force=True, percent=end_pct)
+    return rc_enc, "\n".join(stderr_lines), fh_stats
 
 def extract_ffmpeg_telemetry(stderr_text: str, prefix: str) -> list:
     if not stderr_text:
@@ -2523,12 +2696,36 @@ def process_video(
             f"open-gop=0:scenecut=40:keyint={job_profile['keyint']}:min-keyint={job_profile['min_keyint']}"
         )
 
+        fh_bin = ensure_frame_humanizer_binary() if ensure_frame_humanizer_binary is not None else None
+        use_fh_pipe = bool(fh_bin and mode in ("all_in_one", "safe_mode") and vid_w >= 64 and vid_h >= 64 and target_w >= 64 and target_h >= 64)
+
         warp_w, warp_h = _compute_warp_dimensions(vid_w, vid_h, use_upscale)
         xmap_path, ymap_path = (None, None)
-        if mode in ("all_in_one", "safe_mode") and synthid_scramble != "off":
+        if (not use_fh_pipe) and mode in ("all_in_one", "safe_mode") and synthid_scramble != "off":
             xmap_path, ymap_path = _generate_zero_crop_warp_maps(temp_dir, warp_w, warp_h, job_profile)
         has_warp_maps = bool(xmap_path and ymap_path)
         uses_complex_v = has_warp_maps or (pulldown_detected and pulldown_mode == "cycle5")
+
+        pre_fh_vf = ""
+        if use_fh_pipe:
+            trim_pre = f"trim=start={job_profile['trim_start']},setpts=PTS-STARTPTS," if (mode == "all_in_one" and duration_sec > 2.0) else ""
+            curves_pre = (
+                "curves=r='0/0 0.25/0.24 0.5/0.51 0.75/0.76 1/1':b='0/0 0.25/0.26 0.5/0.49 0.75/0.74 1/1',"
+                if mode == "all_in_one"
+                else "curves=all='0/0 0.24/0.232 0.52/0.528 0.78/0.790 1/1',"
+            )
+            pre_fh_vf = (
+                f"{trim_pre}"
+                "format=yuv420p,"
+                f"colorchannelmixer=rr={job_profile['wb_r']}:rg=-0.005:rb=-0.002:gr=-0.003:gg={job_profile['wb_g']}:gb=-0.002:br=-0.002:bg=-0.003:bb={job_profile['wb_b']},"
+                f"{curves_pre}"
+                f"eq=contrast={job_profile['contrast']}:brightness='0.0016*sin(t*{job_profile['bri_f1']:.2f})+0.0010*cos(t*{job_profile['bri_f2']:.2f})':saturation={job_profile['saturation']}:gamma={job_profile['gamma']}:eval=frame,"
+                f"{extra_color_tail}"
+                f"scale={target_w}:{target_h}:flags=lanczos+accurate_rnd:in_color_matrix=auto:out_color_matrix=bt709:out_range=tv,"
+                f"unsharp=luma_msize_x=3:luma_msize_y=3:luma_amount={min(0.13, max(0.11, job_profile.get('unsharp_luma', 0.12))):.2f}:chroma_msize_x=3:chroma_msize_y=3:chroma_amount={min(0.07, max(0.05, job_profile.get('unsharp_chroma', 0.06))):.2f},"
+                f"cas=strength={min(0.18, max(0.14, float(job_profile['cas_strength']) - 0.02)):.2f},"
+                "format=yuv420p"
+            )
 
         video_filter_str = ""
         if mode == "all_in_one":
@@ -2543,12 +2740,13 @@ def process_video(
             )
 
         # TWO-STAGE ALL-IN-ONE EXPORT PROFILE:
-        # Stage A (10% -> 80%): Audio-visual anti-AI frame synthesis into pass1_path
+        # Stage A (10% -> 80%): Frame-by-frame de-ghost/de-dup + MCFI + PRNU + anti-AI audio into pass1_path
         # Stage B (81% -> 91%): Dedicated Zero-SEI (-bsf:v filter_units) + Hardware OEM + +faststart remux into output_path
+        fh_stats_final = None
         if mode == "all_in_one":
             aio_msg = (
-                f"-> [PASS 1/2 • ALL-IN-ONE V 5.2] {fps_mode_label} + Time-Varying Zero-Crop Warp "
-                f"{'(' + str(job_profile['warp_ax']) + 'px) + ' if has_warp_maps else ''}Dual-Layer CMOS PRNU/Grain + 1/f Pink Room & Speech-HF Exciter (CRF {job_profile['crf']}, max {maxrate_k}, bf={job_profile['bframes']})..."
+                f"-> [PASS 1/2 • ALL-IN-ONE V12.3] Frame-by-Frame De-Ghost & MCFI ({fps_mode_label}) + "
+                f"Bilinear Micro-Warp & PRNU + Harmonic BWE & Downward Air (CRF {job_profile['crf']}, max {maxrate_k}, bf={job_profile['bframes']})..."
             )
             logs.append(aio_msg)
             tracker.push_log(aio_msg)
@@ -2706,18 +2904,48 @@ def process_video(
             rc_aio, err_aio = (1, "")
             aio_ok = False
             pass1_has_audio = False
+            fh_grain_amp = max(1.3, min(2.4, 0.38 * float(job_profile.get("post_noise_y", 5))))
+            fh_warp_x = abs(float(job_profile.get("warp_ax", 2.4))) * (0.0 if synthid_scramble == "off" else 0.72)
+            fh_warp_y = abs(float(job_profile.get("warp_ay", 2.0))) * (0.0 if synthid_scramble == "off" else 0.72)
+            fh_in_fps = (src_fps if src_fps >= 8.0 else 30.0) / float(eff_speed_pts or 1.0)
+            fh_enc_tail = [
+                "-vf", "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,setsar=1",
+                *aio_common_tail,
+                *(["-metadata:s:a:0", f"handler_name={a_handler}", "-metadata:s:a:0", f"language={lang_tag}"] if has_audio else []),
+                "-brand", camera_brand,
+                "-fflags", "+genpts+bitexact",
+                "-flags:v", "+bitexact",
+                "-flags:a", "+bitexact",
+                "-shortest",
+            ]
             if has_audio:
-                rc_aio, err_aio = run_ffmpeg_streaming(
-                    build_aio_cmd(True),
-                    tracker,
-                    stage="pass1_reencode",
-                    stage_label="Pass 1/2 Encode V5.2: Dynamic Warp + 30fps + Monotonic Pink Room",
-                    start_pct=10,
-                    end_pct=80,
-                    expected_duration=expected_out_dur,
-                    expected_frames=expected_frames,
-                    prefix="ffmpeg-all-in-one",
-                )
+                if use_fh_pipe and fh_bin:
+                    aud_in = pass0_audio_wav if prepared_audio_ok else None
+                    aud_fc_fb = None if prepared_audio_ok else build_unified_audio_filter_complex(
+                        "[0:a]", "[aout]", duration_sec, job_profile, audio_duration_sec, expected_out_dur,
+                        cal_voice_gain, eff_speed_pts, expected_voice_db + (0.0 if cal_suppress_hf else (cal_voice_gain - speech_gain_db)),
+                        audio_hi14_db, audio_hi17_db, cal_pink_scale, cal_air_scale, cal_denoise, cal_recenter, cal_suppress_hf,
+                    )
+                    rc_aio, err_aio, fh_stats_final = run_frame_humanized_pipe_encode(
+                        effective_input_path, fh_bin, pre_fh_vf, target_w, target_h, fh_in_fps, out_fps,
+                        fh_warp_x, fh_warp_y, fh_grain_amp, int(job_profile["seed_v_post"]),
+                        aud_in, aud_fc_fb, fh_enc_tail, pass1_path, tracker,
+                        stage="pass1_reencode",
+                        stage_label="Pass 1/2 V12.3: Frame-by-Frame De-Ghost + MCFI + PRNU + Harmonic BWE",
+                        start_pct=10, end_pct=80, expected_duration=expected_out_dur, expected_frames=expected_frames, prefix="ffmpeg-all-in-one",
+                    )
+                else:
+                    rc_aio, err_aio = run_ffmpeg_streaming(
+                        build_aio_cmd(True),
+                        tracker,
+                        stage="pass1_reencode",
+                        stage_label="Pass 1/2 Encode V12.3: Warp + 30fps + Downward Air",
+                        start_pct=10,
+                        end_pct=80,
+                        expected_duration=expected_out_dur,
+                        expected_frames=expected_frames,
+                        prefix="ffmpeg-all-in-one",
+                    )
                 aio_ok = rc_aio == 0 and os.path.isfile(pass1_path) and os.path.getsize(pass1_path) > 16384
                 if aio_ok:
                     pass1_has_audio = True
@@ -2732,27 +2960,49 @@ def process_video(
                     tracker.push_log(fb_msg)
 
             if not aio_ok:
-                rc_aio, err_aio = run_ffmpeg_streaming(
-                    build_aio_cmd(False),
-                    tracker,
-                    stage="pass1_reencode",
-                    stage_label="Pass 1/2 Encode: Safe CFR Video-Only Fallback",
-                    start_pct=10,
-                    end_pct=80,
-                    expected_duration=expected_out_dur,
-                    expected_frames=expected_frames,
-                    prefix="ffmpeg-all-in-one-v",
-                )
+                if use_fh_pipe and fh_bin:
+                    fh_enc_vonly = [x for x in fh_enc_tail if not str(x).startswith("handler_name=Sound") and x != f"language={lang_tag}"]
+                    rc_aio, err_aio, fh_stats_final = run_frame_humanized_pipe_encode(
+                        effective_input_path, fh_bin, pre_fh_vf, target_w, target_h, fh_in_fps, out_fps,
+                        fh_warp_x, fh_warp_y, fh_grain_amp, int(job_profile["seed_v_post"]),
+                        None, None, fh_enc_vonly, pass1_path, tracker,
+                        stage="pass1_reencode",
+                        stage_label="Pass 1/2 V12.3: Frame-by-Frame MCFI Video-Only",
+                        start_pct=10, end_pct=80, expected_duration=expected_out_dur, expected_frames=expected_frames, prefix="ffmpeg-all-in-one-v",
+                    )
+                else:
+                    rc_aio, err_aio = run_ffmpeg_streaming(
+                        build_aio_cmd(False),
+                        tracker,
+                        stage="pass1_reencode",
+                        stage_label="Pass 1/2 Encode: Safe CFR Video-Only Fallback",
+                        start_pct=10,
+                        end_pct=80,
+                        expected_duration=expected_out_dur,
+                        expected_frames=expected_frames,
+                        prefix="ffmpeg-all-in-one-v",
+                    )
                 aio_ok = rc_aio == 0 and os.path.isfile(pass1_path) and os.path.getsize(pass1_path) > 16384
 
             if not aio_ok:
                 err_msg = err_aio.splitlines()[-1] if err_aio else "All-in-One Pass 1 FFmpeg pipeline failed"
                 raise RuntimeError(f"FFmpeg All-in-One Pipeline gagal: {err_msg}")
 
+            if fh_stats_final and fh_stats_final.get("ok"):
+                fh_msg = (
+                    f"✓ [FRAME-BY-FRAME CLEANER] Cek={fh_stats_final.get('frames_in', 0)}fr -> "
+                    f"Simpan={fh_stats_final.get('frames_kept', 0)}fr | "
+                    f"HapusGhostBlend={fh_stats_final.get('dropped_blend', 0)}fr | "
+                    f"HapusDup={fh_stats_final.get('dropped_dup', 0)}fr | "
+                    f"MCFI Output={fh_stats_final.get('frames_out', 0)}fr"
+                )
+                logs.append(fh_msg)
+                tracker.push_log(fh_msg)
+
             logs.extend(extract_ffmpeg_telemetry(err_aio, "ffmpeg-all-in-one"))
             done_p1 = (
-                f"✓ [PASS 1/2 SELESAI] {fps_mode_label} + Time-Varying Zero-Crop Warp + Dual-Layer CMOS PRNU/Grain "
-                "+ AAC 224k 1/f Pink Room & Speech-HF Exciter selesai — melanjutkan Pass 2 Zero-SEI Remuxing..."
+                f"✓ [PASS 1/2 SELESAI] {fps_mode_label} + Frame-by-Frame De-Ghost/MCFI + Sub-Pixel PRNU "
+                "+ AAC 224k Downward-Air & Harmonic BWE selesai — melanjutkan Pass 2 Zero-SEI Remuxing..."
             )
             logs.append(done_p1)
             tracker.push_log(done_p1)
@@ -2971,18 +3221,48 @@ def process_video(
 
                 rc1, err1 = (1, "")
                 p1_ok = False
+                fh_grain_safe = max(1.3, min(2.4, 0.38 * float(job_profile.get("post_noise_y", 5))))
+                fh_warp_sx = abs(float(job_profile.get("warp_ax", 2.2))) * (0.0 if synthid_scramble == "off" else 0.72)
+                fh_warp_sy = abs(float(job_profile.get("warp_ay", 1.9))) * (0.0 if synthid_scramble == "off" else 0.72)
+                fh_in_fps_safe = src_fps if src_fps >= 8.0 else 30.0
+                safe_enc_tail = [
+                    "-vf", "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,setsar=1",
+                    "-r", str(out_fps), "-fps_mode", "cfr", "-video_track_timescale", "90000",
+                    "-c:v", "libx264", "-preset", encode_preset, "-profile:v", "high", "-level", "4.1",
+                    "-crf", job_profile["crf"], "-maxrate", maxrate_k, "-bufsize", bufsize_k,
+                    "-bf", str(job_profile["bframes"]), "-pix_fmt", "yuv420p", *keyframe_flags,
+                    "-x264-params", x264_params, "-bsf:v", pass1_bsf,
+                    "-fflags", "+genpts+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact",
+                    "-map_metadata", "-1", "-map_chapters", "-1", "-shortest",
+                ]
                 if has_audio:
-                    rc1, err1 = run_ffmpeg_streaming(
-                        build_pass1_cmd(True),
-                        tracker,
-                        stage="pass1_reencode",
-                        stage_label=p1_label,
-                        start_pct=10,
-                        end_pct=82,
-                        expected_duration=expected_out_dur,
-                        expected_frames=expected_frames,
-                        prefix=p1_prefix,
-                    )
+                    if use_fh_pipe and fh_bin:
+                        aud_in_s = pass0_safe_wav if safe_audio_ok else None
+                        aud_fc_s = None if safe_audio_ok else build_safe_mode_audio_filter_complex(
+                            "[0:a]", "[aout]", job_profile, expected_out_dur, safe_voice_gain, eff_speed_pts,
+                            expected_voice_db + (0.0 if safe_suppress_hf else (safe_voice_gain - speech_gain_db)),
+                            audio_hi14_db, audio_hi17_db, safe_pink_scale, safe_air_scale,
+                            safe_denoise, safe_recenter, safe_suppress_hf,
+                        )
+                        rc1, err1, fh_stats_final = run_frame_humanized_pipe_encode(
+                            effective_input_path, fh_bin, pre_fh_vf, target_w, target_h, fh_in_fps_safe, out_fps,
+                            fh_warp_sx, fh_warp_sy, fh_grain_safe, int(job_profile["seed_v_post"]),
+                            aud_in_s, aud_fc_s, safe_enc_tail, pass1_path, tracker,
+                            stage="pass1_reencode", stage_label=p1_label, start_pct=10, end_pct=82,
+                            expected_duration=expected_out_dur, expected_frames=expected_frames, prefix=p1_prefix,
+                        )
+                    else:
+                        rc1, err1 = run_ffmpeg_streaming(
+                            build_pass1_cmd(True),
+                            tracker,
+                            stage="pass1_reencode",
+                            stage_label=p1_label,
+                            start_pct=10,
+                            end_pct=82,
+                            expected_duration=expected_out_dur,
+                            expected_frames=expected_frames,
+                            prefix=p1_prefix,
+                        )
                     p1_ok = rc1 == 0 and os.path.isfile(pass1_path) and os.path.getsize(pass1_path) > 16384
                     if not p1_ok:
                         try:
@@ -2995,24 +3275,43 @@ def process_video(
                         tracker.push_log(fb_msg1)
 
                 if not p1_ok:
-                    rc1, err1 = run_ffmpeg_streaming(
-                        build_pass1_cmd(False),
-                        tracker,
-                        stage="pass1_reencode",
-                        stage_label=f"{p1_label} (Video-Only)",
-                        start_pct=10,
-                        end_pct=82,
-                        expected_duration=expected_out_dur,
-                        expected_frames=expected_frames,
-                        prefix=p1_prefix,
-                    )
+                    if use_fh_pipe and fh_bin:
+                        rc1, err1, fh_stats_final = run_frame_humanized_pipe_encode(
+                            effective_input_path, fh_bin, pre_fh_vf, target_w, target_h, fh_in_fps_safe, out_fps,
+                            fh_warp_sx, fh_warp_sy, fh_grain_safe, int(job_profile["seed_v_post"]),
+                            None, None, safe_enc_tail, pass1_path, tracker,
+                            stage="pass1_reencode", stage_label=f"{p1_label} (Video-Only)", start_pct=10, end_pct=82,
+                            expected_duration=expected_out_dur, expected_frames=expected_frames, prefix=p1_prefix,
+                        )
+                    else:
+                        rc1, err1 = run_ffmpeg_streaming(
+                            build_pass1_cmd(False),
+                            tracker,
+                            stage="pass1_reencode",
+                            stage_label=f"{p1_label} (Video-Only)",
+                            start_pct=10,
+                            end_pct=82,
+                            expected_duration=expected_out_dur,
+                            expected_frames=expected_frames,
+                            prefix=p1_prefix,
+                        )
                     p1_ok = rc1 == 0 and os.path.isfile(pass1_path) and os.path.getsize(pass1_path) > 16384
 
                 if p1_ok:
                     source_for_pass2 = pass1_path
+                    if fh_stats_final and fh_stats_final.get("ok"):
+                        fh_s_msg = (
+                            f"✓ [SAFE FRAME-BY-FRAME CLEANER] Cek={fh_stats_final.get('frames_in', 0)}fr -> "
+                            f"Simpan={fh_stats_final.get('frames_kept', 0)}fr | "
+                            f"HapusGhostBlend={fh_stats_final.get('dropped_blend', 0)}fr | "
+                            f"HapusDup={fh_stats_final.get('dropped_dup', 0)}fr | "
+                            f"MCFI Output={fh_stats_final.get('frames_out', 0)}fr"
+                        )
+                        logs.append(fh_s_msg)
+                        tracker.push_log(fh_s_msg)
                     t_lines = extract_ffmpeg_telemetry(err1, p1_prefix)
                     logs.extend(t_lines)
-                    done1_msg = "✓ [PASS 1/2 SAFE MODE] Re-encoding temporal CFR ketat selesai mulus (0% stutter, 0% SEI)."
+                    done1_msg = "✓ [PASS 1/2 SAFE MODE] Re-encoding frame-by-frame MCFI CFR ketat selesai mulus (0% ghost, 0% SEI)."
                     logs.append(done1_msg)
                     tracker.push_log(done1_msg)
                 else:
@@ -3442,6 +3741,7 @@ def process_video(
             "pink_scale": round(float(used_pink_scale), 3),
             "air_scale": round(float(used_air_scale), 3),
             "voice_humanizer": voice_hum_stats,
+            "frame_humanizer": fh_stats_final,
             "fin_audit": fin_audit,
             "visual_audit": vis_audit,
         },
