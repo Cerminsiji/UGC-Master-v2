@@ -1104,6 +1104,9 @@ async function analyzeAudioVisualForensics(
   let nearDuplicateFrameCount = 0;
   let nearDuplicateFrameRatio = 0;
   let totalDeltaFrames = 0;
+  let roiMod5Ratio = 1;
+  let roiCycle5Dip = false;
+  let staticPatchTemporalDiff = -1;
   let digitalSilenceCount = 0;
   let digitalSilenceSec = 0;
   let overallRmsDb = -60;
@@ -1115,37 +1118,81 @@ async function analyzeAudioVisualForensics(
   let sideRmsDb = -60;
 
   try {
-    const { stdout: vOut, stderr: vErr } = await execFileAsync(
-      ffmpegBin,
-      [
-        '-hide_banner',
-        '-threads',
-        '2',
-        '-filter_threads',
-        '2',
-        '-filter_complex_threads',
-        '2',
-        '-t',
-        '14',
-        '-i',
-        filePath,
-        '-filter_complex',
-        '[0:v]split=2[v1][v2];[v1]fps=4,entropy,metadata=mode=print:file=-[ent];[v2]trim=duration=6,tblend=all_mode=difference,signalstats,metadata=mode=print:file=-[dif]',
-        '-map',
-        '[ent]',
-        '-f',
-        'null',
-        '-',
-        '-map',
-        '[dif]',
-        '-f',
-        'null',
-        '-',
-      ],
-      { env: EXEC_ENV, timeout: 18000, maxBuffer: 12 * 1024 * 1024 }
-    ).catch((e) => ({ stdout: e?.stdout || '', stderr: e?.stderr || '' }));
+    const [entDifRes, bgRes, roiRes] = await Promise.all([
+      execFileAsync(
+        ffmpegBin,
+        [
+          '-hide_banner',
+          '-threads',
+          '2',
+          '-filter_threads',
+          '2',
+          '-filter_complex_threads',
+          '2',
+          '-t',
+          '14',
+          '-i',
+          filePath,
+          '-filter_complex',
+          '[0:v]split=2[v1][v2];[v1]fps=4,entropy,metadata=mode=print:file=-[ent];[v2]trim=duration=6,tblend=all_mode=difference,signalstats,metadata=mode=print:file=-[dif]',
+          '-map',
+          '[ent]',
+          '-f',
+          'null',
+          '-',
+          '-map',
+          '[dif]',
+          '-f',
+          'null',
+          '-',
+        ],
+        { env: EXEC_ENV, timeout: 18000, maxBuffer: 12 * 1024 * 1024 }
+      ).catch((e) => ({ stdout: e?.stdout || '', stderr: e?.stderr || '' })),
+      execFileAsync(
+        ffmpegBin,
+        [
+          '-hide_banner',
+          '-threads',
+          '2',
+          '-filter_threads',
+          '2',
+          '-t',
+          '2.5',
+          '-i',
+          filePath,
+          '-vf',
+          'crop=min(iw/4\\,160):min(ih/4\\,160):16:16,tblend=all_mode=difference,signalstats,metadata=mode=print:file=-',
+          '-an',
+          '-f',
+          'null',
+          '-',
+        ],
+        { env: EXEC_ENV, timeout: 12000, maxBuffer: 4 * 1024 * 1024 }
+      ).catch((e) => ({ stdout: e?.stdout || '', stderr: e?.stderr || '' })),
+      execFileAsync(
+        ffmpegBin,
+        [
+          '-hide_banner',
+          '-threads',
+          '2',
+          '-filter_threads',
+          '2',
+          '-t',
+          '6',
+          '-i',
+          filePath,
+          '-vf',
+          'crop=floor(iw*0.70/2)*2:floor(ih*0.56/2)*2:floor(iw*0.15/2)*2:floor(ih*0.22/2)*2,tblend=all_mode=difference,signalstats,metadata=mode=print:file=-',
+          '-an',
+          '-f',
+          'null',
+          '-',
+        ],
+        { env: EXEC_ENV, timeout: 15000, maxBuffer: 6 * 1024 * 1024 }
+      ).catch((e) => ({ stdout: e?.stdout || '', stderr: e?.stderr || '' })),
+    ]);
 
-    const combinedV = `${String(vOut || '')}\n${String(vErr || '')}`;
+    const combinedV = `${String(entDifRes.stdout || '')}\n${String(entDifRes.stderr || '')}`;
     const yMatches = Array.from(combinedV.matchAll(/lavfi\.entropy\.normalized_entropy\.normal\.Y=([\d.]+)/g)).map(
       (m) => Number(m[1])
     );
@@ -1166,35 +1213,8 @@ async function analyzeAudioVisualForensics(
       nearDuplicateFrameCount = difMatches.filter((v) => v < 0.5).length;
       nearDuplicateFrameRatio = Number((nearDuplicateFrameCount / totalDeltaFrames).toFixed(4));
     }
-  } catch {}
 
-  const hasPulldownDuplicates = totalDeltaFrames >= 30 && nearDuplicateFrameRatio >= 0.10;
-
-  // Measure micro-grain temporal delta on static top-left 160x160 region (catches hyper-smooth diffusion backgrounds)
-  let staticPatchTemporalDiff = -1;
-  try {
-    const { stdout: bgOut, stderr: bgErr } = await execFileAsync(
-      ffmpegBin,
-      [
-        '-hide_banner',
-        '-threads',
-        '2',
-        '-filter_threads',
-        '2',
-        '-t',
-        '2.5',
-        '-i',
-        filePath,
-        '-vf',
-        'crop=min(iw/4\\,160):min(ih/4\\,160):16:16,tblend=all_mode=difference,signalstats,metadata=mode=print:file=-',
-        '-an',
-        '-f',
-        'null',
-        '-',
-      ],
-      { env: EXEC_ENV, timeout: 10000, maxBuffer: 4 * 1024 * 1024 }
-    ).catch((e) => ({ stdout: e?.stdout || '', stderr: e?.stderr || '' }));
-    const bgCombined = `${String(bgOut || '')}\n${String(bgErr || '')}`;
+    const bgCombined = `${String(bgRes.stdout || '')}\n${String(bgRes.stderr || '')}`;
     const bgVals = Array.from(bgCombined.matchAll(/lavfi\.signalstats\.YAVG=([\d.]+)/g)).map((m) =>
       Number(m[1])
     );
@@ -1203,7 +1223,31 @@ async function analyzeAudioVisualForensics(
       // Use 25th percentile to ignore occasional subject/camera-pan intrusion in corner
       staticPatchTemporalDiff = Number(sortedBg[Math.floor(sortedBg.length * 0.25)].toFixed(3));
     }
+
+    const roiCombined = `${String(roiRes.stdout || '')}\n${String(roiRes.stderr || '')}`;
+    const roiVals = Array.from(roiCombined.matchAll(/lavfi\.signalstats\.YAVG=([\d.]+)/g)).map((m) =>
+      Number(m[1])
+    );
+    if (roiVals.length >= 25) {
+      const buckets: number[][] = [[], [], [], [], []];
+      for (let i = 0; i < roiVals.length; i++) {
+        buckets[i % 5].push(roiVals[i]);
+      }
+      const means = buckets.map((b) => (b.length > 0 ? b.reduce((s, x) => s + x, 0) / b.length : 0));
+      const minIdx = means.reduce((best, val, idx, arr) => (val < arr[best] ? idx : best), 0);
+      const minMean = means[minIdx];
+      const others = means.filter((_, idx) => idx !== minIdx).sort((a, b) => a - b);
+      const medianOther = others.length >= 4 ? (others[1] + others[2]) / 2 : others[Math.floor(others.length / 2)] || 0;
+      if (medianOther > 0.05) {
+        roiMod5Ratio = Number((minMean / medianOther).toFixed(4));
+        if (roiMod5Ratio < 0.72) {
+          roiCycle5Dip = true;
+        }
+      }
+    }
   } catch {}
+
+  const hasPulldownDuplicates = (totalDeltaFrames >= 30 && nearDuplicateFrameRatio >= 0.10) || roiCycle5Dip;
   const isPlasticZeroGrain = staticPatchTemporalDiff >= 0 && staticPatchTemporalDiff < 0.22;
 
   if (hasAudio) {
@@ -1328,7 +1372,11 @@ async function analyzeAudioVisualForensics(
     visualAiFlags.push('Zero B-Frames (GOP Sintetik non-kamera)');
   }
   if (hasPulldownDuplicates) {
-    visualAiFlags.push(`Anomali Cadence Pulldown / Duplikat Frame Periodik (${nearDuplicateFrameCount}/${totalDeltaFrames} = ${(nearDuplicateFrameRatio * 100).toFixed(1)}%)`);
+    visualAiFlags.push(
+      roiCycle5Dip && nearDuplicateFrameRatio < 0.10
+        ? `Anomali Cadence Pulldown 24->30fps Tersembunyi di ROI Tengah (Rasio Siklus-5=${(roiMod5Ratio * 100).toFixed(1)}% < 72%)`
+        : `Anomali Cadence Pulldown / Duplikat Frame Periodik (${nearDuplicateFrameCount}/${totalDeltaFrames} = ${(nearDuplicateFrameRatio * 100).toFixed(1)}%)`
+    );
   }
   if (isPlasticZeroGrain) {
     visualAiFlags.push(`Latar Belakang Tanpa Sensor Grain CMOS (Static Delta=${staticPatchTemporalDiff} < 0.22 • Ciri Diffusion/Over-Smooth)`);

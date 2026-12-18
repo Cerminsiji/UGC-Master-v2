@@ -2323,10 +2323,10 @@ export const MetaCleanerPro: React.FC = () => {
             </div>
             <div className="min-w-0 flex-1 space-y-0.5">
               <h2 className="font-bold text-base sm:text-lg leading-tight text-white">
-                MetaCleaner Pro v12.1
+                MetaCleaner Pro v12.2
               </h2>
               <p className="text-xs text-slate-400 leading-snug break-words whitespace-normal">
-                Trajektori Formant F1–F4, Intonasi Pitch Alami, Clean Room Air &amp; Zero-SEI Sanitizer.
+                Trajektori Formant F1–F4, Speech-Coupled Air, Zero-Haas Stereo, Pulldown ROI-Tengah &amp; Zero-SEI.
               </p>
             </div>
           </div>
@@ -2355,31 +2355,31 @@ export const MetaCleanerPro: React.FC = () => {
           <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5 grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px] leading-relaxed">
             <div className="p-2.5 rounded-lg bg-slate-900/90 border border-emerald-500/25 space-y-1">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="font-bold text-emerald-300">v12.1 — Voice Formant &amp; Intonation DSP</span>
+                <span className="font-bold text-emerald-300">v12.2 — Formant F1–F4 &amp; Speech-Coupled Air</span>
                 <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-emerald-500/15 text-emerald-300">TERBARU</span>
               </div>
               <p className="text-slate-300 break-words whitespace-normal">
-                5-tahap Source-Filter (`voice_humanizer.py` C99 LPC-LSF): pisah pitch/residual, lacak F1–F4, haluskan artefak vocoder tanpa merusak transisi fonem, tambah kontur intonasi F0 alami &amp; napas glotal saat onset bicara.
+                Upgrade `voice_humanizer.py` v2: C99 LPC-LSF 5-tahap dengan pelacakan ZCR frikatif &amp; udara kondensor &gt;11.5–17.5 kHz yang bergerak dinamis mengikuti ucapan/jeda (menggantikan bata noise stasioner di jeda).
               </p>
             </div>
 
             <div className="p-2.5 rounded-lg bg-slate-900/90 border border-cyan-500/25 space-y-1">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="font-bold text-cyan-300">v12.1 / v9.0 — Clean Room &amp; Condenser Air</span>
+                <span className="font-bold text-cyan-300">v12.2 — Zero-Haas Acoustic Stereo</span>
                 <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-cyan-500/15 text-cyan-300">AUDIO FIX</span>
               </div>
               <p className="text-slate-300 break-words whitespace-normal">
-                Hapus total `lowpass 17kHz`, `vibrato 3.4Hz`, dan `chorus`. Room tone dikunci hangat &lt;3.4 kHz (bebas desis hujan 4–12 kHz) dengan band udara mikrofon 14.2–16.9 kHz &amp; 17.4–20.6 kHz serta dekorelasi stereo asimetris.
+                Menghapus total `stereotools` delay, `extrastereo`, &amp; `adelay` pemicu comb-filter lag-7 dan inversi fase M-S. Diganti dual allpass L/R komplementer, early reflections ringan, dan cross-feed positif lag=0.
               </p>
             </div>
 
             <div className="p-2.5 rounded-lg bg-slate-900/90 border border-indigo-500/25 space-y-1">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="font-bold text-indigo-300">v12.1 — Seamless 12s Warp &amp; CRF 22</span>
+                <span className="font-bold text-indigo-300">v12.2 — ROI-Tengah Pulldown &amp; Grain CMOS</span>
                 <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-indigo-500/15 text-indigo-300">VISUAL FIX</span>
               </div>
               <p className="text-slate-300 break-words whitespace-normal">
-                Siklus warp map disinkronkan ke 12.0 detik dengan rasio bilangan bulat coprime untuk menghilangkan patahan transisi pada detik 7.5, serta CRF diturunkan ke 22 agar detail tekstur kulit/CMOS terjaga.
+                Deteksi cadence 24→30fps modulo-5 pada ROI tengah (tahan overlay teks), `decimate=cycle=5:ppsrc=1` + interpolasi blend lebar, CRF 21, `deblock=-2,-2`, serta sensor grain CMOS alami &amp; warp 12 detik.
               </p>
             </div>
 

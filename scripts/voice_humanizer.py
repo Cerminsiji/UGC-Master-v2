@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
-Genuine 5-Step Voice & Formant Trajectory Humanizer (V1.0):
+Genuine 5-Step Voice & Formant Trajectory Humanizer (V2.0):
 1. Separates Pitch (F0), Voicing & Glottal Residual from Spectral Envelope (Levinson-Durbin LPC -> LSF)
 2. Tracks F1-F4 trajectories frame-by-frame via Line Spectral Frequencies (guaranteed stable poles)
 3. Distinguishes real phoneme coarticulation transitions from neural vocoder/diffusion frame artifacts
 4. Interpolates artifact spikes smoothly & couples F1-F4 + bandwidths physically to intonation & effort
-5. Resynthesizes via Residual-Excited LPC Morph (A_orig / A_new, BGM-safe) + Speech-Coupled Intonation Pitch Contour + Glottal Onset Breath
+5. Resynthesizes via Residual-Excited LPC Morph + Speech-Coupled Intonation Pitch Contour +
+   Glottal Onset Breath & Speech-Modulated >11.5kHz Air Texture (syllable/fricative envelope, zero flat noise brick)
 
 Uses an automatically compiled C99 DSP binary (/usr/bin/gcc -O3) when available (~0.1s runtime),
 with a pure-Python stdlib fallback for full portability.
@@ -336,6 +337,7 @@ int main(int argc, char **argv) {
     double *e_db = (double *)calloc((size_t)num_tf, sizeof(double));
     double *f0_arr = (double *)calloc((size_t)num_tf, sizeof(double));
     double *voicing = (double *)calloc((size_t)num_tf, sizeof(double));
+    double *zcr_arr = (double *)calloc((size_t)num_tf, sizeof(double));
     double *a_orig = (double *)calloc((size_t)num_tf * (ORDER + 1), sizeof(double));
     double *a_new  = (double *)calloc((size_t)num_tf * (ORDER + 1), sizeof(double));
     double *lsf    = (double *)calloc((size_t)num_tf * ORDER, sizeof(double));
@@ -350,18 +352,23 @@ int main(int argc, char **argv) {
     double speech_db_sum = 0.0;
     int speech_cnt = 0;
 
-    /* STEP 1 & 2: Pitch F0, Voicing, Energy, & LPC -> LSF Formant Extraction */
+    /* STEP 1 & 2: Pitch F0, Voicing, ZCR, Energy, & LPC -> LSF Formant Extraction */
     for (int t = 0; t < num_tf; t++) {
         int s0 = t * HOP12;
         double sum_sq = 0.0, mean = 0.0;
+        int zc = 0;
         for (int i = 0; i < WIN12; i++) {
             double v = m12[s0 + i];
             mean += v;
             sum_sq += v * v;
+            if (i > 0 && ((m12[s0 + i] >= 0.0 && m12[s0 + i - 1] < 0.0) || (m12[s0 + i] < 0.0 && m12[s0 + i - 1] >= 0.0))) {
+                zc++;
+            }
         }
         mean /= WIN12;
         double rms = sqrt(sum_sq / WIN12 + 1e-12);
         e_db[t] = 20.0 * log10(rms);
+        zcr_arr[t] = (double)zc / (double)(WIN12 - 1);
 
         /* Autocorrelation F0 estimator (80..400Hz => lag 30..150 @ 12kHz) */
         double best_r = 0.0;
@@ -546,9 +553,7 @@ int main(int argc, char **argv) {
 
     /* STEP 5A: Residual-Excited LPC Morph (A_orig / A_new) on Mid12k */
     double *m12_morph = (double *)malloc((size_t)n12 * sizeof(double));
-    double hist_x[ORDER + 1];
     double hist_y[ORDER + 1];
-    memset(hist_x, 0, sizeof(hist_x));
     memset(hist_y, 0, sizeof(hist_y));
 
     for (int i = 0; i < n12; i++) {
@@ -609,9 +614,17 @@ int main(int argc, char **argv) {
         prev_g = g;
     }
 
-    /* Recombine <6kHz formant delta back onto 48kHz Mid + Glottal Onset Aspiration Breath */
+    /* Recombine <6kHz formant delta + Glottal Onset Aspiration + Speech-Coupled Dynamic >11.5kHz Air Texture */
     double *M_mod = (double *)malloc((size_t)n_frames_48 * sizeof(double));
     double b_lp1 = 0.0, b_lp2 = 0.0;
+    double air_hp_l1 = 0.0, prev_hp_l1 = 0.0, air_hp_l2 = 0.0, air_lp_l = 0.0;
+    double air_hp_r1 = 0.0, prev_hp_r1 = 0.0, air_hp_r2 = 0.0, air_lp_r = 0.0;
+    double prev_nl = 0.0, prev_nr = 0.0;
+    double hf_env = 0.0;
+    double speech_lin = pow(10.0, mean_speech_db / 20.0);
+    if (speech_lin < 0.015) speech_lin = 0.015;
+    if (speech_lin > 0.25) speech_lin = 0.25;
+
     for (int i = 0; i < n_frames_48; i++) {
         double p12 = (double)i / DECIM;
         int idx0 = (int)floor(p12);
@@ -620,25 +633,52 @@ int main(int argc, char **argv) {
         int idx1 = (idx0 + 1 < n12) ? (idx0 + 1) : idx0;
         double delta = (1.0 - f) * (m12_morph[idx0] - m12[idx0]) + f * (m12_morph[idx1] - m12[idx1]);
 
-        /* Check if near a speech onset (transition from unvoiced/quiet to voiced) for subtle breath coupling */
         int tf = (int)(p12 / HOP12);
         if (tf >= num_tf) tf = num_tf - 1;
         double breath = 0.0;
+        int is_onset = 0;
         if (tf >= 4 && tf < num_tf - 2) {
             if (voicing[tf] > 0.55 && voicing[tf - 3] < 0.40 && e_db[tf] > mean_speech_db - 12.0) {
+                is_onset = 1;
                 double n_raw = rand_norm_unit(&seed);
                 b_lp1 = 0.65 * b_lp1 + 0.35 * n_raw;
                 b_lp2 = 0.85 * b_lp2 + 0.15 * b_lp1;
-                breath = (b_lp1 - b_lp2) * 0.0085;
+                breath = (b_lp1 - b_lp2) * 0.0095;
             }
         }
         M_mod[i] = M[i] + delta + breath;
-    }
 
-    /* Rebuild modified L/R preserving natural Side */
-    for (int i = 0; i < n_frames_48; i++) {
-        L[i] = M_mod[i] + S[i];
-        R[i] = M_mod[i] - S[i];
+        /* Speech-Coupled Dynamic HF Sibilance/Air Texture (>11.5kHz..20kHz):
+           Tracks active syllable energy, unvoiced fricative ZCR, and breath onsets,
+           staying microscopic during pauses so >12kHz energy breathes dynamically like a real mic. */
+        double cur_lin = pow(10.0, e_db[tf] / 20.0);
+        double speech_act = cur_lin / (speech_lin + 1e-6);
+        if (speech_act > 1.85) speech_act = 1.85;
+        double fric_boost = (zcr_arr[tf] > 0.16 && e_db[tf] > mean_speech_db - 22.0) ? ((zcr_arr[tf] - 0.16) * 4.2) : 0.0;
+        if (fric_boost > 1.45) fric_boost = 1.45;
+        double target_hf = (0.00012 + 0.0175 * speech_act + 0.0155 * fric_boost + (is_onset ? 0.0055 : 0.0)) * (speech_lin / 0.08);
+        if (target_hf > 0.048) target_hf = 0.048;
+        hf_env = 0.9960 * hf_env + 0.0040 * target_hf;
+
+        double nl = rand_norm_unit(&seed);
+        double nr = rand_norm_unit(&seed);
+        /* Proper 2-pole ~11.8kHz highpass + 1-pole ~20kHz gentle condenser roll-off */
+        air_hp_l1 = 0.24 * air_hp_l1 + 0.62 * (nl - prev_nl);
+        air_hp_l2 = 0.24 * air_hp_l2 + 0.62 * (air_hp_l1 - prev_hp_l1);
+        prev_hp_l1 = air_hp_l1;
+        air_lp_l  = 0.16 * air_lp_l + 0.84 * air_hp_l2;
+        prev_nl = nl;
+
+        air_hp_r1 = 0.24 * air_hp_r1 + 0.62 * (nr - prev_nr);
+        air_hp_r2 = 0.24 * air_hp_r2 + 0.62 * (air_hp_r1 - prev_hp_r1);
+        prev_hp_r1 = air_hp_r1;
+        air_lp_r  = 0.16 * air_lp_r + 0.84 * air_hp_r2;
+        prev_nr = nr;
+
+        double sp_l = hf_env * (0.86 * air_lp_l + 0.34 * air_lp_r);
+        double sp_r = hf_env * (0.86 * air_lp_r + 0.34 * air_lp_l);
+        L[i] = M_mod[i] + S[i] + sp_l;
+        R[i] = M_mod[i] - S[i] + sp_r;
     }
 
     /* STEP 5B: Continuous Phase-Lock Time-Domain Intonation Pitch Warp (Zero Artifacts, Zero BGM Glitch) */
@@ -700,17 +740,17 @@ int main(int argc, char **argv) {
 
     double mean_f1 = f_cnt > 0 ? f1_sum / f_cnt : 0.0;
     double mean_f2 = f_cnt > 0 ? f2_sum / f_cnt : 0.0;
-    printf("{\"ok\":true,\"engine\":\"c_lpc_lsf_intonation_v1\",\"frames\":%d,\"voiced\":%d,\"artifacts_smoothed\":%d,\"transitions_preserved\":%d,\"mean_f1\":%.1f,\"mean_f2\":%.1f}\n",
+    printf("{\"ok\":true,\"engine\":\"c_lpc_lsf_intonation_v2\",\"frames\":%d,\"voiced\":%d,\"artifacts_smoothed\":%d,\"transitions_preserved\":%d,\"mean_f1\":%.1f,\"mean_f2\":%.1f}\n",
         num_tf, speech_cnt, artifacts_smoothed, transitions_preserved, mean_f1, mean_f2);
 
     free(L); free(R); free(M); free(S); free(m12); free(m12_morph); free(M_mod); free(pcm);
-    free(e_db); free(f0_arr); free(voicing); free(a_orig); free(a_new); free(lsf); free(lsf_n); free(lsf_ok); free(f0_ratio);
+    free(e_db); free(f0_arr); free(voicing); free(zcr_arr); free(a_orig); free(a_new); free(lsf); free(lsf_n); free(lsf_ok); free(f0_ratio);
     return 0;
 }
 """
 
-_BIN_CACHE_PATH = "/tmp/mc_voice_dsp_v1"
-_SRC_CACHE_PATH = "/tmp/mc_voice_dsp_v1.c"
+_BIN_CACHE_PATH = "/tmp/mc_voice_dsp_v2"
+_SRC_CACHE_PATH = "/tmp/mc_voice_dsp_v2.c"
 
 
 def _ensure_c_dsp_binary() -> str | None:
@@ -811,8 +851,14 @@ def _python_fallback_humanize(in_wav: str, out_wav: str, seed: int = 123456) -> 
         mod = max(0.972, min(1.028, 1.0 + vg * (stress + arc + rw)))
         f0_ratio.append(mod)
 
+    speech_lin = max(0.015, min(0.25, 10.0 ** (mean_sp / 20.0)))
     out_pcm = array.array("h", [0] * (n48 * 2))
     delay = 0.0
+    prev_nl = 0.0
+    prev_nr = 0.0
+    air_l = 0.0
+    air_r = 0.0
+    hf_env = 0.0
     for i in range(n48):
         tf = min(num_tf - 1, max(0, (i // 4 - win // 2) // hop))
         pr = f0_ratio[tf]
@@ -822,6 +868,21 @@ def _python_fallback_humanize(in_wav: str, out_wav: str, seed: int = 123456) -> 
         mu = rpos - idx
         lv = L[idx] * (1.0 - mu) + L[idx + 1] * mu
         rv = R[idx] * (1.0 - mu) + R[idx + 1] * mu
+
+        cur_lin = 10.0 ** (e_db[tf] / 20.0)
+        act = min(1.85, cur_lin / speech_lin)
+        onset = 0.0055 if (tf >= 4 and voicing[tf] > 0.55 and voicing[tf - 3] < 0.40) else 0.0
+        target_hf = min(0.046, (0.00012 + 0.0175 * act + onset) * (speech_lin / 0.08))
+        hf_env = 0.9960 * hf_env + 0.0040 * target_hf
+        nl = rng.uniform(-1.0, 1.0)
+        nr = rng.uniform(-1.0, 1.0)
+        air_l = 0.24 * air_l + 0.62 * (nl - prev_nl)
+        air_r = 0.24 * air_r + 0.62 * (nr - prev_nr)
+        prev_nl = nl
+        prev_nr = nr
+        lv += hf_env * (0.86 * air_l + 0.34 * air_r)
+        rv += hf_env * (0.86 * air_r + 0.34 * air_l)
+
         out_pcm[2 * i] = max(-32768, min(32767, int(round(lv * 32767.0))))
         out_pcm[2 * i + 1] = max(-32768, min(32767, int(round(rv * 32767.0))))
 
@@ -833,7 +894,7 @@ def _python_fallback_humanize(in_wav: str, out_wav: str, seed: int = 123456) -> 
 
     return {
         "ok": True,
-        "engine": "py_intonation_breath_fallback",
+        "engine": "py_intonation_breath_v2",
         "frames": num_tf,
         "voiced": len(speech_dbs),
         "artifacts_smoothed": 0,
@@ -858,7 +919,7 @@ def humanize_voice_wav(in_wav: str, out_wav: str, seed: int = 0) -> dict:
                 try:
                     return json.loads(res.stdout.strip())
                 except Exception:
-                    return {"ok": True, "engine": "c_lpc_lsf_intonation_v1"}
+                    return {"ok": True, "engine": "c_lpc_lsf_intonation_v2"}
         except Exception:
             pass
     return _python_fallback_humanize(in_wav, out_wav, seed)
