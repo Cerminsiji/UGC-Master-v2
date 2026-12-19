@@ -16,8 +16,14 @@ _NATIVE_SRC = os.path.join(_SCRIPT_DIR, "native", "frame_humanizer.c")
 
 
 def ensure_frame_humanizer_binary() -> str | None:
-    if os.path.isfile(_PREBUILT_BIN) and os.access(_PREBUILT_BIN, os.X_OK):
-        return _PREBUILT_BIN
+    if os.path.isfile(_PREBUILT_BIN):
+        if not os.access(_PREBUILT_BIN, os.X_OK):
+            try:
+                os.chmod(_PREBUILT_BIN, 0o755)
+            except OSError:
+                pass
+        if os.access(_PREBUILT_BIN, os.X_OK):
+            return _PREBUILT_BIN
     # Optional opt-in dev fallback only (disabled by default in production/read-only containers)
     if os.environ.get("MC_ALLOW_RUNTIME_CC") != "1":
         return None

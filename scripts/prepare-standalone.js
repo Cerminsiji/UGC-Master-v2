@@ -61,6 +61,12 @@ const binSrcDir = path.join(rootDir, 'scripts', 'bin');
 const binDstDir = path.join(standaloneDir, 'scripts', 'bin');
 if (fs.existsSync(binSrcDir)) {
   fs.cpSync(binSrcDir, binDstDir, { recursive: true, force: true });
+  for (const f of fs.readdirSync(binDstDir)) {
+    const full = path.join(binDstDir, f);
+    if (fs.statSync(full).isFile()) {
+      fs.chmodSync(full, 0o755);
+    }
+  }
 }
 
 const policySrc = path.join(rootDir, 'data', 'metacleaner-policy.json');

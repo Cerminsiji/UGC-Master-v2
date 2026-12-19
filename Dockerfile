@@ -57,9 +57,10 @@ COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/data ./data
 COPY --from=builder /app/scripts ./scripts
 
-# Ensure /tmp has correct read/write permissions for video processing
+# Ensure /tmp has correct read/write permissions for video processing and native DSP binaries stay executable
 RUN mkdir -p /tmp && \
     chown -R nextjs:nodejs /app /tmp && \
+    chmod 755 /app/scripts/bin/* 2>/dev/null || true && \
     chmod 1777 /tmp
 
 USER nextjs

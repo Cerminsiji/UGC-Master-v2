@@ -101,26 +101,26 @@
       "brownAmpBase": 0.0
     },
     "quiet_dry_vocal_room": {
-      "description": "Vokal kering tanpa desisan; gunakan warm room bed ultra-pelan <620Hz saja agar bebas jeda hening digital tanpa terdengar mendesis.",
+      "description": "Vokal kering tanpa desisan; gunakan warm room bed ultra-pelan <620Hz saja agar bebas jeda hening digital dan noise floor <-55dB tanpa desisan di 1-14kHz.",
       "enableVoiceHumanizerAir": false,
       "enableExciter": false,
       "enableAdaptiveDenoise": false,
-      "basePinkScale": 0.25,
-      "maxPinkScale": 0.85,
+      "basePinkScale": 0.72,
+      "maxPinkScale": 1.50,
       "baseAirScale": 0.0,
-      "pinkAmpBase": 0.00055,
-      "brownAmpBase": 0.00120
+      "pinkAmpBase": 0.00380,
+      "brownAmpBase": 0.01000
     },
     "vocoder_cliff_repair": {
       "description": "Terdeteksi pemotongan spektrum >17kHz (vocoder cliff); pulihkan harmonik tipis berbasis vokal asli dengan batas anti-desisan ketat.",
       "enableVoiceHumanizerAir": false,
       "enableExciter": true,
       "enableAdaptiveDenoise": false,
-      "basePinkScale": 0.35,
-      "maxPinkScale": 0.95,
+      "basePinkScale": 0.75,
+      "maxPinkScale": 1.50,
       "baseAirScale": 0.45,
-      "pinkAmpBase": 0.00060,
-      "brownAmpBase": 0.00130,
+      "pinkAmpBase": 0.00380,
+      "brownAmpBase": 0.01000,
       "exciterAmountCap": 0.16,
       "exciterDriveCap": 1.05,
       "exciterBlendCap": 0.10,
@@ -132,21 +132,21 @@
       "enableExciter": false,
       "enableAdaptiveDenoise": true,
       "basePinkScale": 0.0,
-      "maxPinkScale": 0.45,
+      "maxPinkScale": 0.65,
       "baseAirScale": 0.0,
-      "pinkAmpBase": 0.00035,
-      "brownAmpBase": 0.00075
+      "pinkAmpBase": 0.00220,
+      "brownAmpBase": 0.00600
     },
     "muted_hf_hiss": {
       "description": "Sinyal HF dominan hiss pada klip pelan; redam >4.5kHz tanpa injeksi air/exciter.",
       "enableVoiceHumanizerAir": false,
       "enableExciter": false,
       "enableAdaptiveDenoise": false,
-      "basePinkScale": 0.20,
-      "maxPinkScale": 0.65,
+      "basePinkScale": 0.65,
+      "maxPinkScale": 1.35,
       "baseAirScale": 0.0,
-      "pinkAmpBase": 0.00040,
-      "brownAmpBase": 0.00090
+      "pinkAmpBase": 0.00280,
+      "brownAmpBase": 0.00750
     }
   },
   "videoDefaults": {

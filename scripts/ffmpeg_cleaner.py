@@ -827,8 +827,8 @@ def _render_calibrated_audio_wav(
     (pink_scale, air_scale, voice_gain_adj, recenter_stereo) so >17kHz cliff, monotonic 6-band slope,
     zero digital silence, coherent Mid-Side (+2..+24dB), and organic noise floor (-53.5..-39.0dB) are locked BEFORE video encode.
     """
-    pink_scale = max(0.01, init_pink_scale)
-    air_scale = max(0.01, init_air_scale)
+    pink_scale = max(0.0, init_pink_scale)
+    air_scale = max(0.0, init_air_scale)
     voice_gain_adj = 0.0 if suppress_hf_hiss else float(speech_gain_db)
     recenter = bool(recenter_stereo) or suppress_hf_hiss
     best_score = 999
@@ -932,12 +932,12 @@ def _render_calibrated_audio_wav(
                 voice_gain_adj = round(min(26.0, voice_gain_adj + gain_bump), 2)
 
             if not sil_ok or audit["nf"] < -53.8 or (suppress_hf_hiss and audit["low"] < -56.0 and audit["nf"] < -42.0):
-                boost_f = 1.45 if audit["nf"] < -57.5 else 1.25
-                pink_scale = min(0.95, max(0.08, pink_scale * boost_f))
+                boost_f = 1.65 if audit["nf"] < -57.5 else 1.30
+                pink_scale = min(1.50, max(0.35, pink_scale * boost_f))
             elif synth_hiss or audit["nf"] > -45.0:
                 target_nf = -50.5
                 drop_ratio = 10.0 ** ((target_nf - audit["nf"]) / 20.0)
-                pink_scale = max(0.0, min(0.55, pink_scale * drop_ratio))
+                pink_scale = max(0.0, min(0.85, pink_scale * drop_ratio))
 
         if os.path.isfile(best_wav_path):
             try:
