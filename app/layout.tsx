@@ -64,6 +64,16 @@ const CHUNK_RECOVERY_SCRIPT = `
       }
     } catch (e) {}
   }, true);
+  window.addEventListener('unhandledrejection', function (ev) {
+    try {
+      var reason = ev && ev.reason;
+      var msg = reason && (reason.message || reason.name || String(reason));
+      var src = reason && reason.request ? String(reason.request) : '';
+      if (msg || src) {
+        tryRecover(msg, src);
+      }
+    } catch (e) {}
+  });
 })();
 `;
 
