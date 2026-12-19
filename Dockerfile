@@ -18,19 +18,26 @@ WORKDIR /app
 COPY package.json package-lock.json* bun.lock* ./
 RUN npm install --legacy-peer-deps
 
-# Stage 2: Build the Next.js application
+# Stage 2: Build the Next.js application and prebuilt C99 DSP binaries
 FROM base AS builder
 WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    gcc \
+    libc6-dev \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV NODE_ENV=production
 
+# Compile native C99 DSP binaries once at image build time (no runtime compiler needed)
+RUN chmod +x scripts/build-native.sh && bash scripts/build-native.sh
+
 # Build standalone Next.js bundle and execute prepare-standalone script
 RUN npm run build
 
-# Stage 3: Production runner
+# Stage 3: Production runner (no gcc, read-only safe)
 FROM base AS runner
 WORKDIR /app
 
@@ -43,10 +50,11 @@ ENV NEXT_TELEMETRY_DISABLED=1
 RUN addgroup --system --gid 1001 nodejs && \
     adduser --system --uid 1001 nextjs
 
-# Copy built application assets and standalone output
+# Copy built application assets, shared policy config, prebuilt DSP binaries, and standalone output
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/.next/standalone ./
+COPY --from=builder /app/data ./data
 COPY --from=builder /app/scripts ./scripts
 
 # Ensure /tmp has correct read/write permissions for video processing

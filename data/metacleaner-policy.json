@@ -1,0 +1,194 @@
+{
+  "schemaVersion": "1.0.0",
+  "policyVersion": "metacleaner-policy-v1.0",
+  "calibrationStatus": {
+    "mode": "calibrated_heuristic_v1",
+    "empiricalBenchmarkRun": false,
+    "note": "Threshold dan bobot confidence saat ini dikalibrasi secara forensik/akustik dari pengukuran pipeline lokal. Jalankan evaluasi offline terhadap split GenVidBench & Mozilla Data Collective sebelum menandai empiricalBenchmarkRun=true.",
+    "goldenRuleReferences": [
+      {
+        "id": "genvidbench",
+        "url": "https://github.com/genvidbench/GenVidBench",
+        "role": "cross-source & cross-generator AI video detection benchmark (temporal/visual generalization)"
+      },
+      {
+        "id": "mozilla_data_collective",
+        "url": "https://mozilladatacollective.com/datasets/cmxnw4e4n00dr06mnab5b4b8a",
+        "role": "community-curated reference dataset for organic media / speech calibration"
+      }
+    ]
+  },
+  "containerProfiles": {
+    "apple": {
+      "majorBrand": "mp42",
+      "compatibleBrands": "isommp42",
+      "minorVersion": "0",
+      "videoHandler": "VideoHandler",
+      "audioHandler": "SoundHandler",
+      "maxWidth": 1080,
+      "maxHeight": 1920
+    },
+    "samsung": {
+      "majorBrand": "mp42",
+      "compatibleBrands": "isommp42",
+      "minorVersion": "0",
+      "videoHandler": "VideoHandle",
+      "audioHandler": "SoundHandle",
+      "maxWidth": 1080,
+      "maxHeight": 1920
+    },
+    "xiaomi": {
+      "majorBrand": "mp42",
+      "compatibleBrands": "isommp42",
+      "minorVersion": "0",
+      "videoHandler": "VideoHandle",
+      "audioHandler": "SoundHandle",
+      "maxWidth": 1080,
+      "maxHeight": 1920
+    },
+    "neutral": {
+      "majorBrand": "isom",
+      "compatibleBrands": "isomiso2avc1mp41",
+      "minorVersion": "512",
+      "videoHandler": "VideoHandler",
+      "audioHandler": "SoundHandler",
+      "maxWidth": 1080,
+      "maxHeight": 1920
+    }
+  },
+  "thresholds": {
+    "video": {
+      "darkLumaMax": 75.0,
+      "brightLumaMin": 175.0,
+      "plasticEntropyMax": 0.78,
+      "lowEntropyMax": 0.68,
+      "plasticTemporalDiffMax": 0.95,
+      "highMotionTemporalDiffMin": 2.2,
+      "targetFps": 30
+    },
+    "audio": {
+      "digitalSilenceLimit": 0,
+      "elevatedFloorDb": -45.5,
+      "continuousBgmFloorDb": -40.5,
+      "continuousBgmLowToHi14GapDb": 16.0,
+      "continuousBgmHi14MaxDb": -40.5,
+      "hissFloorDb": -36.5,
+      "hissHi14Db": -49.5,
+      "hissFlatFloorDb": -42.5,
+      "hissFlatHi14Db": -39.5,
+      "hissFlatLowToHi14GapDb": 14.0,
+      "nativeAirHi17MinDb": -54.5,
+      "nativeAirCliffMaxDb": 31.8,
+      "vocoderCliffHi17MaxDb": -72.0,
+      "vocoderCliffHi14MaxDb": -64.0,
+      "quietSparseVoiceMaxDb": -27.5,
+      "stereoRecenterMsGapMax": 2.5,
+      "hotHi14Db": -44.0,
+      "monoCompDb": 2.8,
+      "roomBedLowpassHz": 620
+    }
+  },
+  "audioRoutes": {
+    "preserve_music_ambient": {
+      "description": "Input memiliki musik/ambience alami dan tidak hening digital; jaga kejernihan tanpa desisan tambahan.",
+      "enableVoiceHumanizerAir": false,
+      "enableExciter": false,
+      "enableAdaptiveDenoise": false,
+      "basePinkScale": 0.0,
+      "maxPinkScale": 0.0,
+      "baseAirScale": 0.0,
+      "pinkAmpBase": 0.0,
+      "brownAmpBase": 0.0
+    },
+    "quiet_dry_vocal_room": {
+      "description": "Vokal kering tanpa desisan; gunakan warm room bed ultra-pelan <620Hz saja agar bebas jeda hening digital tanpa terdengar mendesis.",
+      "enableVoiceHumanizerAir": false,
+      "enableExciter": false,
+      "enableAdaptiveDenoise": false,
+      "basePinkScale": 0.25,
+      "maxPinkScale": 0.85,
+      "baseAirScale": 0.0,
+      "pinkAmpBase": 0.00055,
+      "brownAmpBase": 0.00120
+    },
+    "vocoder_cliff_repair": {
+      "description": "Terdeteksi pemotongan spektrum >17kHz (vocoder cliff); pulihkan harmonik tipis berbasis vokal asli dengan batas anti-desisan ketat.",
+      "enableVoiceHumanizerAir": false,
+      "enableExciter": true,
+      "enableAdaptiveDenoise": false,
+      "basePinkScale": 0.35,
+      "maxPinkScale": 0.95,
+      "baseAirScale": 0.45,
+      "pinkAmpBase": 0.00060,
+      "brownAmpBase": 0.00130,
+      "exciterAmountCap": 0.16,
+      "exciterDriveCap": 1.05,
+      "exciterBlendCap": 0.10,
+      "exciterFreqHz": 7200
+    },
+    "denoise_hissy_input": {
+      "description": "Input sudah berdesis di pita atas; terapkan denoise adaptif ringan tanpa menambahkan noise/exciter baru.",
+      "enableVoiceHumanizerAir": false,
+      "enableExciter": false,
+      "enableAdaptiveDenoise": true,
+      "basePinkScale": 0.0,
+      "maxPinkScale": 0.45,
+      "baseAirScale": 0.0,
+      "pinkAmpBase": 0.00035,
+      "brownAmpBase": 0.00075
+    },
+    "muted_hf_hiss": {
+      "description": "Sinyal HF dominan hiss pada klip pelan; redam >4.5kHz tanpa injeksi air/exciter.",
+      "enableVoiceHumanizerAir": false,
+      "enableExciter": false,
+      "enableAdaptiveDenoise": false,
+      "basePinkScale": 0.20,
+      "maxPinkScale": 0.65,
+      "baseAirScale": 0.0,
+      "pinkAmpBase": 0.00040,
+      "brownAmpBase": 0.00090
+    }
+  },
+  "videoDefaults": {
+    "speedLow": 0.992,
+    "speedHigh": 1.008,
+    "pitchLow": 0.988,
+    "pitchHigh": 1.012,
+    "keyintByArchetype": {
+      "dark_plastic": 60,
+      "bright_plastic": 60,
+      "balanced_plastic": 60,
+      "dark_motion": 52,
+      "bright_motion": 52,
+      "balanced_motion": 54,
+      "dark_standard": 64,
+      "bright_standard": 68,
+      "balanced_standard": 64
+    },
+    "minKeyintByArchetype": {
+      "dark_plastic": 16,
+      "bright_plastic": 16,
+      "balanced_plastic": 16,
+      "dark_motion": 14,
+      "bright_motion": 14,
+      "balanced_motion": 15,
+      "dark_standard": 18,
+      "bright_standard": 18,
+      "balanced_standard": 18
+    },
+    "bframes": 2,
+    "refs": 3,
+    "aqMode": 3,
+    "crf": "21",
+    "deblock": "-2,-2",
+    "warpCycles": [
+      [3, 7],
+      [4, 9],
+      [5, 8]
+    ],
+    "bitrateUpscaleMinBps": 5500000,
+    "bitrateUpscaleMaxBps": 8000000,
+    "bitrateNativeMinBps": 3200000,
+    "bitrateNativeMaxBps": 5200000
+  }
+}

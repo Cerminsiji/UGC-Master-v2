@@ -12,6 +12,8 @@ import time
 import math
 import shutil
 import subprocess
+import hashlib
+import hashlib
 import json
 import argparse
 import tempfile
@@ -30,6 +32,12 @@ try:
     from frame_humanizer import ensure_frame_humanizer_binary
 except Exception:
     ensure_frame_humanizer_binary = None
+from decision_engine import (
+    build_deterministic_profile as _de_build_profile,
+    build_decision_plan as _de_build_plan,
+    get_container_spec as _de_get_container_spec,
+    resolve_audio_air_from_policy as _de_resolve_audio_air,
+)
 
 def _map_node_arch(machine: str) -> str:
     m = machine.lower()
@@ -216,124 +224,16 @@ def _generate_zero_crop_warp_maps(
 def generate_organic_job_profile(
     synthid_scramble: str = "aggressive",
     humanization_preset: str = "full_human",
+    metrics: dict | None = None,
+    fingerprint: str = "",
 ) -> dict:
-    """Per-job randomized organic camera/ISP parameters, compact x264 entropy & SynthID weights."""
-    rng = random.SystemRandom()
-    rot_sign = rng.choice((-1.0, 1.0))
-    speed_pts = (
-        round(rng.uniform(0.986, 0.994), 4)
-        if rng.random() < 0.60
-        else round(rng.uniform(1.006, 1.014), 4)
+    """Deterministic, evidence-bounded profile from shared data/metacleaner-policy.json (zero random.SystemRandom)."""
+    return _de_build_profile(
+        metrics=metrics,
+        synthid_scramble=synthid_scramble,
+        humanization_preset=humanization_preset,
+        fingerprint=fingerprint,
     )
-    pitch_choice = (
-        round(rng.uniform(0.974, 0.986), 4)
-        if rng.random() < 0.60
-        else round(rng.uniform(1.014, 1.026), 4)
-    )
-    is_agg = synthid_scramble == "aggressive"
-    has_grain = humanization_preset in ("grain", "full_human")
-    has_handheld = humanization_preset in ("handheld", "full_human")
-    has_warmth = humanization_preset in ("warmth", "full_human")
-
-    noise_y = 2 if has_grain else 1
-    noise_c = 0
-    post_noise_y = 3 if has_grain else 2
-    post_noise_c = 1
-
-    keyint = rng.randint(48, 84)
-    min_keyint = rng.randint(12, 22)
-    bframes = rng.choice((2, 3))
-    refs = rng.choice((2, 3))
-    aq_mode = 3
-    crf_val = "21"
-
-    echo_d1 = rng.randint(6, 10)
-    echo_d2 = rng.randint(14, 21)
-    echo_d3 = rng.randint(25, 36)
-    k1_cyc, k2_cyc = rng.choice(((3, 7), (4, 9), (5, 8)))
-
-    return {
-        "trim_start": round(rng.uniform(0.006, 0.014), 3),
-        "speed_pts": speed_pts,
-        "pre_resample_x": round(rng.uniform(1.032, 1.048), 3),
-        "pre_resample_y": round(rng.uniform(1.012, 1.024), 3),
-        "warp_ax": round(rng.choice((-1.0, 1.0)) * rng.uniform(2.2, 3.2 if is_agg else 2.6), 2),
-        "warp_ay": round(rng.choice((-1.0, 1.0)) * rng.uniform(1.9, 2.8 if is_agg else 2.3), 2),
-        "warp_ph1": round(rng.uniform(0.15, 2.95), 3),
-        "warp_ph2": round(rng.uniform(0.15, 2.95), 3),
-        "warp_ph3": round(rng.uniform(0.15, 2.95), 3),
-        "warp_ph4": round(rng.uniform(0.15, 2.95), 3),
-        "warp_p1": round(12.0 / k1_cyc, 4),
-        "warp_p2": round(12.0 / k2_cyc, 4),
-        "lens_cx": round(rng.uniform(0.478, 0.522), 3),
-        "lens_cy": round(rng.uniform(0.478, 0.522), 3),
-        "lens_k1": round(rng.uniform(-0.072, -0.048), 4),
-        "lens_k2": round(rng.uniform(0.015, 0.025), 4),
-        "rot_bias": round(rot_sign * rng.uniform(0.0320, 0.0440), 4),
-        "rot_a1": round(rng.uniform(0.0074, 0.0102) if has_handheld else rng.uniform(0.0052, 0.0072), 4),
-        "rot_a2": round(rng.uniform(0.0032, 0.0046), 4),
-        "rot_a3": round(rng.uniform(0.0016, 0.0025), 4),
-        "freq1": round(rng.uniform(1.03, 1.39), 2),
-        "freq2": round(rng.uniform(2.43, 2.97), 2),
-        "freq3": round(rng.uniform(4.11, 4.89), 2),
-        "bri_f1": round(rng.uniform(0.67, 1.09), 2),
-        "bri_f2": round(rng.uniform(1.63, 2.39), 2),
-        "hue_f1": round(rng.uniform(0.91, 1.47), 2),
-        "hue_f2": round(rng.uniform(2.19, 3.13), 2),
-        "trem_f": round(rng.uniform(0.21, 0.39), 2),
-        "air_trem_f": round(rng.uniform(0.27, 0.49), 2),
-        "crop_ratio": round(rng.uniform(0.864, 0.878) if is_agg else rng.uniform(0.880, 0.892), 3),
-        "vignette_angle": round(rng.uniform(0.076, 0.108), 3),
-        "chroma_dx": rng.choice((-1, 1)),
-        "chroma_dy": rng.choice((-1, 1)),
-        "cas_strength": round(rng.uniform(0.08, 0.12), 2),
-        "unsharp_luma": round(rng.uniform(0.07, 0.09), 2),
-        "unsharp_chroma": 0.03,
-        "noise_y": noise_y,
-        "noise_c": noise_c,
-        "post_noise_y": post_noise_y,
-        "post_noise_c": post_noise_c,
-        "hue_amp1": round(rot_sign * rng.uniform(0.55, 0.88), 3),
-        "hue_amp2": round(-rot_sign * rng.uniform(0.42, 0.68), 3),
-        "contrast": round(rng.uniform(1.005, 1.018), 3),
-        "saturation": round(rng.uniform(0.960, 0.990) if has_warmth else rng.uniform(0.955, 0.985), 3),
-        "gamma": round(rng.uniform(1.000, 1.008), 3),
-        "wb_r": round(rng.uniform(1.000, 1.008) if has_warmth else rng.uniform(0.998, 1.005), 3),
-        "wb_g": round(rng.uniform(0.999, 1.003), 3),
-        "wb_b": round(rng.uniform(0.994, 1.002) if has_warmth else rng.uniform(0.998, 1.004), 3),
-        "psy_rd": f"{round(rng.uniform(1.10, 1.18), 2)},{round(rng.uniform(0.11, 0.16), 2)}",
-        "aq_mode": aq_mode,
-        "aq_strength": str(round(rng.uniform(1.10, 1.20), 2)),
-        "deblock": "-2,-2",
-        "keyint": keyint,
-        "min_keyint": min_keyint,
-        "bframes": bframes,
-        "refs": refs,
-        "crf": crf_val,
-        "pitch_ratio": pitch_choice,
-        "eq_g1": round(rng.uniform(0.85, 1.25), 2),
-        "eq_g2": round(rng.uniform(-1.05, -0.65), 2),
-        "eq_g3": round(rng.uniform(0.55, 0.95), 2),
-        "eq_g4": round(rng.uniform(0.75, 1.15), 2),
-        "eq_g5": round(rng.uniform(-0.90, -0.50), 2),
-        "ap_f1": rng.randint(260, 420),
-        "ap_f2": rng.randint(640, 980),
-        "ap_f3": rng.randint(1480, 2240),
-        "ap_f4": rng.randint(3100, 4400),
-        "ap_f5": rng.randint(5800, 7900),
-        "ap_side": rng.randint(2000, 2240),
-        "ap_side_r": rng.randint(2300, 2560),
-        "echo_delays": f"{echo_d1}|{echo_d2}|{echo_d3}",
-        "st_delay": round(rng.uniform(0.09, 0.19), 2),
-        "vib_f": round(rng.uniform(2.2, 3.5), 2),
-        "vib_d": round(rng.uniform(0.0022, 0.0034), 4),
-        "seed_v_pre": rng.randint(100000, 999999),
-        "seed_v_post": rng.randint(100000, 999999),
-        "seed_l": rng.randint(100000, 999999),
-        "seed_r": rng.randint(100000, 999999),
-        "seed_b": rng.randint(100000, 999999),
-        "seed_air": rng.randint(100000, 999999),
-    }
 
 
 def resolve_adaptive_cleaning_plan(
@@ -343,118 +243,18 @@ def resolve_adaptive_cleaning_plan(
     synthid_scramble: str,
     humanization_preset: str,
     use_upscale: bool,
+    camera_profile: str = "apple",
 ) -> dict:
-    """
-    Adaptive Decision Engine & Quality Budget (V7.2):
-    Reads InputProfile (luma, entropy, temporal motion delta, audio noise floor, >17kHz air, mono/stereo)
-    and adapts visual/audio parameters within strict perceptual quality & bitrate budgets.
-    """
-    avg_luma = float(metrics.get("avg_luma") or 120.0)
-    entropy_y = float(metrics.get("entropy_y") or 0.85)
-    avg_tdiff = float(metrics.get("avg_temporal_diff") or 1.5)
-    audio_nf_db = float(metrics.get("audio_nf_db") if metrics.get("audio_nf_db") is not None else -60.0)
-    audio_hi17_db = float(metrics.get("audio_hi17_db") if metrics.get("audio_hi17_db") is not None else -80.0)
-    audio_mean_db = float(metrics.get("audio_mean_db") if metrics.get("audio_mean_db") is not None else -22.0)
-    channels = int(metrics.get("channels") or 2)
-    digital_silences = int(metrics.get("audio_silence_cnt") or 0)
-
-    is_dark = avg_luma < 75.0
-    is_bright = avg_luma > 175.0
-    is_plastic = (entropy_y > 0.0 and entropy_y < 0.78) or (avg_tdiff > 0.0 and avg_tdiff < 0.95)
-    is_high_motion = avg_tdiff >= 2.2
-
-    if is_plastic and synthid_scramble == "aggressive":
-        job_profile["warp_ax"] = round(math.copysign(min(3.6, abs(float(job_profile["warp_ax"])) * 1.10), float(job_profile["warp_ax"])), 2)
-        job_profile["warp_ay"] = round(math.copysign(min(3.2, abs(float(job_profile["warp_ay"])) * 1.10), float(job_profile["warp_ay"])), 2)
-        low_entropy = entropy_y > 0.0 and entropy_y < 0.68
-        job_profile["noise_y"] = 2 if low_entropy else 1
-        job_profile["noise_c"] = 0
-        job_profile["post_noise_y"] = 3 if low_entropy else 2
-        job_profile["post_noise_c"] = 1
-        job_profile["unsharp_luma"] = 0.09
-        job_profile["unsharp_chroma"] = 0.04
-        job_profile["cas_strength"] = min(0.12, round(float(job_profile["cas_strength"]) + 0.01, 2))
-    elif is_high_motion:
-        job_profile["warp_ax"] = round(math.copysign(max(2.0, abs(float(job_profile["warp_ax"])) * 0.85), float(job_profile["warp_ax"])), 2)
-        job_profile["warp_ay"] = round(math.copysign(max(1.8, abs(float(job_profile["warp_ay"])) * 0.85), float(job_profile["warp_ay"])), 2)
-
-    if is_dark:
-        job_profile["crf"] = "21"
-        job_profile["aq_strength"] = str(round(min(1.24, float(job_profile["aq_strength"]) + 0.06), 2))
-        job_profile["post_noise_y"] = max(2, min(3, int(job_profile["post_noise_y"])))
-        job_profile["post_noise_c"] = 1
-        job_profile["unsharp_luma"] = min(0.08, float(job_profile["unsharp_luma"]))
-    elif is_bright and humanization_preset in ("grain", "full_human"):
-        job_profile["noise_y"] = max(1, min(2, int(job_profile["noise_y"])))
-        job_profile["post_noise_y"] = max(2, min(3, int(job_profile["post_noise_y"])))
-        job_profile["post_noise_c"] = 1
-
-    audio_hi14_db = float(metrics.get("audio_hi14_db") if metrics.get("audio_hi14_db") is not None else -65.0)
-    audio_low_db = float(metrics.get("audio_low_db") if metrics.get("audio_low_db") is not None else audio_mean_db)
-    suppress_hf_hiss = bool(metrics.get("suppress_hf_hiss"))
-    speech_gain_db = 0.0 if suppress_hf_hiss else float(metrics.get("speech_gain_db") or 0.0)
-    audio_ms_gap = float(metrics.get("audio_ms_gap") if metrics.get("audio_ms_gap") is not None else 10.0)
-    base_voice_ref = audio_low_db if suppress_hf_hiss else audio_mean_db
-    expected_voice_db = base_voice_ref + speech_gain_db - (2.8 if channels == 1 else 0.0)
-    has_elevated_floor = (not suppress_hf_hiss) and (audio_nf_db > -45.5) and (digital_silences == 0)
-    is_continuous_bgm = (
-        (not suppress_hf_hiss)
-        and (digital_silences == 0)
-        and (audio_nf_db > -40.5)
-        and ((audio_low_db - audio_hi14_db) >= 16.0)
-        and (audio_hi14_db < -40.5)
+    """Delegate adaptive routing & confidence calculation to shared decision_engine.py."""
+    return _de_build_plan(
+        metrics=metrics,
+        job_profile=job_profile,
+        mode=mode,
+        camera_profile=camera_profile,
+        synthid_scramble=synthid_scramble,
+        humanization_preset=humanization_preset,
+        use_upscale=use_upscale,
     )
-    has_real_hf_hiss = (
-        (not suppress_hf_hiss)
-        and (digital_silences == 0)
-        and (
-            (audio_nf_db > -36.5 and audio_hi14_db > -49.5)
-            or (audio_nf_db > -42.5 and ((audio_hi14_db > -39.5) or ((audio_low_db - audio_hi14_db) < 14.0)))
-        )
-    )
-    is_quiet_sparse = suppress_hf_hiss or (expected_voice_db < -27.5)
-    recenter_stereo = suppress_hf_hiss or (audio_ms_gap < 2.5)
-    has_native_air = (not suppress_hf_hiss) and (audio_hi17_db >= -54.5) and ((audio_mean_db - audio_hi17_db) < 31.8)
-    has_hot_hi14 = (audio_hi14_db > -44.0) or (is_quiet_sparse and audio_hi14_db > expected_voice_db - 13.0)
-    has_hot_hi17 = is_quiet_sparse and (audio_hi17_db > expected_voice_db - 16.0)
-    use_adaptive_denoise = has_real_hf_hiss
-    if suppress_hf_hiss:
-        base_pink_scale = 0.85
-    elif use_adaptive_denoise:
-        base_pink_scale = 1.0
-    elif is_continuous_bgm:
-        base_pink_scale = 0.35 if is_quiet_sparse else 0.45
-    elif audio_nf_db > -38.5:
-        base_pink_scale = 0.65 if is_quiet_sparse else 0.75
-    elif has_elevated_floor:
-        base_pink_scale = 0.80 if is_quiet_sparse else 0.90
-    else:
-        base_pink_scale = 0.95 if is_quiet_sparse else 1.05
-    base_air_scale = 0.0 if suppress_hf_hiss else 1.0
-    mono_comp_db = 2.8 if channels == 1 else 0.0
-
-    return {
-        "archetype": (
-            ("dark_" if is_dark else "bright_" if is_bright else "balanced_")
-            + ("plastic" if is_plastic else "motion" if is_high_motion else "standard")
-        ),
-        "audio_archetype": (
-            "muted_hf_hiss"
-            if suppress_hf_hiss
-            else "quiet_sparse" if is_quiet_sparse else "continuous_bgm" if is_continuous_bgm else "native_air" if has_native_air else "elevated_floor" if has_elevated_floor else "brickwall_tts"
-        ),
-        "is_dark": is_dark,
-        "is_plastic": is_plastic,
-        "is_quiet_sparse": is_quiet_sparse,
-        "suppress_hf_hiss": suppress_hf_hiss,
-        "recenter_stereo": recenter_stereo,
-        "base_pink_scale": base_pink_scale,
-        "base_air_scale": base_air_scale,
-        "use_adaptive_denoise": use_adaptive_denoise,
-        "mono_comp_db": mono_comp_db,
-        "tame_hot_hi14": has_hot_hi14,
-        "bit_budget_boost": 1.12 if (is_plastic or is_dark or use_upscale) else 1.0,
-    }
 
 
 def _resolve_cadence_plan(
@@ -660,32 +460,20 @@ def _resolve_adaptive_audio_air_profile(
     pink_scale: float = 1.0,
     air_scale: float = 1.0,
     suppress_hf_hiss: bool = False,
+    audio_route: str = "",
 ) -> tuple[float, float, float, float, float, float, float, int]:
-    """
-    Zero-Hiss Warm Indoor Room Tone & Speech-Coupled Air Profile (V12.4):
-    - Quiet warm indoor room bed <1.8kHz only (target NF ~-48..-53dB; ZERO continuous audible white-noise hiss)
-    - All high-frequency voice air (>6kHz) is speech-coupled (from voice_humanizer BWE + subtle aexciter)
-    - Matched L/R coherence (~+13..18dB M-S) & lag=0 symmetric acoustic early reflections
-    Returns: (pink_amp, brown_amp, w_mid_amp, w_hi_amp, ex_amount, ex_drive, ex_blend, ex_freq)
-    """
-    if suppress_hf_hiss:
-        pink_amp = round(max(0.00010, min(0.00500, 0.00140 * pink_scale)), 6)
-        brown_amp = round(max(0.00015, min(0.00650, 0.00220 * pink_scale)), 6)
-        return (pink_amp, brown_amp, 0.0, 0.0, 0.0, 1.0, 0.0, 6200)
-
-    voice_scale = max(0.75, min(1.25, 10.0 ** ((expected_voice_db + 22.0) / 40.0)))
-    pink_amp = round(max(0.00010, min(0.00800, 0.00150 * voice_scale * pink_scale)), 6)
-    brown_amp = round(max(0.00015, min(0.01000, 0.00240 * voice_scale * pink_scale)), 6)
-
-    eff_hi17 = min(input_hi17_db, input_hi14_db - 2.5)
-    deficit_17 = max(0.0, -54.0 - eff_hi17)
-    factor = min(1.0, deficit_17 / 20.0)
-    quiet_ex_damp = 0.40 if expected_voice_db < -28.0 else 1.0
-    ex_amount = round((0.18 + 0.36 * factor) * quiet_ex_damp, 2)
-    ex_drive = round(1.06 + 0.24 * factor * quiet_ex_damp, 2)
-    ex_blend = round((0.14 + 0.16 * factor) * quiet_ex_damp, 2)
-    ex_freq = 5800 if deficit_17 >= 10.0 else 6500
-    return (pink_amp, brown_amp, 0.0, 0.0, ex_amount, ex_drive, ex_blend, ex_freq)
+    """Policy-driven zero-hiss audio profile backed by data/metacleaner-policy.json."""
+    eff_route = audio_route
+    if not eff_route:
+        if suppress_hf_hiss:
+            eff_route = "muted_hf_hiss"
+        elif air_scale <= 0.05 and pink_scale <= 0.05:
+            eff_route = "preserve_music_ambient"
+        elif input_hi17_db <= -72.0 and input_hi14_db <= -64.0:
+            eff_route = "vocoder_cliff_repair"
+        else:
+            eff_route = "quiet_dry_vocal_room"
+    return _de_resolve_audio_air(eff_route, expected_voice_db, input_hi14_db, input_hi17_db, pink_scale)
 
 
 def _build_organic_room_and_voice_chain(
@@ -741,19 +529,28 @@ def _build_organic_room_and_voice_chain(
         hi14_tame = ""
     exciter_step = (
         ""
-        if (suppress_hf_hiss or use_adaptive_denoise)
+        if (suppress_hf_hiss or use_adaptive_denoise or ex_amount <= 0.01 or ex_blend <= 0.01)
         else f"aexciter=level_in=1:level_out=1:amount={ex_amount:.2f}:drive={ex_drive:.2f}:blend={ex_blend:.2f}:freq={ex_freq}:ceil=17200,"
     )
     echo_decays = "0.011|0.006|0.003" if pink_scale <= 0.15 else "0.016|0.010|0.005"
-    # V12.4 Zero-Hiss: Warm indoor room bed <1.8kHz ONLY (no continuous white-noise hiss >8kHz).
+    # Zero-Hiss warm low-frequency bed (<620Hz, 3-pole steep roll-off) — omitted entirely when pink_amp & brown_amp == 0.
+    has_room_bed = (pink_amp > 0.00001) or (brown_amp > 0.00001)
+    if has_room_bed:
+        room_nodes = (
+            f"anoisesrc=color=pink:amplitude={pink_amp:.6f}:sample_rate=48000:seed={p['seed_l']}[pL];"
+            f"anoisesrc=color=pink:amplitude={pink_amp:.6f}:sample_rate=48000:seed={p['seed_r']}[pR];"
+            f"anoisesrc=color=brown:amplitude={brown_amp:.6f}:sample_rate=48000:seed={p['seed_b']}[bRoom];"
+            "[bRoom]highpass=f=45:poles=1,lowpass=f=420:poles=2,pan=stereo|c0=c0|c1=c0[bSt];"
+            "[pL][pR]amerge=inputs=2,pan=stereo|c0=0.88*c0+0.42*c1|c1=0.88*c1+0.42*c0,highpass=f=65:poles=1,"
+            "lowpass=f=620:poles=2,lowpass=f=620:poles=2[ambPink];"
+            f"[ambPink][bSt]amix=inputs=2:normalize=0,atrim=start=0.10,asetpts=PTS-STARTPTS,tremolo=f={trem_f:.2f}:d=0.12,tremolo=f={trem_f2:.2f}:d=0.08[room];"
+        )
+        mix_tail = "[voice][room]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
+    else:
+        room_nodes = ""
+        mix_tail = "[voice]"
     return (
-        f"anoisesrc=color=pink:amplitude={pink_amp:.6f}:sample_rate=48000:seed={p['seed_l']}[pL];"
-        f"anoisesrc=color=pink:amplitude={pink_amp:.6f}:sample_rate=48000:seed={p['seed_r']}[pR];"
-        f"anoisesrc=color=brown:amplitude={brown_amp:.6f}:sample_rate=48000:seed={p['seed_b']}[bRoom];"
-        "[bRoom]highpass=f=45:poles=1,lowpass=f=900:poles=2,pan=stereo|c0=c0|c1=c0[bSt];"
-        "[pL][pR]amerge=inputs=2,pan=stereo|c0=0.88*c0+0.42*c1|c1=0.88*c1+0.42*c0,highpass=f=65:poles=1,"
-        "equalizer=f=1200:t=q:w=0.65:g=-3.5,lowpass=f=1800:poles=2[ambPink];"
-        f"[ambPink][bSt]amix=inputs=2:normalize=0,atrim=start=0.10,asetpts=PTS-STARTPTS,tremolo=f={trem_f:.2f}:d=0.14,tremolo=f={trem_f2:.2f}:d=0.09[room];"
+        f"{room_nodes}"
         f"{voice_prefix}aresample=48000:async=1:first_pts=0,"
         "aformat=channel_layouts=stereo,"
         f"{recenter_step}"
@@ -780,7 +577,7 @@ def _build_organic_room_and_voice_chain(
         "[vL1][vR1]amerge=inputs=2,"
         "acompressor=threshold=-15dB:ratio=1.18:attack=10:release=130:makeup=0dB,"
         f"{apad_filter}[voice];"
-        "[voice][room]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
+        f"{mix_tail}"
         f"highpass=f=30:poles=2,alimiter=limit=0.92:level=0,afade=t=in:st=0:d=0.003,asetpts=PTS-STARTPTS{out_label}"
     )
 
@@ -1054,7 +851,7 @@ def _render_calibrated_audio_wav(
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=45,
             )
             if ext_res.returncode == 0 and os.path.isfile(hum_raw_wav) and os.path.getsize(hum_raw_wav) > 4096:
-                st = humanize_voice_wav(hum_raw_wav, hum_proc_wav, int(job_profile.get("seed_air", 123456)))
+                st = humanize_voice_wav(hum_raw_wav, hum_proc_wav, int(job_profile.get("seed_air", 123456)), enable_air=False)
                 if isinstance(st, dict) and st.get("ok") and os.path.isfile(hum_proc_wav) and os.path.getsize(hum_proc_wav) > 4096:
                     hum_stats = st
                     source_audio_path = hum_proc_wav
@@ -1135,12 +932,12 @@ def _render_calibrated_audio_wav(
                 voice_gain_adj = round(min(26.0, voice_gain_adj + gain_bump), 2)
 
             if not sil_ok or audit["nf"] < -53.8 or (suppress_hf_hiss and audit["low"] < -56.0 and audit["nf"] < -42.0):
-                boost_f = 2.0 if audit["nf"] < -57.5 else 1.55
-                pink_scale = min(12.0, pink_scale * boost_f)
-            elif synth_hiss or audit["nf"] > -40.5:
-                target_nf = -48.5
+                boost_f = 1.45 if audit["nf"] < -57.5 else 1.25
+                pink_scale = min(0.95, max(0.08, pink_scale * boost_f))
+            elif synth_hiss or audit["nf"] > -45.0:
+                target_nf = -50.5
                 drop_ratio = 10.0 ** ((target_nf - audit["nf"]) / 20.0)
-                pink_scale = max(0.02, min(0.80, pink_scale * drop_ratio))
+                pink_scale = max(0.0, min(0.55, pink_scale * drop_ratio))
 
         if os.path.isfile(best_wav_path):
             try:
@@ -1975,7 +1772,8 @@ def sanitize_binary_boxes_in_place(file_path: str) -> int:
         "elevenlabs",
     )
     container_boxes = ("moov", "trak", "mdia", "minf", "stbl", "edts", "dinf")
-    mac_epoch_ctime = int(time.time()) + 2082844800 - random.SystemRandom().randint(900, 86400)
+    det_off = 3600 + (int.from_bytes(hashlib.sha256(os.path.basename(file_path).encode("utf-8")).digest()[:4], "big") % 39600)
+    mac_epoch_ctime = int(time.time()) + 2082844800 - det_off
     mac_epoch_mtime = mac_epoch_ctime + 1
     ctime_32 = mac_epoch_ctime.to_bytes(4, byteorder="big")
     mtime_32 = mac_epoch_mtime.to_bytes(4, byteorder="big")
@@ -2453,10 +2251,12 @@ def process_video(
     job_profile = generate_organic_job_profile(
         synthid_scramble=synthid_scramble,
         humanization_preset=humanization_preset,
+        metrics=metrics,
+        fingerprint=f"{os.path.basename(input_path)}:{vid_w}x{vid_h}:{duration_sec:.3f}",
     )
     use_upscale = upscale_1080p and camera_profile != "neutral"
     adaptive_plan = resolve_adaptive_cleaning_plan(
-        metrics, job_profile, mode, synthid_scramble, humanization_preset, use_upscale
+        metrics, job_profile, mode, synthid_scramble, humanization_preset, use_upscale, camera_profile=camera_profile
     )
 
     target_w, target_h = _compute_target_dimensions(vid_w, vid_h, use_upscale)
@@ -2470,10 +2270,11 @@ def process_video(
     bufsize_k = f"{max(4000, (target_max_bps * 2) // 1000)}k"
 
     plan_msg = (
-        f"   -> [ADAPTIVE DECISION V12.5] Profil={adaptive_plan['archetype']}/{adaptive_plan['audio_archetype']} "
+        f"   -> [DECISION ENGINE {adaptive_plan.get('policy_version', 'v1')}] "
+        f"Profil={adaptive_plan['archetype']}/{adaptive_plan['audio_route']} (conf={adaptive_plan.get('confidence', 0):.2f}) "
         f"| Y={metrics.get('avg_luma', 120)} Ent={metrics.get('entropy_y', 0.85)} TDiff={metrics.get('avg_temporal_diff', 1.5)} "
         f"| Warp=({job_profile['warp_ax']},{job_profile['warp_ay']})px Grain=({job_profile['noise_y']}/{job_profile['post_noise_y']}) "
-        f"| AirScale={adaptive_plan['base_air_scale']:.2f} RoomScale={adaptive_plan['base_pink_scale']:.2f} Denoise={adaptive_plan['use_adaptive_denoise']}"
+        f"| RoomScale={adaptive_plan['base_pink_scale']:.2f} Exciter={adaptive_plan.get('enable_exciter', False)} Denoise={adaptive_plan['use_adaptive_denoise']}"
     )
     logs.append(plan_msg)
     tracker.push_log(plan_msg)
@@ -2528,22 +2329,14 @@ def process_video(
         logs.append(ds_msg)
         tracker.push_log(ds_msg)
 
-    if camera_profile == "apple":
-        camera_brand = "mp42"
-        v_handler = "Core Media Video"
-        a_handler = "Core Media Audio"
-    elif camera_profile == "xiaomi":
-        camera_brand = "mp42"
-        v_handler = "VideoHandle"
-        a_handler = "SoundHandle"
-    elif camera_profile == "neutral":
-        camera_brand = "isom"
+    c_spec = _de_get_container_spec(camera_profile)
+    camera_brand = str(c_spec.get("majorBrand", "mp42"))
+    v_handler = str(c_spec.get("videoHandler", "VideoHandler"))
+    a_handler = str(c_spec.get("audioHandler", "SoundHandler"))
+    if "core media" in v_handler.lower() and camera_brand.strip().lower() != "qt":
         v_handler = "VideoHandler"
+    if "core media" in a_handler.lower() and camera_brand.strip().lower() != "qt":
         a_handler = "SoundHandler"
-    else:
-        camera_brand = "mp42"
-        v_handler = "VideoHandle"
-        a_handler = "SoundHandle"
 
     cam_meta: list[str] = []
     encode_preset = "faster"
@@ -3650,6 +3443,15 @@ def process_video(
             "psy_rd": str(job_profile.get("psy_rd", "1.08,0.10")),
             "pink_scale": round(float(used_pink_scale), 3),
             "air_scale": round(float(used_air_scale), 3),
+            "decision_plan": {
+                "policy_version": adaptive_plan.get("policy_version"),
+                "calibration_mode": adaptive_plan.get("calibration_mode"),
+                "empirical_benchmark_run": adaptive_plan.get("empirical_benchmark_run"),
+                "archetype": adaptive_plan.get("archetype"),
+                "audio_route": adaptive_plan.get("audio_route"),
+                "confidence": adaptive_plan.get("confidence"),
+                "reasons": adaptive_plan.get("reasons", []),
+            },
             "voice_humanizer": voice_hum_stats,
             "frame_humanizer": fh_stats_final,
             "fin_audit": fin_audit,

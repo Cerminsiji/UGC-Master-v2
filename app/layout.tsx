@@ -41,15 +41,17 @@ const CHUNK_RECOVERY_SCRIPT = `
     var isChunkErr =
       /Unexpected token\\s*['"]?<|Invalid or unexpected token|ChunkLoadError|Loading chunk .* failed|Failed to fetch dynamically imported module|Importing a module script failed/i.test(text) ||
       (url.indexOf('/_next/static/') !== -1 && (text === '' || /Script error/i.test(text)));
-    if (!isChunkErr) return;
+    if (!isChunkErr) return false;
     try {
       var now = Date.now();
       var last = Number(window.sessionStorage.getItem(KEY) || '0');
       if (!isFinite(last) || now - last > 15000) {
         window.sessionStorage.setItem(KEY, String(now));
         window.location.reload();
+        return true;
       }
     } catch (e) {}
+    return false;
   }
   window.addEventListener('error', function (ev) {
     try {
@@ -69,8 +71,8 @@ const CHUNK_RECOVERY_SCRIPT = `
       var reason = ev && ev.reason;
       var msg = reason && (reason.message || reason.name || String(reason));
       var src = reason && reason.request ? String(reason.request) : '';
-      if (msg || src) {
-        tryRecover(msg, src);
+      if ((msg || src) && tryRecover(msg, src) && ev.preventDefault) {
+        ev.preventDefault();
       }
     } catch (e) {}
   });

@@ -29,6 +29,14 @@ import {
 } from '@/lib/meta-cleaner-progress';
 import { resolveMediaBinary } from '@/lib/video-probe';
 import {
+  detInt,
+  detRange,
+  detSeed,
+  getContainerSpec,
+  resolveAudioAirFromPolicy,
+  resolveDeterministicVideoSeed,
+} from '@/lib/decision-engine';
+import {
   scrambleWatermarkBitstreamsInPlace,
   type SynthIdScrambleMode,
 } from '@/lib/bitstream-scrambler';
@@ -648,13 +656,12 @@ function generateOrganicJobProfile(
   synthidScrambleMode: SynthIdScrambleMode = 'aggressive',
   humanizationPreset = 'full_human'
 ): OrganicJobProfile {
-  const rotSign = crypto.randomInt(0, 2) === 0 ? -1 : 1;
-  const warpSignX = crypto.randomInt(0, 2) === 0 ? -1 : 1;
-  const warpSignY = crypto.randomInt(0, 2) === 0 ? -1 : 1;
-  const speedPts =
-    crypto.randomInt(0, 100) < 60 ? randFloat(0.986, 0.994, 4) : randFloat(1.006, 1.014, 4);
-  const pitchChoice =
-    crypto.randomInt(0, 100) < 60 ? randFloat(0.974, 0.986, 4) : randFloat(1.014, 1.026, 4);
+  const dg = resolveDeterministicVideoSeed(synthidScrambleMode, humanizationPreset);
+  const rotSign = dg[0] & 1 ? -1 : 1;
+  const warpSignX = rotSign;
+  const warpSignY = dg[1] & 1 ? -1 : 1;
+  const speedPts = detRange(dg, 1, 0.992, 1.008, 4);
+  const pitchChoice = detRange(dg, 2, 0.988, 1.012, 4);
   const isAgg = synthidScrambleMode === 'aggressive';
   const hasGrain = humanizationPreset === 'grain' || humanizationPreset === 'full_human';
   const hasHandheld = humanizationPreset === 'handheld' || humanizationPreset === 'full_human';
@@ -670,89 +677,89 @@ function generateOrganicJobProfile(
     [4, 9],
     [5, 8],
   ];
-  const [warpK1, warpK2] = warpLoopCycles[crypto.randomInt(0, warpLoopCycles.length)];
+  const [warpK1, warpK2] = warpLoopCycles[dg[5] % warpLoopCycles.length];
 
   return {
-    trimStart: randFloat(0.006, 0.014, 3),
-    speedPts,
-    preResampleX: randFloat(1.032, 1.048, 3),
-    preResampleY: randFloat(1.012, 1.024, 3),
-    warpAx: Number((warpSignX * randFloat(2.2, isAgg ? 3.2 : 2.6, 2)).toFixed(2)),
-    warpAy: Number((warpSignY * randFloat(1.9, isAgg ? 2.8 : 2.3, 2)).toFixed(2)),
-    warpPh1: randFloat(0.15, 2.95, 3),
-    warpPh2: randFloat(0.15, 2.95, 3),
-    warpPh3: randFloat(0.15, 2.95, 3),
-    warpPh4: randFloat(0.15, 2.95, 3),
+    trimStart: 0.008,
+    speedPts: Math.abs(speedPts - 1.0) < 0.002 ? (rotSign < 0 ? 0.996 : 1.004) : speedPts,
+    preResampleX: detRange(dg, 6, 1.034, 1.044, 3),
+    preResampleY: detRange(dg, 7, 1.014, 1.022, 3),
+    warpAx: Number((warpSignX * detRange(dg, 3, 2.2, isAgg ? 2.8 : 2.4, 2)).toFixed(2)),
+    warpAy: Number((warpSignY * detRange(dg, 4, 1.9, isAgg ? 2.5 : 2.1, 2)).toFixed(2)),
+    warpPh1: detRange(dg, 8, 0.25, 2.85, 3),
+    warpPh2: detRange(dg, 9, 0.25, 2.85, 3),
+    warpPh3: detRange(dg, 10, 0.25, 2.85, 3),
+    warpPh4: detRange(dg, 11, 0.25, 2.85, 3),
     warpP1: Number((12.0 / warpK1).toFixed(4)),
     warpP2: Number((12.0 / warpK2).toFixed(4)),
-    lensCx: randFloat(0.478, 0.522, 3),
-    lensCy: randFloat(0.478, 0.522, 3),
-    lensK1: randFloat(-0.072, -0.048, 4),
-    lensK2: randFloat(0.015, 0.025, 4),
-    rotBias: Number((rotSign * randFloat(0.0320, 0.0440, 4)).toFixed(4)),
-    rotA1: hasHandheld ? randFloat(0.0074, 0.0102, 4) : randFloat(0.0052, 0.0072, 4),
-    rotA2: randFloat(0.0032, 0.0046, 4),
-    rotA3: randFloat(0.0016, 0.0025, 4),
-    freq1: randFloat(1.03, 1.39, 2),
-    freq2: randFloat(2.43, 2.97, 2),
-    freq3: randFloat(4.11, 4.89, 2),
-    briF1: randFloat(0.67, 1.09, 2),
-    briF2: randFloat(1.63, 2.39, 2),
-    hueF1: randFloat(0.91, 1.47, 2),
-    hueF2: randFloat(2.19, 3.13, 2),
-    tremF: randFloat(0.21, 0.39, 2),
-    airTremF: randFloat(0.27, 0.49, 2),
-    cropRatio: isAgg ? randFloat(0.864, 0.878, 3) : randFloat(0.880, 0.892, 3),
-    vignetteAngle: randFloat(0.076, 0.108, 3),
-    chromaDx: crypto.randomInt(0, 2) === 0 ? -1 : 1,
-    chromaDy: crypto.randomInt(0, 2) === 0 ? -1 : 1,
-    casStrength: randFloat(0.08, 0.12, 2),
-    unsharpLuma: randFloat(0.07, 0.09, 2),
+    lensCx: detRange(dg, 12, 0.486, 0.514, 3),
+    lensCy: detRange(dg, 13, 0.486, 0.514, 3),
+    lensK1: -0.058,
+    lensK2: 0.019,
+    rotBias: Number((rotSign * 0.036).toFixed(4)),
+    rotA1: hasHandheld ? 0.0084 : 0.006,
+    rotA2: 0.0038,
+    rotA3: 0.002,
+    freq1: 1.19,
+    freq2: 2.69,
+    freq3: 4.47,
+    briF1: 0.87,
+    briF2: 1.97,
+    hueF1: 1.17,
+    hueF2: 2.61,
+    tremF: 0.29,
+    airTremF: 0.37,
+    cropRatio: isAgg ? 0.872 : 0.886,
+    vignetteAngle: 0.088,
+    chromaDx: dg[1] & 1 ? -1 : 1,
+    chromaDy: dg[2] & 1 ? -1 : 1,
+    casStrength: 0.1,
+    unsharpLuma: 0.08,
     unsharpChroma: 0.03,
     noiseY,
     noiseC,
     postNoiseY,
     postNoiseC,
-    hueAmp1: Number((rotSign * randFloat(0.55, 0.88, 3)).toFixed(3)),
-    hueAmp2: Number((-rotSign * randFloat(0.42, 0.68, 3)).toFixed(3)),
-    contrast: randFloat(1.005, 1.018, 3),
-    saturation: hasWarmth ? randFloat(0.960, 0.990, 3) : randFloat(0.955, 0.985, 3),
-    gamma: randFloat(1.000, 1.008, 3),
-    wbR: hasWarmth ? randFloat(1.000, 1.008, 3) : randFloat(0.998, 1.005, 3),
-    wbG: randFloat(0.999, 1.003, 3),
-    wbB: hasWarmth ? randFloat(0.994, 1.002, 3) : randFloat(0.998, 1.004, 3),
-    psyRd: `${randFloat(1.10, 1.18, 2)},${randFloat(0.11, 0.16, 2)}`,
+    hueAmp1: Number((rotSign * 0.68).toFixed(3)),
+    hueAmp2: Number((-rotSign * 0.52).toFixed(3)),
+    contrast: 1.01,
+    saturation: hasWarmth ? 0.978 : 0.97,
+    gamma: 1.003,
+    wbR: hasWarmth ? 1.004 : 1.001,
+    wbG: 1.001,
+    wbB: hasWarmth ? 0.998 : 1.001,
+    psyRd: '1.14,0.13',
     aqMode: 3,
-    aqStrength: String(randFloat(1.10, 1.20, 2)),
+    aqStrength: '1.12',
     deblock: '-2,-2',
-    keyint: crypto.randomInt(48, 85),
-    minKeyint: crypto.randomInt(12, 23),
-    bframes: crypto.randomInt(2, 4),
-    refs: crypto.randomInt(2, 4),
+    keyint: 64,
+    minKeyint: 18,
+    bframes: 2,
+    refs: 3,
     crf: '21',
-    pitchRatio: pitchChoice,
-    eqG1: randFloat(0.85, 1.25, 2),
-    eqG2: randFloat(-1.05, -0.65, 2),
-    eqG3: randFloat(0.55, 0.95, 2),
-    eqG4: randFloat(0.75, 1.15, 2),
-    eqG5: randFloat(-0.90, -0.50, 2),
-    apF1: crypto.randomInt(260, 420),
-    apF2: crypto.randomInt(640, 980),
-    apF3: crypto.randomInt(1480, 2240),
-    apF4: crypto.randomInt(3100, 4400),
-    apF5: crypto.randomInt(5800, 7900),
-    apSide: crypto.randomInt(2000, 2240),
-    apSideR: crypto.randomInt(2300, 2560),
-    echoDelays: `${crypto.randomInt(6, 11)}|${crypto.randomInt(14, 22)}|${crypto.randomInt(25, 37)}`,
-    stDelay: randFloat(0.09, 0.19, 2),
-    vibF: randFloat(2.2, 3.5, 2),
-    vibD: randFloat(0.0022, 0.0034, 4),
-    seedVPre: crypto.randomInt(100000, 999999),
-    seedVPost: crypto.randomInt(100000, 999999),
-    seedL: crypto.randomInt(100000, 999999),
-    seedR: crypto.randomInt(100000, 999999),
-    seedB: crypto.randomInt(100000, 999999),
-    seedAir: crypto.randomInt(100000, 999999),
+    pitchRatio: Math.abs(pitchChoice - 1.0) < 0.002 ? (rotSign < 0 ? 0.996 : 1.004) : pitchChoice,
+    eqG1: 0.95,
+    eqG2: -0.75,
+    eqG3: 0.65,
+    eqG4: 0.85,
+    eqG5: -0.6,
+    apF1: detInt(dg, 14, 290, 390),
+    apF2: detInt(dg, 15, 700, 920),
+    apF3: detInt(dg, 0, 1580, 2100),
+    apF4: detInt(dg, 1, 3300, 4100),
+    apF5: detInt(dg, 2, 6100, 7500),
+    apSide: 2120,
+    apSideR: 2420,
+    echoDelays: '8|17|29',
+    stDelay: 0.13,
+    vibF: 2.75,
+    vibD: 0.0026,
+    seedVPre: detSeed(dg, 0),
+    seedVPost: detSeed(dg, 1),
+    seedL: detSeed(dg, 2),
+    seedR: detSeed(dg, 3),
+    seedB: detSeed(dg, 4),
+    seedAir: detSeed(dg, 5),
   };
 }
 
@@ -941,7 +948,7 @@ function resolveAdaptiveAudioAirProfile(
   inputHi14Db = -65.0,
   inputHi17Db = -80.0,
   pinkScale = 1.0,
-  _airScale = 1.0,
+  airScale = 1.0,
   suppressHfHiss = false
 ): {
   pinkAmp: number;
@@ -953,30 +960,14 @@ function resolveAdaptiveAudioAirProfile(
   exBlend: number;
   exFreq: number;
 } {
-  if (suppressHfHiss) {
-    const pinkAmp = Number(Math.max(0.0001, Math.min(0.005, 0.0014 * pinkScale)).toFixed(6));
-    const brownAmp = Number(Math.max(0.00015, Math.min(0.0065, 0.0022 * pinkScale)).toFixed(6));
-    return { pinkAmp, brownAmp, wMidAmp: 0, wHiAmp: 0, exAmount: 0, exDrive: 1, exBlend: 0, exFreq: 6200 };
-  }
-
-  const voiceScale = Math.max(0.75, Math.min(1.25, Math.pow(10, (expectedVoiceDb + 22.0) / 40.0)));
-  const pinkAmp = Number(Math.max(0.0001, Math.min(0.008, 0.0015 * voiceScale * pinkScale)).toFixed(6));
-  const brownAmp = Number(Math.max(0.00015, Math.min(0.01, 0.0024 * voiceScale * pinkScale)).toFixed(6));
-
-  const effHi17 = Math.min(inputHi17Db, inputHi14Db - 2.5);
-  const deficit17 = Math.max(0.0, -54.0 - effHi17);
-  const factor = Math.min(1.0, deficit17 / 20.0);
-  const quietExDamp = expectedVoiceDb < -28.0 ? 0.4 : 1.0;
-  return {
-    pinkAmp,
-    brownAmp,
-    wMidAmp: 0,
-    wHiAmp: 0,
-    exAmount: Number(((0.18 + 0.36 * factor) * quietExDamp).toFixed(2)),
-    exDrive: Number((1.06 + 0.24 * factor * quietExDamp).toFixed(2)),
-    exBlend: Number(((0.14 + 0.16 * factor) * quietExDamp).toFixed(2)),
-    exFreq: deficit17 >= 10.0 ? 5800 : 6500,
-  };
+  const audioRoute = suppressHfHiss
+    ? 'muted_hf_hiss'
+    : airScale <= 0.05 && pinkScale <= 0.05
+    ? 'preserve_music_ambient'
+    : inputHi17Db <= -72.0 && inputHi14Db <= -64.0
+    ? 'vocoder_cliff_repair'
+    : 'quiet_dry_vocal_room';
+  return resolveAudioAirFromPolicy(audioRoute, expectedVoiceDb, inputHi14Db, inputHi17Db, pinkScale);
 }
 
 function buildOrganicRoomAndVoiceChain(
@@ -1029,20 +1020,29 @@ function buildOrganicRoomAndVoiceChain(
     hi14Tame = 'treble=g=-4.0:f=14800:t=q:w=0.65,';
   }
   const exciterStep =
-    suppressHfHiss || useAdaptiveDenoise
+    suppressHfHiss || useAdaptiveDenoise || exAmount <= 0.01 || exBlend <= 0.01
       ? ''
       : `aexciter=level_in=1:level_out=1:amount=${exAmount.toFixed(2)}:drive=${exDrive.toFixed(2)}:blend=${exBlend.toFixed(2)}:freq=${exFreq}:ceil=17200,`;
   const echoDecays = pinkScale <= 0.15 ? '0.011|0.006|0.003' : '0.016|0.010|0.005';
+  const hasRoomBed = pinkAmp > 0.00001 || brownAmp > 0.00001;
+  const roomParts = hasRoomBed
+    ? [
+        `anoisesrc=color=pink:amplitude=${pinkAmp.toFixed(6)}:sample_rate=48000:seed=${p.seedL}[pL]`,
+        `anoisesrc=color=pink:amplitude=${pinkAmp.toFixed(6)}:sample_rate=48000:seed=${p.seedR}[pR]`,
+        `anoisesrc=color=brown:amplitude=${brownAmp.toFixed(6)}:sample_rate=48000:seed=${p.seedB}[bRoom]`,
+        '[bRoom]highpass=f=45:poles=1,lowpass=f=420:poles=2,pan=stereo|c0=c0|c1=c0[bSt]',
+        '[pL][pR]amerge=inputs=2,pan=stereo|c0=0.88*c0+0.42*c1|c1=0.88*c1+0.42*c0,highpass=f=65:poles=1,lowpass=f=620:poles=2,lowpass=f=620:poles=2[ambPink]',
+        `[ambPink][bSt]amix=inputs=2:normalize=0,atrim=start=0.10,asetpts=PTS-STARTPTS,tremolo=f=${tremF}:d=0.12,tremolo=f=${tremF2}:d=0.08[room]`,
+      ]
+    : [];
+  const mixPrefix = hasRoomBed
+    ? '[voice][room]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,'
+    : '[voice]';
 
   return [
-    `anoisesrc=color=pink:amplitude=${pinkAmp.toFixed(6)}:sample_rate=48000:seed=${p.seedL}[pL]`,
-    `anoisesrc=color=pink:amplitude=${pinkAmp.toFixed(6)}:sample_rate=48000:seed=${p.seedR}[pR]`,
-    `anoisesrc=color=brown:amplitude=${brownAmp.toFixed(6)}:sample_rate=48000:seed=${p.seedB}[bRoom]`,
-    '[bRoom]highpass=f=45:poles=1,lowpass=f=900:poles=2,pan=stereo|c0=c0|c1=c0[bSt]',
-    '[pL][pR]amerge=inputs=2,pan=stereo|c0=0.88*c0+0.42*c1|c1=0.88*c1+0.42*c0,highpass=f=65:poles=1,equalizer=f=1200:t=q:w=0.65:g=-3.5,lowpass=f=1800:poles=2[ambPink]',
-    `[ambPink][bSt]amix=inputs=2:normalize=0,atrim=start=0.10,asetpts=PTS-STARTPTS,tremolo=f=${tremF}:d=0.14,tremolo=f=${tremF2}:d=0.09[room]`,
+    ...roomParts,
     `${voicePrefix}aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,${recenterStep}${denoiseStep}${gainStep}asetrate=48000*${p.pitchRatio},aresample=48000:resampler=soxr,atempo=${atempoVal},highpass=f=72:poles=2,${hi14Tame}equalizer=f=500:t=q:w=1.2:g=${p.eqG1.toFixed(2)},equalizer=f=1500:t=q:w=1.3:g=${p.eqG2.toFixed(2)},equalizer=f=2500:t=q:w=1.4:g=${p.eqG3.toFixed(2)},equalizer=f=3500:t=q:w=1.5:g=${p.eqG4.toFixed(2)},equalizer=f=5400:t=q:w=1.1:g=${p.eqG5.toFixed(2)},allpass=f=${p.apF1}:width_type=q:width=0.70,allpass=f=${p.apF2}:width_type=q:width=0.80,allpass=f=${p.apF3}:width_type=q:width=0.85,allpass=f=${p.apF4}:width_type=q:width=0.80,allpass=f=${p.apF5}:width_type=q:width=0.90,${exciterStep}aecho=0.96:0.94:${echoDelays}:${echoDecays},channelsplit=channel_layout=stereo[vL0][vR0];[vL0]allpass=f=${apSideL}:width_type=q:width=0.42,equalizer=f=2850:t=q:w=0.9:g=0.60,equalizer=f=5200:t=q:w=1.0:g=-0.60,aecho=0.96:0.94:11|23:0.048|0.024[vL1];[vR0]allpass=f=${apSideR}:width_type=q:width=0.42,equalizer=f=2850:t=q:w=0.9:g=-0.60,equalizer=f=5200:t=q:w=1.0:g=0.60,aecho=0.96:0.94:12|25:0.044|0.021[vR1];[vL1][vR1]amerge=inputs=2,acompressor=threshold=-15dB:ratio=1.18:attack=10:release=130:makeup=0dB,${apadFilter}[voice]`,
-    `[voice][room]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,highpass=f=30:poles=2,alimiter=limit=0.92:level=0,afade=t=in:st=0:d=0.003,asetpts=PTS-STARTPTS${outLabel}`,
+    `${mixPrefix}highpass=f=30:poles=2,alimiter=limit=0.92:level=0,afade=t=in:st=0:d=0.003,asetpts=PTS-STARTPTS${outLabel}`,
   ].join(';');
 }
 
@@ -3885,31 +3885,20 @@ function resolveCameraProfileSettings(profile: string): {
   videoHandlerName: string;
   audioHandlerName: string;
 } {
-  if (profile === 'apple') {
-    return {
-      cameraBrand: 'mp42',
-      videoHandlerName: 'Core Media Video',
-      audioHandlerName: 'Core Media Audio',
-    };
+  const spec = getContainerSpec(profile);
+  const brand = spec.majorBrand || 'mp42';
+  let videoHandlerName = spec.videoHandler || 'VideoHandler';
+  let audioHandlerName = spec.audioHandler || 'SoundHandler';
+  if (videoHandlerName.toLowerCase().includes('core media') && brand.toLowerCase() !== 'qt') {
+    videoHandlerName = 'VideoHandler';
   }
-  if (profile === 'xiaomi') {
-    return {
-      cameraBrand: 'mp42',
-      videoHandlerName: 'VideoHandle',
-      audioHandlerName: 'SoundHandle',
-    };
-  }
-  if (profile === 'neutral') {
-    return {
-      cameraBrand: 'isom',
-      videoHandlerName: 'VideoHandler',
-      audioHandlerName: 'SoundHandler',
-    };
+  if (audioHandlerName.toLowerCase().includes('core media') && brand.toLowerCase() !== 'qt') {
+    audioHandlerName = 'SoundHandler';
   }
   return {
-    cameraBrand: 'mp42',
-    videoHandlerName: 'VideoHandle',
-    audioHandlerName: 'SoundHandle',
+    cameraBrand: brand,
+    videoHandlerName,
+    audioHandlerName,
   };
 }
 

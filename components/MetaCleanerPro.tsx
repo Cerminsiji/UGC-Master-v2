@@ -502,7 +502,7 @@ async function inspectVideoBuffer(
   } else if (isAfter) {
     encoderStatusText =
       cameraProfile === 'apple'
-        ? 'Apple iPhone 15 Pro (Core Media Video)'
+        ? 'Apple iPhone 15 Pro (MP42 • VideoHandler)'
         : cameraProfile === 'samsung'
           ? 'Samsung Galaxy S24 Ultra (VideoHandle)'
           : cameraProfile === 'xiaomi'
@@ -2362,7 +2362,7 @@ export const MetaCleanerPro: React.FC = () => {
                 <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-emerald-500/15 text-emerald-300">TERBARU</span>
               </div>
               <p className="text-slate-300 break-words whitespace-normal">
-                Grain CMOS halus (1–3 tanpa chroma speckle berlebih), bitrate realistis smartphone (5.5–8 Mbps 1080p), saturasi &amp; skin-tone netral, penajaman lembut, dan handler OEM asli (Core Media / VideoHandle).
+                Grain CMOS halus (1–3 tanpa chroma speckle berlebih), bitrate realistis smartphone (5.5–8 Mbps 1080p), saturasi &amp; skin-tone netral, penajaman lembut, dan handler MP4 konsisten (VideoHandler / VideoHandle).
               </p>
             </div>
 

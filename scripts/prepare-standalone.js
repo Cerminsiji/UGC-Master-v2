@@ -41,12 +41,33 @@ if (fs.existsSync(standaloneServerJs)) {
   }
 }
 
-// 3. Copy Python cleaner script
-const pySrc = path.join(rootDir, 'scripts', 'ffmpeg_cleaner.py');
-const pyDst = path.join(standaloneDir, 'scripts', 'ffmpeg_cleaner.py');
-if (fs.existsSync(pySrc)) {
-  fs.mkdirSync(path.dirname(pyDst), { recursive: true });
-  fs.copyFileSync(pySrc, pyDst);
+// 3. Copy Python cleaner, decision engine, native prebuilt binaries, and shared policy JSON
+const pyScripts = [
+  'ffmpeg_cleaner.py',
+  'decision_engine.py',
+  'frame_humanizer.py',
+  'voice_humanizer.py',
+];
+for (const fname of pyScripts) {
+  const src = path.join(rootDir, 'scripts', fname);
+  const dst = path.join(standaloneDir, 'scripts', fname);
+  if (fs.existsSync(src)) {
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.copyFileSync(src, dst);
+  }
+}
+
+const binSrcDir = path.join(rootDir, 'scripts', 'bin');
+const binDstDir = path.join(standaloneDir, 'scripts', 'bin');
+if (fs.existsSync(binSrcDir)) {
+  fs.cpSync(binSrcDir, binDstDir, { recursive: true, force: true });
+}
+
+const policySrc = path.join(rootDir, 'data', 'metacleaner-policy.json');
+const policyDst = path.join(standaloneDir, 'data', 'metacleaner-policy.json');
+if (fs.existsSync(policySrc)) {
+  fs.mkdirSync(path.dirname(policyDst), { recursive: true });
+  fs.copyFileSync(policySrc, policyDst);
 }
 
 // 4. Copy required runtime node_modules (trimmed of source maps, dev/turbo/experimental bundles)

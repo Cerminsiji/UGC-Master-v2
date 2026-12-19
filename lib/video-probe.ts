@@ -1304,23 +1304,7 @@ async function analyzeAudioVisualForensics(
         }
         sharpArr[i] = g2 / Math.max(1, (rx1 - rx0 - 1) * (ry1 - ry0 - 1));
       }
-      const modBuckets: number[][] = [[], [], [], [], []];
-      for (let i = 0; i < nFrames; i++) {
-        modBuckets[i % 5].push(sharpArr[i]);
-      }
-      const modMedians = modBuckets
-        .filter((b) => b.length >= 3)
-        .map((b) => {
-          const s = [...b].sort((a, b) => a - b);
-          return s[Math.floor(s.length / 2)];
-        });
-      if (modMedians.length === 5) {
-        const maxM = Math.max(...modMedians);
-        const minM = Math.min(...modMedians);
-        if (maxM > 1) {
-          cadenceSharpnessRatio = Number((minM / maxM).toFixed(4));
-        }
-      }
+      const dpMeanArr: number[] = new Array(nFrames).fill(0);
       for (let i = 1; i < nFrames - 1; i++) {
         const b0 = (i - 1) * gFrameSize;
         const b1 = i * gFrameSize;
@@ -1343,6 +1327,10 @@ async function analyzeAudioVisualForensics(
             }
           }
         }
+        const dpMean = dp / Math.max(1, roiPix);
+        const dnMean = dn / Math.max(1, roiPix);
+        dpMeanArr[i] = dpMean;
+        if (i === nFrames - 2) dpMeanArr[nFrames - 1] = dnMean;
         const mind = Math.min(dp, dn);
         const mindMean = mind / Math.max(1, roiPix);
         totalTripletFrames++;
@@ -1355,6 +1343,51 @@ async function analyzeAudioVisualForensics(
           }
         }
       }
+      // Compute scene-cut-immune mod-5 cadence sharpness using local relative ratios
+      // (avoids bimodal global-median false positives on multi-scene cuts like wide -> close-up).
+      const relBuckets: number[][] = [[], [], [], [], []];
+      const winBuckets: number[][] = [[], [], [], [], []];
+      for (let i = 2; i < nFrames - 2; i++) {
+        const maxLocalDiff = Math.max(
+          dpMeanArr[i - 1],
+          dpMeanArr[i],
+          dpMeanArr[i + 1],
+          dpMeanArr[i + 2]
+        );
+        if (maxLocalDiff > 22.0) continue;
+        const nbrMin = Math.min(sharpArr[i - 1], sharpArr[i + 1]);
+        const nbrMax = Math.max(sharpArr[i - 1], sharpArr[i + 1]);
+        if (nbrMin <= 1.0 || nbrMax / nbrMin > 1.35) continue;
+        const ref = 0.5 * (sharpArr[i - 1] + sharpArr[i + 1]);
+        relBuckets[i % 5].push(sharpArr[i] / ref);
+        const win = [sharpArr[i - 2], sharpArr[i - 1], sharpArr[i], sharpArr[i + 1], sharpArr[i + 2]];
+        const winMin = Math.min(...win);
+        const winMax = Math.max(...win);
+        if (winMin > 1.0 && winMax / winMin < 1.65) {
+          win.sort((a, b) => a - b);
+          winBuckets[i % 5].push(sharpArr[i] / win[2]);
+        }
+      }
+      const trueMedian = (arr: number[]): number => {
+        const s = [...arr].sort((a, b) => a - b);
+        const m = Math.floor(s.length / 2);
+        return s.length % 2 === 0 ? 0.5 * (s[m - 1] + s[m]) : s[m];
+      };
+      let relCadenceRatio = 1;
+      if (relBuckets.every((b) => b.length >= 3)) {
+        const rMeds = relBuckets.map(trueMedian);
+        const maxR = Math.max(...rMeds);
+        const minR = Math.min(...rMeds);
+        if (maxR > 0) relCadenceRatio = minR / maxR;
+      }
+      let winCadenceRatio = 1;
+      if (winBuckets.every((b) => b.length >= 3)) {
+        const wMeds = winBuckets.map(trueMedian);
+        const maxW = Math.max(...wMeds);
+        const minW = Math.min(...wMeds);
+        if (maxW > 0) winCadenceRatio = minW / maxW;
+      }
+      cadenceSharpnessRatio = Number(Math.min(relCadenceRatio, winCadenceRatio).toFixed(4));
       if (totalTripletFrames > 0) {
         blendedGhostFrameRatio = Number((blendedGhostFrameCount / totalTripletFrames).toFixed(4));
       }
