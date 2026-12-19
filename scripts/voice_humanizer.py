@@ -672,36 +672,37 @@ int main(int argc, char **argv) {
         prev_nl_raw = h2_raw;
         prev_bo1 = bwe_out_hp1;
         bwe_lp = 0.54 * bwe_lp + 0.46 * bwe_out_hp2;
-        M_mod[i] = m_base + bwe_lp * 0.16;
+        M_mod[i] = m_base + bwe_lp * 0.14;
 
-        /* Speech-Coupled Downward-Sloping HF Sibilance/Air Texture (>8.0kHz..18kHz):
-           Strictly gated to active speech + downward condenser rolloff so power monotonically decreases
-           from 6kHz -> 9kHz -> 12kHz -> 15kHz -> 18kHz without elevating pause noise floor. */
+        /* Speech-Coupled Zero-Hiss Natural HF Sibilance/Air (>7.5kHz..20kHz):
+           Strictly gated to ACTIVE speech & fricatives so pauses drop cleanly to natural room silence
+           (ACT-PAUSE > +10dB, ZERO audible hiss!). Also softly attenuates pre-existing stationary >7.5kHz
+           white hiss inherited from prior processing during pauses. */
         double cur_lin = pow(10.0, e_db[tf] / 20.0);
         double speech_act = cur_lin / (speech_lin + 1e-6);
         if (speech_act > 1.85) speech_act = 1.85;
-        double active_gate = speech_act > 0.32 ? (speech_act - 0.32) : 0.0;
-        double fric_boost = (zcr_arr[tf] > 0.16 && e_db[tf] > mean_speech_db - 22.0) ? ((zcr_arr[tf] - 0.16) * 4.2) : 0.0;
-        if (fric_boost > 1.45) fric_boost = 1.45;
-        double target_hf = (0.0052 * active_gate + 0.0068 * fric_boost + (is_onset ? 0.0028 : 0.0)) * (speech_lin / 0.08);
-        if (target_hf > 0.020) target_hf = 0.020;
-        hf_env = 0.9960 * hf_env + 0.0040 * target_hf;
+        double active_gate = speech_act > 0.36 ? ((speech_act - 0.36) / 1.49) : 0.0;
+        double fric_boost = (zcr_arr[tf] > 0.15 && e_db[tf] > mean_speech_db - 20.0) ? ((zcr_arr[tf] - 0.15) * 3.8) : 0.0;
+        if (fric_boost > 1.25) fric_boost = 1.25;
+        double target_hf = (0.0028 * active_gate + 0.0038 * fric_boost + (is_onset ? 0.0018 : 0.0)) * (speech_lin / 0.08);
+        if (target_hf > 0.012) target_hf = 0.012;
+        hf_env = 0.9945 * hf_env + 0.0055 * target_hf;
 
         double nl = rand_norm_unit(&seed);
         double nr = rand_norm_unit(&seed);
-        /* 7.8kHz HPF + steep ~12.5kHz downward roll-off */
+        /* Gentle 7.5kHz HPF + smooth ~12.5kHz condenser roll-off */
         air_hp_l1 = 0.50 * air_hp_l1 + 0.75 * (nl - prev_nl);
         air_hp_l2 = 0.50 * air_hp_l2 + 0.75 * (air_hp_l1 - prev_hp_l1);
         prev_hp_l1 = air_hp_l1;
-        air_lp_l1 = 0.68 * air_lp_l1 + 0.32 * air_hp_l2;
-        air_lp_l2 = 0.62 * air_lp_l2 + 0.38 * air_lp_l1;
+        air_lp_l1 = 0.66 * air_lp_l1 + 0.34 * air_hp_l2;
+        air_lp_l2 = 0.60 * air_lp_l2 + 0.40 * air_lp_l1;
         prev_nl = nl;
 
         air_hp_r1 = 0.50 * air_hp_r1 + 0.75 * (nr - prev_nr);
         air_hp_r2 = 0.50 * air_hp_r2 + 0.75 * (air_hp_r1 - prev_hp_r1);
         prev_hp_r1 = air_hp_r1;
-        air_lp_r1 = 0.68 * air_lp_r1 + 0.32 * air_hp_r2;
-        air_lp_r2 = 0.62 * air_lp_r2 + 0.38 * air_lp_r1;
+        air_lp_r1 = 0.66 * air_lp_r1 + 0.34 * air_hp_r2;
+        air_lp_r2 = 0.60 * air_lp_r2 + 0.40 * air_lp_r1;
         prev_nr = nr;
 
         double sp_l = hf_env * (0.90 * air_lp_l2 + 0.44 * air_lp_r2);

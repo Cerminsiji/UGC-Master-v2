@@ -1,6 +1,6 @@
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import type { ReferenceRole } from '../types';
-import { REFERENCE_ROLE_OPTIONS } from './ugc-client-helpers';
+import { REFERENCE_ROLE_OPTIONS, getPriorityReferenceIndexes } from './ugc-client-helpers';
 import {
   CANDIDATE_MODELS,
   LITE_FIRST_CANDIDATE_MODELS,
@@ -708,30 +708,12 @@ function selectPriorityReferenceEntries(
   referenceRoles: ReferenceRole[] | undefined,
   maxCount: number
 ): Array<{ imgStr: string; originalIndex: number; role: ReferenceRole }> {
-  if (maxCount <= 0 || !Array.isArray(referenceImages) || referenceImages.length === 0) {
-    return [];
-  }
-  const allEntries = referenceImages.slice(0, 6).map((imgStr, idx) => ({
-    imgStr,
+  const indexes = getPriorityReferenceIndexes(referenceImages, referenceRoles, maxCount);
+  return indexes.map((idx) => ({
+    imgStr: referenceImages[idx],
     originalIndex: idx,
     role: referenceRoles?.[idx] || (idx === 0 ? 'product' : 'detail'),
   }));
-  if (allEntries.length <= maxCount) {
-    return allEntries;
-  }
-
-  const pickedIndexes = new Set<number>();
-  const rolePriority: ReferenceRole[] = ['product', 'detail', 'talent', 'environment', 'style'];
-  for (const targetRole of rolePriority) {
-    if (pickedIndexes.size >= maxCount) break;
-    const match = allEntries.find((e) => e.role === targetRole && !pickedIndexes.has(e.originalIndex));
-    if (match) pickedIndexes.add(match.originalIndex);
-  }
-  for (const entry of allEntries) {
-    if (pickedIndexes.size >= maxCount) break;
-    pickedIndexes.add(entry.originalIndex);
-  }
-  return allEntries.filter((e) => pickedIndexes.has(e.originalIndex));
 }
 
 export async function generateWithFallbackDetailed(

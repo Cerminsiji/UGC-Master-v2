@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ThinkingLevel, Type } from '@google/genai';
 import type {
+  AiTextOverlayMode,
   CreativeDirection,
   ReferenceRole,
   Scene,
   StoryboardProject,
+  VideoGeneratorTarget,
   VisualContinuityBible,
 } from '@/types';
 import {
@@ -21,6 +23,8 @@ import {
   formatReferenceTagsForScene,
   sanitizeClicheSceneOne,
   ensureVariedStoryboardScenes,
+  hasSmallLabelRisk,
+  formatPromptForVideoGenerator,
 } from '@/lib/gemini-ugc';
 import {
   buildConsistencyLockBlock,
@@ -62,7 +66,17 @@ export async function POST(req: NextRequest) {
     const isShopee = platform.toLowerCase().includes('shopee');
     const isTikTok = platform.toLowerCase().includes('tiktok');
     const enforcePhysics = project.physicsConsistencyCheck !== false;
-    const enforceConsistencyLock = project.consistencyLockEnabled === true;
+    const enforceConsistencyLock = project.consistencyLockEnabled !== false;
+    const resolvedTargetGenerator: VideoGeneratorTarget =
+      project.targetVideoGenerator === 'kling' || project.targetVideoGenerator === 'runway'
+        ? project.targetVideoGenerator
+        : 'google_flow';
+    const resolvedOverlayMode: AiTextOverlayMode =
+      project.aiTextOverlayMode === 'render_in_ai' ? 'render_in_ai' : 'capcut_separate';
+    const capcutSeparateOverlay = resolvedOverlayMode === 'capcut_separate';
+    const isSmallLabelProduct = hasSmallLabelRisk(
+      `${productName} ${project.visualBible?.exactLabelText || ''} ${project.visualBible?.productShapeMaterial || ''} ${project.productDescription || ''}`
+    );
 
     const allReferenceImages: string[] =
       Array.isArray(project.referenceImages) && project.referenceImages.length > 0
@@ -312,7 +326,7 @@ ${JSON.stringify(currentScenesCompact, null, 2)}
       28000,
       allReferenceImages,
       normalizedRoles,
-      { modelTier: 'lite_first', maxReferenceImages: 2 }
+      { modelTier: 'lite_first', maxReferenceImages: 4 }
     );
 
     const parsed = parseSafeJson<any>(aiResult.text);
@@ -350,7 +364,7 @@ ${JSON.stringify(currentScenesCompact, null, 2)}
           : lockedVisualBible.negativePromptGlobal,
     };
 
-    const sanitized = sanitizeClicheSceneOne(
+    const sanitizedRaw = sanitizeClicheSceneOne(
       parsed.scenes,
       productName,
       project.keySellingPoints || '',
@@ -358,15 +372,19 @@ ${JSON.stringify(currentScenesCompact, null, 2)}
       Boolean(isHandsOnly)
     );
 
-    const physicsTokens = enforcePhysics
-      ? enforceConsistencyLock
-        ? 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid-contact gravity without clipping, consistent natural indoor smartphone lighting, visible natural skin pores and fabric texture, shot on raw smartphone 24mm camera 9:16 vertical 30fps, zero floaty artifacts, zero morphing'
-        : 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid-contact gravity without clipping, consistent natural indoor smartphone lighting, visible natural skin pores and fabric texture, 9:16 TikTok UGC style, shot on raw smartphone 24mm camera 9:16 vertical 30fps, zero floaty artifacts, zero morphing'
-      : enforceConsistencyLock
-      ? 'consistent natural indoor smartphone lighting, visible natural skin texture, shot on raw smartphone camera 9:16 vertical 30fps'
-      : '9:16 TikTok UGC style, consistent natural indoor smartphone lighting, visible natural skin texture, shot on raw smartphone camera 9:16 vertical 30fps';
+    // Finalize popupText & soundEffect variations BEFORE assembling googleFlowPrompt
+    const variedRawScenes = ensureVariedStoryboardScenes(
+      sanitizedRaw,
+      productName,
+      project.keySellingPoints || '',
+      platform
+    );
 
-    const normalizedScenes: Scene[] = sanitized.map((sc: any, idx: number) => {
+    const physicsTokens = enforcePhysics
+      ? 'realistic mass inertia, biomechanical constraint adherence, solid-contact grip, consistent natural window light, raw 9:16 phone 30fps, zero morphing'
+      : 'natural indoor light, raw 9:16 phone 30fps';
+
+    const variedScenes: Scene[] = variedRawScenes.map((sc: any, idx: number) => {
       const existingScene = project.scenes[idx];
       const angle = String(sc.cameraAngle || existingScene?.cameraAngle || 'Medium Shot').trim();
       const compositionFraming = String(
@@ -388,12 +406,13 @@ ${JSON.stringify(currentScenesCompact, null, 2)}
           ? rawIdxs
           : existingScene?.referencedImageIndexes?.length
           ? existingScene.referencedImageIndexes.filter((n) => n >= 1 && n <= totalRefCount)
-          : selectSceneReferenceIndexes(angle, normalizedRoles, totalRefCount, idx, sanitized.length);
+          : selectSceneReferenceIndexes(angle, normalizedRoles, totalRefCount, idx, variedRawScenes.length);
       const finalRefIndexes = referencedImageIndexes.length > 0 ? referencedImageIndexes : [1];
       const refTag = formatReferenceTagsForScene(finalRefIndexes, normalizedRoles, productName);
 
       const popupText = String(sc.popupText || existingScene?.popupText || 'BUKTI NYATA ✨').trim();
       const visualAction = String(sc.visualAction || existingScene?.visualAction || '').trim();
+      const soundEffect = String(sc.soundEffect || existingScene?.soundEffect || 'Fast whip whoosh').trim();
 
       const visualLockBlock = enforceConsistencyLock
         ? buildClipConsistencyPromptSnippet(
@@ -405,45 +424,41 @@ ${JSON.stringify(currentScenesCompact, null, 2)}
               isHandsOnly: Boolean(isHandsOnly),
             },
             idx,
-            sanitized.length
+            variedRawScenes.length,
+            {
+              compact: true,
+              capcutSeparateOverlay,
+              smallLabelLock: isSmallLabelProduct,
+            }
           )
-        : `Visual Lock: exact shape & details (${finalVisualBible.productShapeMaterial}), exact colors & accents (${finalVisualBible.packagingColors}), exact printed label/mark "${finalVisualBible.exactLabelText}", lighting (${finalVisualBible.environmentLighting})`;
+        : `Visual Lock: ${finalVisualBible.productShapeMaterial}; ${finalVisualBible.packagingColors}; label "${finalVisualBible.exactLabelText}"`;
 
       let flowPrompt = String(sc.googleFlowPrompt || '').trim();
       if (!flowPrompt) {
-        flowPrompt = enforceConsistencyLock
-          ? `${refTag} Clip ${idx + 1} (${angle} | ${compositionFraming}): ${visualAction}. ${visualLockBlock}. ${physicsTokens}.`
-          : `${refTag} Scene ${idx + 1} (${angle} | ${compositionFraming}): ${visualAction} - ${visualLockBlock} - On-Screen Pop-up Text Overlay: "${popupText}" - ${physicsTokens}.`;
+        flowPrompt = `${refTag} Clip ${idx + 1} (${angle}): ${visualAction} | ${visualLockBlock} | ${physicsTokens}`;
       } else {
         if (/\[Image\s+\d+[^\]]*\]/i.test(flowPrompt)) {
           flowPrompt = flowPrompt.replace(/(?:\[Image\s+\d+[^\]]*\]\s*)+/i, `${refTag} `);
         } else {
           flowPrompt = `${refTag} ${flowPrompt}`;
         }
-        if (enforceConsistencyLock) {
-          flowPrompt = flowPrompt
-            .replace(/\s*[-|•]?\s*On-Screen Pop-up Text Overlay:\s*["'][^"']*["']/gi, '')
-            .replace(/\s*[-|•]?\s*Text Overlay:\s*["'][^"']*["']/gi, '')
-            .trim();
-        }
-        if (!/consistency lock\s*:|visual lock\s*:/i.test(flowPrompt)) {
-          flowPrompt = `${flowPrompt} - ${visualLockBlock}`;
-        }
-        if (!enforceConsistencyLock) {
-          if (!/on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt)) {
-            flowPrompt = `${flowPrompt} - On-Screen Pop-up Text Overlay: "${popupText}"`;
-          }
-          if (!/tiktok ugc/i.test(flowPrompt)) {
-            flowPrompt = `${flowPrompt} - 9:16 TikTok UGC style`;
-          }
+        if (!/consistency lock\s*:|lock product\s*:|visual lock\s*:/i.test(flowPrompt)) {
+          flowPrompt = `${flowPrompt} | ${visualLockBlock}`;
         }
         if (
           enforcePhysics &&
           (!/realistic mass inertia/i.test(flowPrompt) || !/biomechanical constraint adherence/i.test(flowPrompt))
         ) {
-          flowPrompt = `${flowPrompt} - ${physicsTokens}`;
+          flowPrompt = `${flowPrompt} | ${physicsTokens}`;
         }
       }
+
+      flowPrompt = formatPromptForVideoGenerator(flowPrompt, resolvedTargetGenerator, {
+        aiTextOverlayMode: resolvedOverlayMode,
+        smallLabelLock: isSmallLabelProduct,
+        popupText,
+        soundEffect,
+      });
 
       const refDesc = finalRefIndexes
         .map((n: number) => `#${n} (${getReferenceRoleLabel(normalizedRoles[n - 1], true)})`)
@@ -460,7 +475,7 @@ ${JSON.stringify(currentScenesCompact, null, 2)}
         compositionFraming,
         visualAction,
         popupText,
-        soundEffect: String(sc.soundEffect || existingScene?.soundEffect || 'Fast whip whoosh').trim(),
+        soundEffect,
         dialogVO: String(sc.dialogVO || existingScene?.dialogVO || '').trim(),
         notesMood: String(sc.notesMood || existingScene?.notesMood || '').trim(),
         duration: Math.max(1, Math.round(Number(sc.duration) || existingScene?.duration || 3)),
@@ -472,13 +487,6 @@ ${JSON.stringify(currentScenesCompact, null, 2)}
         motionControl: existingScene?.motionControl,
       };
     });
-
-    const variedScenes = ensureVariedStoryboardScenes(
-      normalizedScenes,
-      productName,
-      project.keySellingPoints || '',
-      platform
-    );
 
     let caption = typeof parsed.caption === 'string' ? parsed.caption.trim() : project.caption || '';
     if (caption.length > 150) {

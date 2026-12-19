@@ -616,7 +616,7 @@ export const MetaCleanerPro: React.FC = () => {
     {
       id: 'init-1',
       time: '--:--:--',
-      text: '[MetaCleaner Pro v12.3] Pipeline aktif: Frame-by-Frame De-Ghost MCFI + Formant F1–F4 + Downward Condenser Air + Zero-Haas Stereo + Zero-SEI.',
+      text: '[MetaCleaner Pro v12.4] Pipeline aktif: Sharp-MCFI De-Ghost + Zero-Hiss Audio + Formant F1–F4 + Zero-Haas Stereo + Zero-SEI.',
       color: 'indigo',
     },
   ]);
@@ -2323,10 +2323,10 @@ export const MetaCleanerPro: React.FC = () => {
             </div>
             <div className="min-w-0 flex-1 space-y-0.5">
               <h2 className="font-bold text-base sm:text-lg leading-tight text-white">
-                MetaCleaner Pro v12.3
+                MetaCleaner Pro v12.4
               </h2>
               <p className="text-xs text-slate-400 leading-snug break-words whitespace-normal">
-                Frame-by-Frame De-Ghost MCFI, Formant F1–F4, Downward Air, Zero-Haas Stereo &amp; Zero-SEI.
+                Sharp-MCFI De-Ghost, Zero-Hiss Clean Audio, Formant F1–F4 &amp; Zero-SEI.
               </p>
             </div>
           </div>
@@ -2355,21 +2355,21 @@ export const MetaCleanerPro: React.FC = () => {
           <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5 grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px] leading-relaxed">
             <div className="p-2.5 rounded-lg bg-slate-900/90 border border-emerald-500/25 space-y-1">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="font-bold text-emerald-300">v12.3 — Frame-by-Frame De-Ghost &amp; MCFI</span>
+                <span className="font-bold text-emerald-300">v12.4 — Sharp-MCFI De-Ghost</span>
                 <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-emerald-500/15 text-emerald-300">TERBARU</span>
               </div>
               <p className="text-slate-300 break-words whitespace-normal">
-                Inspeksi triplet frame-demi-frame menghapus frame double-exposure ghost &amp; duplikat beku satu per satu, lalu mensintesis ulang frame CFR via 1px-refined MCFI, sub-pixel warp, PRNU Bayer 2x2 &amp; Poisson shot noise.
+                Anchor keyframe tajam bebas ghost, mencegah drop frame berlebih pada talking-head (~24fps sumber → 30fps mulus) tanpa alpha-blend blur atau double-exposure.
               </p>
             </div>
 
             <div className="p-2.5 rounded-lg bg-slate-900/90 border border-cyan-500/25 space-y-1">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="font-bold text-cyan-300">v12.3 — Harmonic BWE &amp; Downward Air</span>
+                <span className="font-bold text-cyan-300">v12.4 — Zero-Hiss Clean Audio</span>
                 <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-cyan-500/15 text-cyan-300">AUDIO FIX</span>
               </div>
               <p className="text-slate-300 break-words whitespace-normal">
-                Harmonic BWE + udara kondensor melandai mulus 8.2–20 kHz yang menutup lembah vocoder 9–11 kHz tanpa rak ultrasonik &gt;15 kHz, serta Formant F1–F4 &amp; Zero-Haas lag=0.
+                Tanpa injeksi white noise hiss &gt;8 kHz di jeda bicara. Room tone hangat &lt;1.8 kHz sangat halus (~-48..-53 dB), de-hiss adaptif afftdn, Formant F1–F4 &amp; Zero-Haas lag=0.
               </p>
             </div>
 
@@ -2514,7 +2514,7 @@ export const MetaCleanerPro: React.FC = () => {
               </div>
 
               <div className="p-2.5 rounded-lg bg-emerald-950/20 border border-emerald-900/40 text-[10px] font-mono text-emerald-300/90 leading-relaxed break-words whitespace-normal">
-                Otomatis Aktif v12.3: Frame-by-Frame De-Ghost &amp; MCFI • Formant F1–F4 + Downward Air • Zero-Haas Stereo • CMOS Grain (CRF 21) • Zero-SEI/C2PA.
+                Otomatis Aktif v12.4: Sharp-MCFI De-Ghost • Zero-Hiss Clean Audio • Formant F1–F4 • Zero-Haas Stereo • CMOS Grain (CRF 21) • Zero-SEI/C2PA.
               </div>
             </div>
 

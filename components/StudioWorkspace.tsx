@@ -456,6 +456,8 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
     talentOutfit?: string;
     roomLocation?: string;
     consistencyLockEnabled?: boolean;
+    targetVideoGenerator?: 'google_flow' | 'kling' | 'runway';
+    aiTextOverlayMode?: 'capcut_separate' | 'render_in_ai';
   } | undefined>(undefined);
   const [isHooksModalOpen, setIsHooksModalOpen] = useState(false);
   const [isTeleprompterOpen, setIsTeleprompterOpen] = useState(false);
@@ -1192,7 +1194,9 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
           targetPlatform: currentProject.targetPlatform,
           targetAudience: currentProject.targetAudience,
           physicsConsistencyCheck: currentProject.physicsConsistencyCheck,
-          consistencyLockEnabled: currentProject.consistencyLockEnabled === true,
+          consistencyLockEnabled: currentProject.consistencyLockEnabled !== false,
+          targetVideoGenerator: currentProject.targetVideoGenerator || 'google_flow',
+          aiTextOverlayMode: currentProject.aiTextOverlayMode || 'capcut_separate',
           referenceImages: activeRefs,
           referenceRoles: currentProject.referenceRoles,
           visualBible: currentProject.visualBible,
@@ -1701,7 +1705,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
       });
 
       const enforcePhysicsCheck = payloadToSend.physicsConsistencyCheck !== false;
-      const isConsistencyLocked = payloadToSend.consistencyLockEnabled === true;
+      const isConsistencyLocked = payloadToSend.consistencyLockEnabled !== false;
       const effectiveSource: 'gemini' | 'smart-template' =
         resData?.source === 'gemini' ? 'gemini' : 'smart-template';
 
@@ -1980,6 +1984,8 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
         targetDuration: params.targetDuration > 0 ? params.targetDuration : totalGeneratedDur,
         physicsConsistencyCheck: enforcePhysicsCheck,
         consistencyLockEnabled: isConsistencyLocked,
+        targetVideoGenerator: payloadToSend.targetVideoGenerator || 'google_flow',
+        aiTextOverlayMode: payloadToSend.aiTextOverlayMode || 'capcut_separate',
         caption:
           resolvedData.caption ||
           formatShortCaption(
@@ -2087,7 +2093,9 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
       targetAudience: currentProject.targetAudience || '',
       language: 'id',
       physicsConsistencyCheck: currentProject.physicsConsistencyCheck !== false,
-      consistencyLockEnabled: currentProject.consistencyLockEnabled === true,
+      consistencyLockEnabled: currentProject.consistencyLockEnabled !== false,
+      targetVideoGenerator: currentProject.targetVideoGenerator || 'google_flow',
+      aiTextOverlayMode: currentProject.aiTextOverlayMode || 'capcut_separate',
     });
   };
 
@@ -2111,8 +2119,10 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
         scenes: currentProject.scenes,
         productName: currentProject.productName || 'Produk Unggulan',
         visualBible: currentProject.visualBible,
-        consistencyLockEnabled: currentProject.consistencyLockEnabled === true,
-        referenceImages: currentProject.visualBible ? undefined : refs,
+        consistencyLockEnabled: currentProject.consistencyLockEnabled !== false,
+        targetVideoGenerator: currentProject.targetVideoGenerator || 'google_flow',
+        aiTextOverlayMode: currentProject.aiTextOverlayMode || 'capcut_separate',
+        referenceImages: refs.length > 0 ? refs : undefined,
         referenceRoles: currentProject.referenceRoles,
         persona: currentProject.persona,
         tone: currentProject.tone,
@@ -3137,7 +3147,9 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
                           productMotif: currentProject.visualBible?.productMotif,
                           talentOutfit: currentProject.visualBible?.talentOutfit,
                           roomLocation: currentProject.visualBible?.roomLocation,
-                          consistencyLockEnabled: currentProject.consistencyLockEnabled === true,
+                          consistencyLockEnabled: currentProject.consistencyLockEnabled !== false,
+                          targetVideoGenerator: currentProject.targetVideoGenerator || 'google_flow',
+                          aiTextOverlayMode: currentProject.aiTextOverlayMode || 'capcut_separate',
                         });
                         setIsAIGeneratorOpen(true);
                       }}
@@ -3207,8 +3219,6 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
                 {currentProject.visualBible && (
                   <div className="pt-2 border-t border-purple-900/30 space-y-2">
                     {currentProject.generationSource === 'smart-template' &&
-                      ((currentProject.referenceImages && currentProject.referenceImages.length > 0) ||
-                        currentProject.referenceImage) &&
                       (() => {
                         const fallbackNotice = classifyVisionFallbackReason({
                           apiKeyPresent: currentProject.apiKeyPresent,
@@ -3281,7 +3291,9 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
                                     productMotif: currentProject.visualBible?.productMotif,
                                     talentOutfit: currentProject.visualBible?.talentOutfit,
                                     roomLocation: currentProject.visualBible?.roomLocation,
-                                    consistencyLockEnabled: currentProject.consistencyLockEnabled === true,
+                                    consistencyLockEnabled: currentProject.consistencyLockEnabled !== false,
+                                    targetVideoGenerator: currentProject.targetVideoGenerator || 'google_flow',
+                                    aiTextOverlayMode: currentProject.aiTextOverlayMode || 'capcut_separate',
                                   });
                                   setIsAIGeneratorOpen(true);
                                 }}
@@ -3319,27 +3331,27 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
                         <button
                           type="button"
                           onClick={() => {
-                            const nextVal = currentProject.consistencyLockEnabled !== true;
+                            const nextVal = currentProject.consistencyLockEnabled === false;
                             updateCurrentProject((p) => ({
                               ...p,
                               consistencyLockEnabled: nextVal,
                             }));
                             showToast(
                               nextVal
-                                ? '🔒 Strict Consistency Lock diaktifkan (tanpa teks overlay AI).'
-                                : '✨ Mode UGC TikTok Style aktif (dengan teks pop-up overlay).'
+                                ? '🔒 Strict Consistency Lock diaktifkan (prompt video terkunci stabil).'
+                                : '✨ Mode UGC Fast-Cut Bebas aktif.'
                             );
                           }}
                           className={`text-[10px] font-bold px-2 py-1 rounded-lg border transition-colors cursor-pointer flex items-center gap-1 ${
-                            currentProject.consistencyLockEnabled === true
+                            currentProject.consistencyLockEnabled !== false
                               ? 'bg-emerald-950/80 text-emerald-300 border-emerald-600/60 hover:bg-emerald-900/70'
                               : 'bg-cyan-950/70 text-cyan-300 border-cyan-700/60 hover:text-white'
                           }`}
-                          title="Toggle Strict Consistency Lock (ON = gerak lambat tanpa teks overlay, OFF = UGC TikTok Style)"
+                          title="Toggle Strict Consistency Lock (ON = produk/talent/ruangan terkunci ketat, OFF = fast-cut bebas)"
                         >
                           <Lock className="w-2.5 h-2.5" />
                           <span>
-                            Strict Lock: {currentProject.consistencyLockEnabled === true ? 'ON' : 'OFF (TikTok UGC)'}
+                            Strict Lock: {currentProject.consistencyLockEnabled !== false ? 'ON' : 'OFF (Bebas)'}
                           </span>
                         </button>
 
@@ -3900,7 +3912,9 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
                           }
                           referenceRoles={currentProject.referenceRoles}
                           visualBible={currentProject.visualBible}
-                          consistencyLockEnabled={currentProject.consistencyLockEnabled === true}
+                          consistencyLockEnabled={currentProject.consistencyLockEnabled !== false}
+                          targetVideoGenerator={currentProject.targetVideoGenerator || 'google_flow'}
+                          aiTextOverlayMode={currentProject.aiTextOverlayMode || 'capcut_separate'}
                           onUpdate={handleUpdateScene}
                           onDelete={() => handleDeleteScene(scene.id)}
                           onDuplicate={() => handleDuplicateScene(scene)}
@@ -4134,7 +4148,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
           }
           referenceRoles={currentProject.referenceRoles}
           visualBible={currentProject.visualBible}
-          consistencyLockEnabled={currentProject.consistencyLockEnabled === true}
+          consistencyLockEnabled={currentProject.consistencyLockEnabled !== false}
           caption={currentProject.caption}
           scenes={currentProject.scenes}
           hookVariants={currentProject.hookVariants}

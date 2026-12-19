@@ -381,6 +381,7 @@ int main(int argc, char **argv) {
     double out_dt = 1.0 / out_fps;
     int eof = (rcnt < 3);
     int last_direct_idx = -1;
+    int consec_blend_drop = 0;
 
     while (1) {
         int keep = 1;
@@ -389,14 +390,26 @@ int main(int argc, char **argv) {
         if (dm0 < 0.72 && dp0 < 2.8) {
             keep = 0;
             dropped_dup++;
+            consec_blend_drop = 0;
         } else if (!eof) {
             double mind = 0.0;
-            double br = check_blend_ratio(win[0], win[1], win[2], dw, dh, &mind);
-            double avg_sh = 0.5 * (win[0]->sharp + win[2]->sharp);
-            if (mind > 1.30 && ((br < 0.72 && win[1]->sharp < avg_sh * 1.003) || br < 0.62)) {
+            /* Always compare candidate against k0 (last KEPT sharp frame), never a dropped ghost! */
+            double br = check_blend_ratio(k0, win[1], win[2], dw, dh, &mind);
+            double avg_sh = 0.5 * (k0->sharp + win[2]->sharp);
+            int is_real_ghost = (mind > 1.30) && (
+                (br < 0.56 && win[1]->sharp < avg_sh * 0.945) ||
+                (br < 0.42 && win[1]->sharp < avg_sh * 0.990)
+            );
+            /* Also catch double-blend pairs by capping consecutive blend drops to 1 */
+            if (is_real_ghost && consec_blend_drop < 1) {
                 keep = 0;
                 dropped_blend++;
+                consec_blend_drop++;
+            } else {
+                consec_blend_drop = 0;
             }
+        } else {
+            consec_blend_drop = 0;
         }
 
         if (keep) {
@@ -416,11 +429,11 @@ int main(int argc, char **argv) {
                 float wt2 = cosf((float)(2.0 * M_PI * out_ts / p2));
 
                 double dmean = 0.0, dp90 = 0.0;
-                int is_direct = (alpha < 0.025f);
-                const Frame *direct_src = k0;
+                int is_direct = (alpha < 0.04f || alpha > 0.96f);
+                const Frame *direct_src = (alpha > 0.5f) ? k1 : k0;
                 if (!is_direct) {
                     check_frame_pair(k0, k1, dw, dh, &dmean, &dp90);
-                    if (dmean > 34.0) {
+                    if (dmean > 30.0) {
                         is_direct = 1;
                         direct_src = (alpha < 0.5f) ? k0 : k1;
                         if (direct_src->idx == last_direct_idx && alpha > 0.20f) {
@@ -437,7 +450,7 @@ int main(int argc, char **argv) {
                     last_direct_idx = -1;
                 }
 
-                /* Emit Luma with smooth bilinear warp + PRNU + Bayer 2x2 correlated shot noise */
+                /* Emit Luma with smooth bilinear warp + razor-sharp MCFI (zero double-exposure averaging) + PRNU + Bayer 2x2 shot noise */
                 for (int y = 0; y < h; y++) {
                     float ey = env_y[y];
                     float cy = cos_y[y];
@@ -470,12 +483,15 @@ int main(int argc, char **argv) {
                                      + dx_b * (1.0f - dy_b) * mvy[by0 * bw + bx1]
                                      + (1.0f - dx_b) * dy_b * mvy[by1 * bw + bx0]
                                      + dx_b * dy_b * mvy[by1 * bw + bx1];
-                            uint8_t p0 = sample_bilinear(k0->y, w, h, (float)x + alpha * vx + wdx, (float)y + alpha * vy + wdy);
-                            uint8_t p1s = sample_bilinear(k1->y, w, h, (float)x - (1.0f - alpha) * vx + wdx, (float)y - (1.0f - alpha) * vy + wdy);
-                            if (abs((int)p0 - (int)p1s) > 5) {
-                                base_v = (alpha < 0.5f) ? (float)p0 : (float)p1s;
+                            /* Motion-compensated nearest sharp frame avoids alpha-blend blur & double-exposure ghosting */
+                            if (alpha < 0.5f) {
+                                uint8_t p0 = sample_bilinear(k0->y, w, h, (float)x + alpha * vx + wdx, (float)y + alpha * vy + wdy);
+                                uint8_t p1s = sample_bilinear(k1->y, w, h, (float)x - (1.0f - alpha) * vx + wdx, (float)y - (1.0f - alpha) * vy + wdy);
+                                base_v = (abs((int)p0 - (int)p1s) <= 2) ? (0.75f * (float)p0 + 0.25f * (float)p1s) : (float)p0;
                             } else {
-                                base_v = (1.0f - alpha) * (float)p0 + alpha * (float)p1s;
+                                uint8_t p0 = sample_bilinear(k0->y, w, h, (float)x + alpha * vx + wdx, (float)y + alpha * vy + wdy);
+                                uint8_t p1s = sample_bilinear(k1->y, w, h, (float)x - (1.0f - alpha) * vx + wdx, (float)y - (1.0f - alpha) * vy + wdy);
+                                base_v = (abs((int)p0 - (int)p1s) <= 2) ? (0.25f * (float)p0 + 0.75f * (float)p1s) : (float)p1s;
                             }
                         }
 
@@ -513,12 +529,13 @@ int main(int argc, char **argv) {
                             if (bx >= bw) bx = bw - 1;
                             float vx = 0.5f * (float)mvx[by * bw + bx];
                             float vy = 0.5f * (float)mvy[by * bw + bx];
-                            uint8_t u0 = sample_bilinear(k0->u, hw, hh, (float)x + alpha * vx + wdx, (float)y + alpha * vy + wdy);
-                            uint8_t u1 = sample_bilinear(k1->u, hw, hh, (float)x - (1.0f - alpha) * vx + wdx, (float)y - (1.0f - alpha) * vy + wdy);
-                            uint8_t v0 = sample_bilinear(k0->v, hw, hh, (float)x + alpha * vx + wdx, (float)y + alpha * vy + wdy);
-                            uint8_t v1 = sample_bilinear(k1->v, hw, hh, (float)x - (1.0f - alpha) * vx + wdx, (float)y - (1.0f - alpha) * vy + wdy);
-                            ou[y * hw + x] = (abs((int)u0 - (int)u1) > 5) ? ((alpha < 0.5f) ? u0 : u1) : (uint8_t)((1.0f - alpha) * u0 + alpha * u1 + 0.5f);
-                            ov[y * hw + x] = (abs((int)v0 - (int)v1) > 5) ? ((alpha < 0.5f) ? v0 : v1) : (uint8_t)((1.0f - alpha) * v0 + alpha * v1 + 0.5f);
+                            if (alpha < 0.5f) {
+                                ou[y * hw + x] = sample_bilinear(k0->u, hw, hh, (float)x + alpha * vx + wdx, (float)y + alpha * vy + wdy);
+                                ov[y * hw + x] = sample_bilinear(k0->v, hw, hh, (float)x + alpha * vx + wdx, (float)y + alpha * vy + wdy);
+                            } else {
+                                ou[y * hw + x] = sample_bilinear(k1->u, hw, hh, (float)x - (1.0f - alpha) * vx + wdx, (float)y - (1.0f - alpha) * vy + wdy);
+                                ov[y * hw + x] = sample_bilinear(k1->v, hw, hh, (float)x - (1.0f - alpha) * vx + wdx, (float)y - (1.0f - alpha) * vy + wdy);
+                            }
                         }
                     }
                 }
@@ -544,7 +561,7 @@ int main(int argc, char **argv) {
         }
     }
 
-    fprintf(stderr, "{\"ok\":true,\"engine\":\"c_frame_mcfi_v1\",\"frames_in\":%d,\"frames_kept\":%d,\"dropped_blend\":%d,\"dropped_dup\":%d,\"frames_out\":%d}\n",
+    fprintf(stderr, "{\"ok\":true,\"engine\":\"c_frame_mcfi_v2\",\"frames_in\":%d,\"frames_kept\":%d,\"dropped_blend\":%d,\"dropped_dup\":%d,\"frames_out\":%d}\n",
         frames_in, kept, dropped_blend, dropped_dup, emitted);
 
     free_frame(win[0]); free_frame(win[1]); free_frame(win[2]);

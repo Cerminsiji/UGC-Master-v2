@@ -137,24 +137,64 @@ Video UGC vertikal realistis seperti direkam dengan kamera HP asli, produk dan t
 export function buildClipConsistencyPromptSnippet(
   input: ConsistencyLockInput,
   sceneIndex: number,
-  totalScenes: number
+  totalScenes: number,
+  options?: {
+    compact?: boolean;
+    capcutSeparateOverlay?: boolean;
+    smallLabelLock?: boolean;
+  }
 ): string {
   const v = resolveConsistencyLockValues(input);
+  const compact = options?.compact ?? false;
+  const capcutSeparate = options?.capcutSeparateOverlay !== false;
+  const smallLabelLock = options?.smallLabelLock ?? false;
+
   const continuityClause =
     sceneIndex <= 0
-      ? 'Opening clip anchored to reference image ground truth; camera starts eye-level steady 9:16 handheld smartphone with one simple slow action and one gentle camera move'
+      ? compact
+        ? 'Opening frame matches ref image; eye-level 9:16 handheld, 1 slow action'
+        : 'Opening clip anchored to reference image ground truth; camera starts eye-level steady 9:16 handheld smartphone with one simple slow action and one gentle camera move'
+      : compact
+      ? `Continues Clip ${sceneIndex} (${sceneIndex + 1}/${Math.max(sceneIndex + 1, totalScenes)}) last frame; same pose, grip, product, room & light`
       : `Direct seamless continuation from final frame of Clip ${sceneIndex} (clip ${sceneIndex + 1}/${Math.max(
           sceneIndex + 1,
           totalScenes
         )}): maintain exact last pose, hand placement, product orientation, room, and lighting; smooth gradual camera move without resetting scene or swapping product/talent`;
+
+  const overlayRule = capcutSeparate
+    ? compact
+      ? 'NO on-screen captions/UI/logos (text added in CapCut)'
+      : 'Zero AI-generated overlay text, captions, stickers, or UI (all popup text is added separately in CapCut); zero invented labels/logos/prices, zero watermark'
+    : 'Keep only exact requested headline clean and static; zero invented labels/logos/prices, zero watermark';
+
+  const labelStability = smallLabelLock
+    ? 'SMALL-LABEL LOCK: keep product upright, centered, stationary or minimal movement facing lens directly; no rapid rotation/tilt/pan over text to prevent label morphing'
+    : '';
+
+  if (compact) {
+    return [
+      `Lock Product: ${v.productShape}; color ${v.exactColor}; motif ${v.productMotif}; label "${v.exactLabel}"`,
+      `Lock Talent: ${v.talentAppearance}; outfit ${v.talentOutfit}; 5 natural fingers`,
+      `Lock Set: ${v.roomLocation}; ${v.environmentLighting}; 9:16 phone camera 30fps`,
+      continuityClause,
+      labelStability,
+      overlayRule,
+    ]
+      .filter(Boolean)
+      .join(' | ');
+  }
 
   return [
     `Consistency Lock: exact product (${v.productShape}; primary motif locked: ${v.productMotif}; exact color locked: ${v.exactColor}; exact label "${v.exactLabel}")`,
     `Talent Lock: ${v.talentAppearance}; outfit locked: ${v.talentOutfit}; 5 normal fingers without merging`,
     `Environment & Camera Lock: ${v.roomLocation}; ${v.environmentLighting}; realistic 9:16 vertical raw smartphone camera 30fps, eye-level steady slow movement, 1 simple action + 1 gentle camera move`,
     continuityClause,
-    'Zero AI-generated overlay text, zero invented labels/logos/prices, zero smartphone screen/marketplace app UI/buttons/icons, zero cartoon/CGI/plastic skin, zero watermark',
-  ].join(' | ');
+    labelStability,
+    overlayRule,
+    'Zero cartoon/CGI/plastic skin, zero smartphone screen/marketplace app UI/buttons/icons',
+  ]
+    .filter(Boolean)
+    .join(' | ');
 }
 
 export function formatPromptWithConsistencyLock(

@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Sparkles,
   X,
@@ -42,7 +42,15 @@ import {
   CameraAngleStyleOption,
   ExtendedPersonaOption
 } from '../data/categories';
-import { AIGenerateParams, AutoDetectResult, ReferenceRole, TalentKitPreset, UGCPersona } from '../types';
+import {
+  AIGenerateParams,
+  AiTextOverlayMode,
+  AutoDetectResult,
+  ReferenceRole,
+  TalentKitPreset,
+  UGCPersona,
+  VideoGeneratorTarget,
+} from '../types';
 import {
   postJsonWithRetry,
   filesToReferenceImages,
@@ -55,8 +63,13 @@ import {
   REFERENCE_ROLE_OPTIONS,
   classifyVisionFallbackReason,
   VisionFallbackNotice,
+  hasSmallLabelRisk,
 } from '../lib/ugc-client-helpers';
 import { loadTalentKits, saveTalentKit, deleteTalentKit } from '../utils/talentKitStorage';
+import { VideoSettingsPanel } from './ai-generator/VideoSettingsPanel';
+import { ReferenceGalleryStrip } from './ai-generator/ReferenceGalleryStrip';
+
+const GENERATOR_DRAFT_STORAGE_KEY = 'ugc_storyboard_generator_draft_v1';
 
 export interface AIGeneratorInitialProject {
   productName?: string;
@@ -75,6 +88,8 @@ export interface AIGeneratorInitialProject {
   talentOutfit?: string;
   roomLocation?: string;
   consistencyLockEnabled?: boolean;
+  targetVideoGenerator?: VideoGeneratorTarget;
+  aiTextOverlayMode?: AiTextOverlayMode;
 }
 
 interface AIGeneratorModalProps {
@@ -153,8 +168,15 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
   const [language, setLanguage] = useState<'id' | 'en'>('id');
   const [physicsConsistencyCheck, setPhysicsConsistencyCheck] = useState<boolean>(true);
   const [consistencyLockEnabled, setConsistencyLockEnabled] = useState<boolean>(
-    initialProject?.consistencyLockEnabled ?? false
+    initialProject?.consistencyLockEnabled ?? true
   );
+  const [targetVideoGenerator, setTargetVideoGenerator] = useState<VideoGeneratorTarget>(
+    initialProject?.targetVideoGenerator ?? 'google_flow'
+  );
+  const [aiTextOverlayMode, setAiTextOverlayMode] = useState<AiTextOverlayMode>(
+    initialProject?.aiTextOverlayMode ?? 'capcut_separate'
+  );
+  const [draftRestoredNotice, setDraftRestoredNotice] = useState(false);
 
   const [prevCategoryName, setPrevCategoryName] = useState(currentCategoryName);
   if (prevCategoryName !== currentCategoryName) {
@@ -190,6 +212,142 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
   const [talentKits, setTalentKits] = useState<TalentKitPreset[]>(() => loadTalentKits());
   const [showSaveKitForm, setShowSaveKitForm] = useState(false);
   const [kitNameInput, setKitNameInput] = useState('');
+
+  // Restore saved text draft once when opening a fresh generator (not editing an existing project)
+  useEffect(() => {
+    if (!isOpen || initialProject?.productName) return;
+    try {
+      const raw = window.localStorage.getItem(GENERATOR_DRAFT_STORAGE_KEY);
+      if (!raw) return;
+      const draft = JSON.parse(raw);
+      if (!draft || typeof draft !== 'object') return;
+      let restoredAny = false;
+      if (typeof draft.productName === 'string' && draft.productName.trim() && !productName) {
+        setProductName(draft.productName);
+        restoredAny = true;
+      }
+      if (typeof draft.brandName === 'string' && draft.brandName && !brandName) setBrandName(draft.brandName);
+      if (typeof draft.productUrl === 'string' && draft.productUrl && !productUrl) setProductUrl(draft.productUrl);
+      if (typeof draft.productDescription === 'string' && draft.productDescription && !productDescription) {
+        setProductDescription(draft.productDescription);
+      }
+      if (typeof draft.targetAudience === 'string' && draft.targetAudience && !targetAudience) {
+        setTargetAudience(draft.targetAudience);
+      }
+      if (typeof draft.keySellingPoints === 'string' && draft.keySellingPoints && !keySellingPoints) {
+        setKeySellingPoints(draft.keySellingPoints);
+      }
+      if (typeof draft.creativeBrief === 'string' && draft.creativeBrief && !creativeBrief) {
+        setCreativeBrief(draft.creativeBrief);
+      }
+      if (typeof draft.videoGoal === 'string' && draft.videoGoal) setVideoGoal(draft.videoGoal);
+      if (typeof draft.targetPlatform === 'string' && draft.targetPlatform) setTargetPlatform(draft.targetPlatform);
+      if (typeof draft.targetDuration === 'number') setTargetDuration(draft.targetDuration);
+      if (typeof draft.targetSceneCount === 'number') setTargetSceneCount(draft.targetSceneCount);
+      if (typeof draft.consistencyLockEnabled === 'boolean') {
+        setConsistencyLockEnabled(draft.consistencyLockEnabled);
+      }
+      if (draft.targetVideoGenerator === 'kling' || draft.targetVideoGenerator === 'runway' || draft.targetVideoGenerator === 'google_flow') {
+        setTargetVideoGenerator(draft.targetVideoGenerator);
+      }
+      if (draft.aiTextOverlayMode === 'render_in_ai' || draft.aiTextOverlayMode === 'capcut_separate') {
+        setAiTextOverlayMode(draft.aiTextOverlayMode);
+      }
+      if (typeof draft.exactLabelText === 'string' && draft.exactLabelText) setDetectedExactLabel(draft.exactLabelText);
+      if (typeof draft.packagingColors === 'string' && draft.packagingColors) setDetectedPackagingColors(draft.packagingColors);
+      if (typeof draft.productShapeMaterial === 'string' && draft.productShapeMaterial) setDetectedShapeMaterial(draft.productShapeMaterial);
+      if (typeof draft.productMotif === 'string' && draft.productMotif) setDetectedProductMotif(draft.productMotif);
+      if (typeof draft.talentOutfit === 'string' && draft.talentOutfit) setDetectedTalentOutfit(draft.talentOutfit);
+      if (typeof draft.roomLocation === 'string' && draft.roomLocation) setDetectedRoomLocation(draft.roomLocation);
+      if (restoredAny) setDraftRestoredNotice(true);
+    } catch {
+      // Ignore malformed draft in localStorage
+    }
+  }, [isOpen]);
+
+  // Auto-save form text & options draft (excludes large base64 images)
+  useEffect(() => {
+    if (!isOpen || initialProject?.productName) return;
+    if (!productName.trim() && !productDescription.trim() && !keySellingPoints.trim() && !creativeBrief.trim()) {
+      return;
+    }
+    try {
+      const payload = {
+        productName,
+        brandName,
+        productUrl,
+        productDescription,
+        targetAudience,
+        keySellingPoints,
+        creativeBrief,
+        videoGoal,
+        targetPlatform,
+        targetDuration,
+        targetSceneCount,
+        consistencyLockEnabled,
+        targetVideoGenerator,
+        aiTextOverlayMode,
+        exactLabelText: detectedExactLabel || '',
+        packagingColors: detectedPackagingColors || '',
+        productShapeMaterial: detectedShapeMaterial || '',
+        productMotif: detectedProductMotif || '',
+        talentOutfit: detectedTalentOutfit || '',
+        roomLocation: detectedRoomLocation || '',
+      };
+      window.localStorage.setItem(GENERATOR_DRAFT_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [
+    isOpen,
+    initialProject?.productName,
+    productName,
+    brandName,
+    productUrl,
+    productDescription,
+    targetAudience,
+    keySellingPoints,
+    creativeBrief,
+    videoGoal,
+    targetPlatform,
+    targetDuration,
+    targetSceneCount,
+    consistencyLockEnabled,
+    targetVideoGenerator,
+    aiTextOverlayMode,
+    detectedExactLabel,
+    detectedPackagingColors,
+    detectedShapeMaterial,
+    detectedProductMotif,
+    detectedTalentOutfit,
+    detectedRoomLocation,
+  ]);
+
+  const handleResetDraft = () => {
+    try {
+      window.localStorage.removeItem(GENERATOR_DRAFT_STORAGE_KEY);
+    } catch {
+      // Ignore
+    }
+    setProductName('');
+    setBrandName('');
+    setProductUrl('');
+    setProductDescription('');
+    setTargetAudience('');
+    setKeySellingPoints('');
+    setCreativeBrief('');
+    setDetectedExactLabel(null);
+    setDetectedPackagingColors(null);
+    setDetectedShapeMaterial(null);
+    setDetectedProductMotif(null);
+    setDetectedTalentOutfit(null);
+    setDetectedRoomLocation(null);
+    setDraftRestoredNotice(false);
+  };
+
+  const smallLabelRiskDetected = hasSmallLabelRisk(
+    `${productName} ${detectedExactLabel || ''} ${detectedShapeMaterial || ''} ${productDescription}`
+  );
 
   if (!isOpen) return null;
 
@@ -613,7 +771,14 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
           language,
           physicsConsistencyCheck,
           consistencyLockEnabled,
+          targetVideoGenerator,
+          aiTextOverlayMode,
         });
+        try {
+          window.localStorage.removeItem(GENERATOR_DRAFT_STORAGE_KEY);
+        } catch {
+          // Ignore
+        }
         onClose();
       }
     } catch (err: any) {
@@ -683,7 +848,14 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
       language,
       physicsConsistencyCheck,
       consistencyLockEnabled,
+      targetVideoGenerator,
+      aiTextOverlayMode,
     });
+    try {
+      window.localStorage.removeItem(GENERATOR_DRAFT_STORAGE_KEY);
+    } catch {
+      // Ignore
+    }
     onClose();
   };
 
@@ -913,6 +1085,18 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
 
           {/* PARAMETERS FORM SECTION */}
           <form onSubmit={handleSubmit} className="space-y-5">
+            {draftRestoredNotice && (
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-indigo-950/50 border border-indigo-500/40 text-[11px] text-indigo-200">
+                <span>Draf form sebelumnya dipulihkan otomatis dari penyimpanan lokal.</span>
+                <button
+                  type="button"
+                  onClick={handleResetDraft}
+                  className="shrink-0 px-2 py-1 rounded-lg bg-indigo-900/70 hover:bg-indigo-800 text-indigo-100 font-semibold transition-colors cursor-pointer"
+                >
+                  Reset Draf
+                </button>
+              </div>
+            )}
             
             {/* PARAMETER PRODUK & KONTEN */}
             <div className="p-4 rounded-2xl bg-[#111726] border border-[#1e2940] space-y-3.5">
@@ -1073,61 +1257,15 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Multi-Image Thumbnails Gallery with Role Selector */}
-                  {referenceImages.length > 0 && (
-                    <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2 pt-1">
-                      {referenceImages.map((imgSrc, idx) => {
-                        const currentRole: ReferenceRole = referenceRoles[idx] || (idx === 0 ? 'product' : 'detail');
-                        return (
-                          <div
-                            key={idx}
-                            className="relative group bg-[#0e1626] border border-cyan-800/60 rounded-xl p-1.5 flex flex-col gap-1.5 shadow-sm"
-                          >
-                            <div className="relative w-full h-16 rounded-lg overflow-hidden bg-[#080d17]">
-                              <img
-                                src={imgSrc}
-                                alt={`Reference ${idx + 1}`}
-                                className="w-full h-full object-cover"
-                              />
-                              <span className="absolute top-1 left-1 bg-cyan-950/90 text-cyan-200 border border-cyan-600/60 text-[9px] font-mono font-bold px-1.5 py-0.2 rounded">
-                                Image {idx + 1}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveReferenceImage(idx)}
-                                className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/80 hover:bg-red-600 text-white flex items-center justify-center opacity-90 group-hover:opacity-100 transition-colors"
-                                title="Hapus foto referensi ini"
-                              >
-                                <X className="w-3 h-3" />
-                              </button>
-                            </div>
-                            <select
-                              value={currentRole}
-                              onChange={(e) => handleRoleChange(idx, e.target.value as ReferenceRole)}
-                              aria-label={`Peran gambar referensi ${idx + 1}`}
-                              className="w-full bg-[#080d17] border border-cyan-800/70 focus:border-cyan-400 rounded-lg px-1.5 py-1 text-[10px] font-semibold text-cyan-200 outline-none cursor-pointer"
-                            >
-                              {REFERENCE_ROLE_OPTIONS.map((opt) => (
-                                <option key={opt.value} value={opt.value}>
-                                  {opt.label}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        );
-                      })}
-                      {referenceImages.length < 8 && (
-                        <button
-                          type="button"
-                          onClick={() => fileInputRef.current?.click()}
-                          className="h-full min-h-[96px] border border-dashed border-cyan-800/60 hover:border-cyan-400 bg-[#0d1422]/50 hover:bg-[#111c30] rounded-xl flex flex-col items-center justify-center gap-1 text-cyan-400 transition-colors p-2"
-                        >
-                          <Plus className="w-4 h-4" />
-                          <span className="text-[9px] font-bold text-center">Tambah Foto Lagi</span>
-                        </button>
-                      )}
-                    </div>
-                  )}
+                  {/* Multi-Image Thumbnails Gallery with Role Selector & Active AI Priority Badge */}
+                  <ReferenceGalleryStrip
+                    referenceImages={referenceImages}
+                    referenceRoles={referenceRoles}
+                    onRoleChange={handleRoleChange}
+                    onRemoveImage={handleRemoveReferenceImage}
+                    onAddMoreClick={() => fileInputRef.current?.click()}
+                    maxAiSlots={4}
+                  />
 
                   {referenceImages.length > 0 && (
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-2 pt-2 border-t border-cyan-900/40">
@@ -1768,221 +1906,27 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
               </div>
             </div>
 
-            {/* Target Duration & Scene Count */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider">
-                    Target Durasi Video
-                  </label>
-                  <span className="text-[11px] font-bold text-purple-400 font-mono">
-                    {targetDuration === 0 ? 'Otomatis (AI Tentukan)' : `${targetDuration} Detik`}
-                  </span>
-                </div>
-                <div className="grid grid-cols-6 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setTargetDuration(0)}
-                    className={`py-2 rounded-xl text-xs font-bold transition-all border ${
-                      targetDuration === 0
-                        ? 'bg-purple-600 text-white border-purple-400 shadow-md shadow-purple-900/40'
-                        : 'bg-[#141b2b] text-slate-400 border-[#23304d] hover:bg-[#1a2338]'
-                    }`}
-                  >
-                    Auto
-                  </button>
-                  {[10, 15, 30, 45, 60].map((d) => (
-                    <button
-                      key={d}
-                      type="button"
-                      onClick={() => setTargetDuration(d)}
-                      className={`py-2 rounded-xl text-xs font-bold transition-all border ${
-                        targetDuration === d
-                          ? 'bg-purple-600 text-white border-purple-400 shadow-md shadow-purple-900/40'
-                          : 'bg-[#141b2b] text-slate-400 border-[#23304d] hover:bg-[#1a2338]'
-                      }`}
-                    >
-                      {d}s
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider">
-                    Jumlah Adegan
-                  </label>
-                  <span className="text-[11px] font-bold text-indigo-400 font-mono">
-                    {targetSceneCount === 0 ? 'Otomatis' : `${targetSceneCount} Adegan`}
-                  </span>
-                </div>
-                <div className="grid grid-cols-8 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setTargetSceneCount(0)}
-                    className={`col-span-2 py-2 rounded-xl text-xs font-bold transition-all border text-center ${
-                      targetSceneCount === 0
-                        ? 'bg-purple-600 text-white border-purple-400 shadow-md shadow-purple-900/40'
-                        : 'bg-[#141b2b] text-slate-400 border-[#23304d] hover:bg-[#1a2338]'
-                    }`}
-                  >
-                    Auto
-                  </button>
-                  {[3, 4, 5, 6, 7, 8].map((count) => (
-                    <button
-                      key={count}
-                      type="button"
-                      onClick={() => setTargetSceneCount(count)}
-                      className={`col-span-1 py-2 rounded-xl text-xs font-bold transition-all border ${
-                        targetSceneCount === count
-                          ? 'bg-purple-600 text-white border-purple-400 shadow-md shadow-purple-900/40'
-                          : 'bg-[#141b2b] text-slate-400 border-[#23304d] hover:bg-[#1a2338]'
-                      }`}
-                    >
-                      {count}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Consistency Lock — Wajib Dipatuhi di Semua Klip */}
-            <div className="rounded-xl border border-amber-500/35 bg-[#101625] p-3.5 space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-start gap-2.5">
-                  <div
-                    className={`mt-0.5 p-1.5 rounded-lg border ${
-                      consistencyLockEnabled
-                        ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                        : 'bg-slate-800 border-slate-700 text-slate-400'
-                    }`}
-                  >
-                    <Lock className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-xs font-bold text-amber-200">
-                        Mode Video: {consistencyLockEnabled ? 'Strict Consistency Lock' : 'UGC TikTok Style (Default)'}
-                      </span>
-                      <span
-                        className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${
-                          consistencyLockEnabled
-                            ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                            : 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
-                        }`}
-                      >
-                        {consistencyLockEnabled ? 'STRICT LOCK (ANTI-OVERLAY)' : '9:16 TIKTOK UGC STYLE'}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
-                      {consistencyLockEnabled
-                        ? 'Mode Strict Lock aktif: mengunci gerak kamera lambat per klip dan melarang teks pop-up overlay maupun UI di dalam prompt AI video.'
-                        : 'Mode UGC TikTok Style aktif: gaya kreator 9:16 FYP dinamis, fast-cut multi-angle, lengkap dengan On-Screen Pop-up Text Overlay di prompt Google Flow sambil tetap menjaga Visual Lock produk & talent.'}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={consistencyLockEnabled}
-                  onClick={() => setConsistencyLockEnabled((prev) => !prev)}
-                  className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                    consistencyLockEnabled
-                      ? 'bg-amber-600/20 border-amber-500/50 text-amber-200 hover:bg-amber-600/30'
-                      : 'bg-[#141b2b] border-[#23304d] text-slate-300 hover:text-white'
-                  }`}
-                >
-                  {consistencyLockEnabled ? 'Strict Lock: ON' : 'Aktifkan Strict Lock'}
-                </button>
-              </div>
-
-              {consistencyLockEnabled && (
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-2 pt-2 border-t border-amber-900/30">
-                  <div>
-                    <label className="block text-[9px] font-bold text-amber-300 uppercase mb-0.5">
-                      Motif Produk Spesifik
-                    </label>
-                    <input
-                      type="text"
-                      value={detectedProductMotif || ''}
-                      onChange={(e) => setDetectedProductMotif(e.target.value)}
-                      placeholder="mis. kelinci putih bermata tertutup, pipi pink, kaki kuning, tanpa hati"
-                      className="w-full bg-[#080d17] border border-amber-900/40 focus:border-amber-400 rounded-lg px-2 py-1 text-[11px] text-amber-100 placeholder-slate-500 outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[9px] font-bold text-amber-300 uppercase mb-0.5">
-                      Outfit Talent Spesifik
-                    </label>
-                    <input
-                      type="text"
-                      value={detectedTalentOutfit || ''}
-                      onChange={(e) => setDetectedTalentOutfit(e.target.value)}
-                      placeholder="mis. tunik beige + hijab senada tetap di semua klip"
-                      className="w-full bg-[#080d17] border border-amber-900/40 focus:border-amber-400 rounded-lg px-2 py-1 text-[11px] text-amber-100 placeholder-slate-500 outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[9px] font-bold text-amber-300 uppercase mb-0.5">
-                      Lokasi / Ruangan Spesifik
-                    </label>
-                    <input
-                      type="text"
-                      value={detectedRoomLocation || ''}
-                      onChange={(e) => setDetectedRoomLocation(e.target.value)}
-                      placeholder="mis. kamar tidur gorden krem & cahaya jendela natural"
-                      className="w-full bg-[#080d17] border border-amber-900/40 focus:border-amber-400 rounded-lg px-2 py-1 text-[11px] text-amber-100 placeholder-slate-500 outline-none"
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Physics Consistency Check Toggle Module */}
-            <div className="rounded-xl border border-[#23304d] bg-[#101625] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-start gap-2.5">
-                <div className={`mt-0.5 p-1.5 rounded-lg border ${
-                  physicsConsistencyCheck
-                    ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
-                    : 'bg-slate-800 border-slate-700 text-slate-400'
-                }`}>
-                  <ShieldCheck className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs font-bold text-slate-200">
-                      Physics Consistency Check (Anti-Floaty AI Motion)
-                    </span>
-                    <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${
-                      physicsConsistencyCheck
-                        ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
-                        : 'bg-slate-800 border-slate-700 text-slate-400'
-                    }`}>
-                      {physicsConsistencyCheck ? 'AKTIF' : 'NONAKTIF'}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
-                    Memaksa setiap prompt visual &amp; Google Flow menyertakan mandat{' '}
-                    <code className="text-emerald-300">realistic mass inertia</code> dan{' '}
-                    <code className="text-emerald-300">biomechanical constraint adherence</code>, kontak solid tanpa clipping, serta pencahayaan arah tunggal konsisten agar gerak objek tidak tampak melayang (&quot;floaty&quot;) di detektor AI.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={physicsConsistencyCheck}
-                onClick={() => setPhysicsConsistencyCheck((prev) => !prev)}
-                className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                  physicsConsistencyCheck
-                    ? 'bg-emerald-600/20 border-emerald-500/50 text-emerald-300 hover:bg-emerald-600/30'
-                    : 'bg-[#141b2b] border-[#23304d] text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {physicsConsistencyCheck ? 'Aktif • Kunci Fisika' : 'Aktifkan Fisika'}
-              </button>
-            </div>
+            <VideoSettingsPanel
+              targetDuration={targetDuration}
+              setTargetDuration={setTargetDuration}
+              targetSceneCount={targetSceneCount}
+              setTargetSceneCount={setTargetSceneCount}
+              targetVideoGenerator={targetVideoGenerator}
+              setTargetVideoGenerator={setTargetVideoGenerator}
+              aiTextOverlayMode={aiTextOverlayMode}
+              setAiTextOverlayMode={setAiTextOverlayMode}
+              consistencyLockEnabled={consistencyLockEnabled}
+              setConsistencyLockEnabled={setConsistencyLockEnabled}
+              physicsConsistencyCheck={physicsConsistencyCheck}
+              setPhysicsConsistencyCheck={setPhysicsConsistencyCheck}
+              detectedProductMotif={detectedProductMotif}
+              setDetectedProductMotif={setDetectedProductMotif}
+              detectedTalentOutfit={detectedTalentOutfit}
+              setDetectedTalentOutfit={setDetectedTalentOutfit}
+              detectedRoomLocation={detectedRoomLocation}
+              setDetectedRoomLocation={setDetectedRoomLocation}
+              smallLabelRiskDetected={smallLabelRiskDetected}
+            />
 
             {/* Bottom Submit Action */}
             <div className="pt-4 border-t border-[#1c273e] flex flex-col sm:flex-row items-center justify-between gap-3">

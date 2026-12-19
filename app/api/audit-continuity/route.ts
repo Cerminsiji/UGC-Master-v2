@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Type } from '@google/genai';
-import type { ReferenceRole, VisualContinuityBible } from '@/types';
+import { ThinkingLevel, Type } from '@google/genai';
+import type {
+  AiTextOverlayMode,
+  ReferenceRole,
+  VideoGeneratorTarget,
+  VisualContinuityBible,
+} from '@/types';
 import {
   generateWithFallback,
   parseSafeJson,
@@ -8,6 +13,8 @@ import {
   getReferenceRoleLabel,
   selectSceneReferenceIndexes,
   formatReferenceTagsForScene,
+  hasSmallLabelRisk,
+  formatPromptForVideoGenerator,
 } from '@/lib/gemini-ugc';
 import {
   buildConsistencyLockBlock,
@@ -32,6 +39,8 @@ function deterministicContinuityRepair(params: {
   refTotal: number;
   visualBible: Partial<VisualContinuityBible> | null;
   consistencyLockEnabled?: boolean;
+  targetVideoGenerator?: VideoGeneratorTarget;
+  aiTextOverlayMode?: AiTextOverlayMode;
   persona?: string;
 }) {
   const {
@@ -40,9 +49,15 @@ function deterministicContinuityRepair(params: {
     normalizedRoles,
     refTotal,
     visualBible,
-    consistencyLockEnabled = false,
+    consistencyLockEnabled = true,
+    targetVideoGenerator = 'google_flow',
+    aiTextOverlayMode = 'capcut_separate',
     persona,
   } = params;
+  const capcutSeparateOverlay = aiTextOverlayMode !== 'render_in_ai';
+  const isSmallLabelProduct = hasSmallLabelRisk(
+    `${productName} ${visualBible?.exactLabelText || ''} ${visualBible?.productShapeMaterial || ''}`
+  );
   const total = scenes.length;
   const prod = productName || 'Produk';
   const defaultNeg =
@@ -83,32 +98,36 @@ function deterministicContinuityRepair(params: {
       ? buildClipConsistencyPromptSnippet(
           { productName: prod, persona, visualBible: visualBible || undefined },
           idx,
-          total
+          total,
+          {
+            compact: true,
+            capcutSeparateOverlay,
+            smallLabelLock: isSmallLabelProduct,
+          }
         )
       : visualBible?.exactLabelText
-      ? `Visual Lock: exact shape & details (${visualBible.productShapeMaterial || prod}), exact label "${visualBible.exactLabelText}" (${visualBible.packagingColors || 'match reference'}), lighting (${visualBible.environmentLighting || 'consistent single directional light'})`
+      ? `Visual Lock: ${visualBible.productShapeMaterial || prod}; label "${visualBible.exactLabelText}" (${visualBible.packagingColors || 'match reference'})`
       : `Visual Lock: exact label "${prod}"`;
 
     if (!flowPrompt) {
-      flowPrompt = consistencyLockEnabled
-        ? `${refTag} Clip ${idx + 1} (${angle}): ${visual}. ${lockSnippet}. strict physical laws, realistic mass inertia, biomechanical constraint adherence.`
-        : `${refTag} Scene ${idx + 1} (${angle}): ${visual} - ${lockSnippet}${popupText ? ` - On-Screen Pop-up Text Overlay: "${popupText}"` : ''} - strict physical laws, realistic mass inertia, biomechanical constraint adherence, natural indoor smartphone lighting, visible skin texture, 9:16 TikTok UGC style, shot on raw smartphone camera 9:16 vertical 30fps.`;
+      flowPrompt = `${refTag} Clip ${idx + 1} (${angle}): ${visual} | ${lockSnippet} | realistic mass inertia, biomechanical constraint adherence, raw 9:16 phone 30fps`;
     } else {
       if (/\[Image\s+\d+[^\]]*\]/i.test(flowPrompt)) {
         flowPrompt = flowPrompt.replace(/(?:\[Image\s+\d+[^\]]*\]\s*)+/i, `${refTag} `);
       } else {
         flowPrompt = `${refTag} ${flowPrompt}`;
       }
-      if (consistencyLockEnabled) {
-        flowPrompt = flowPrompt
-          .replace(/\s*[-|•]?\s*On-Screen Pop-up Text Overlay:\s*["'][^"']*["']/gi, '')
-          .replace(/\s*[-|•]?\s*Text Overlay:\s*["'][^"']*["']/gi, '')
-          .trim();
-      }
-      if (!/consistency lock|visual lock|exact label/i.test(flowPrompt)) {
-        flowPrompt = `${flowPrompt} - ${lockSnippet}`;
+      if (!/consistency lock|lock product|visual lock|exact label/i.test(flowPrompt)) {
+        flowPrompt = `${flowPrompt} | ${lockSnippet}`;
       }
     }
+
+    flowPrompt = formatPromptForVideoGenerator(flowPrompt, targetVideoGenerator, {
+      aiTextOverlayMode,
+      smallLabelLock: isSmallLabelProduct,
+      popupText,
+      soundEffect: sc.soundEffect,
+    });
 
     const refDesc = referencedImageIndexes
       .map((n: number) => `#${n} (${getReferenceRoleLabel(normalizedRoles[n - 1], true)})`)
@@ -148,9 +167,17 @@ export async function POST(req: NextRequest) {
       persona = '',
       tone = '',
       targetPlatform = 'TikTok Shop',
-      consistencyLockEnabled = false,
+      consistencyLockEnabled = true,
+      targetVideoGenerator = 'google_flow',
+      aiTextOverlayMode = 'capcut_separate',
     } = body || {};
-    const enforceConsistencyLock = consistencyLockEnabled === true;
+    const enforceConsistencyLock = consistencyLockEnabled !== false;
+    const resolvedTargetGenerator: VideoGeneratorTarget =
+      targetVideoGenerator === 'kling' || targetVideoGenerator === 'runway'
+        ? targetVideoGenerator
+        : 'google_flow';
+    const resolvedOverlayMode: AiTextOverlayMode =
+      aiTextOverlayMode === 'render_in_ai' ? 'render_in_ai' : 'capcut_separate';
 
     if (!Array.isArray(scenes) || scenes.length === 0) {
       return NextResponse.json(
@@ -242,6 +269,9 @@ Untuk SETIAP adegan (berurutan 1..${scenes.length}), kembalikan penyempurnaan:
 Jaga jumlah item \`repairs\` TEPAT ${scenes.length} buah sesuai urutan adegan.`;
 
     const config = {
+      thinkingConfig: {
+        thinkingLevel: ThinkingLevel.LOW,
+      },
       responseMimeType: 'application/json',
       responseSchema: {
         type: Type.OBJECT,
@@ -284,7 +314,10 @@ Jaga jumlah item \`repairs\` TEPAT ${scenes.length} buah sesuai urutan adegan.`;
       24000,
       allReferenceImages,
       normalizedRoles,
-      { modelTier: 'lite_first', maxReferenceImages: 0 }
+      {
+        modelTier: 'lite_first',
+        maxReferenceImages: allReferenceImages.length > 0 ? Math.min(4, allReferenceImages.length) : 0,
+      }
     );
 
     const parsed = parseSafeJson<any>(rawText);
@@ -312,6 +345,8 @@ Jaga jumlah item \`repairs\` TEPAT ${scenes.length} buah sesuai urutan adegan.`;
         refTotal,
         visualBible,
         consistencyLockEnabled: enforceConsistencyLock,
+        targetVideoGenerator: resolvedTargetGenerator,
+        aiTextOverlayMode: resolvedOverlayMode,
         persona,
       });
 
@@ -332,6 +367,8 @@ Jaga jumlah item \`repairs\` TEPAT ${scenes.length} buah sesuai urutan adegan.`;
       refTotal,
       visualBible,
       consistencyLockEnabled: enforceConsistencyLock,
+      targetVideoGenerator: resolvedTargetGenerator,
+      aiTextOverlayMode: resolvedOverlayMode,
       persona,
     });
 

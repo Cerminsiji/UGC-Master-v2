@@ -54,7 +54,10 @@ export function analyzeVideoHumanization(probe: any): HumanizationAnalysisReport
   if (av.visual && av.visual.isPlasticZeroGrain) markers.push('Hiper-Smooth Plastic Background (Zero-Grain)');
   if (av.visual && av.visual.hasPulldownDuplicates) markers.push('AI Frame Interpolation / Pulldown Artifacts');
   if (av.visual && av.visual.hasBlendedGhostFrames) markers.push('Frame Alpha-Blend / Ghosting Motion Artifacts');
-  if (av.audio && (av.audio.airCliffDb >= 32.5 || av.audio.highBand17kDb <= -56)) markers.push('Vocoder Audio High-Freq Cliff (>17.5kHz)');
+  if (av.audio && av.audio.highBand17kDb <= -78.0 && av.audio.highBand14kDb <= -68.0) markers.push('Vocoder Audio High-Freq Cliff (>17.5kHz)');
+  if (av.audio && av.audio.noiseFloorDb >= -36.5 && ((av.audio.band8to11kDb ?? -96) >= -48.0 || av.audio.highBand14kDb >= -49.5)) {
+    markers.push('Noise Latar / Hiss Statis Berlebih');
+  }
   if (av.audio && av.audio.hasVocoderCanyon) markers.push('Vocoder Audio Spectral Canyon (8.5-11.5kHz)');
 
   let metadataScore =
@@ -110,7 +113,7 @@ export function analyzeVideoHumanization(probe: any): HumanizationAnalysisReport
     });
   }
 
-  if (av.audio && (!av.audio.audioClean || av.audio.airCliffDb >= 32.0 || av.audio.highBand17kDb <= -55.5)) {
+  if (av.audio && (!av.audio.audioClean || (av.audio.highBand17kDb <= -78.0 && av.audio.highBand14kDb <= -68.0))) {
     suggestions.push({
       id: 's_warmth',
       category: 'warmth',

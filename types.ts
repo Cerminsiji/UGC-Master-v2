@@ -1,4 +1,6 @@
 export type ReferenceRole = 'product' | 'detail' | 'talent' | 'environment' | 'style';
+export type VideoGeneratorTarget = 'google_flow' | 'kling' | 'runway';
+export type AiTextOverlayMode = 'capcut_separate' | 'render_in_ai';
 
 export interface VisualContinuityBible {
   packagingColors: string;
@@ -176,6 +178,8 @@ export interface StoryboardProject {
   caption?: string; // Auto caption & hashtags (max 150 chars)
   physicsConsistencyCheck?: boolean;
   consistencyLockEnabled?: boolean;
+  targetVideoGenerator?: VideoGeneratorTarget;
+  aiTextOverlayMode?: AiTextOverlayMode;
   scenes: Scene[];
   hookVariants?: HookVariant[];
   shotList?: ShotItem[];
@@ -215,6 +219,8 @@ export interface AIGenerateParams {
   language: 'id' | 'en';
   physicsConsistencyCheck?: boolean;
   consistencyLockEnabled?: boolean;
+  targetVideoGenerator?: VideoGeneratorTarget;
+  aiTextOverlayMode?: AiTextOverlayMode;
 }
 
 export interface AutoDetectResult {

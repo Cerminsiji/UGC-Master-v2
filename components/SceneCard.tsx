@@ -38,7 +38,11 @@ import {
   getReferenceRoleLabel,
   formatPromptWithConsistencyLock,
   CONSISTENCY_LOCK_NEGATIVE_TOKENS,
+  evaluateVoPacing,
+  hasSmallLabelRisk,
+  VIDEO_GENERATOR_TARGETS,
 } from '../lib/ugc-client-helpers';
+import type { AiTextOverlayMode, VideoGeneratorTarget } from '../types';
 import {
   CAMERA_ANGLE_PRESETS,
   SFX_PRESETS,
@@ -59,6 +63,8 @@ export interface SceneCardProps {
   referenceRoles?: ReferenceRole[];
   visualBible?: VisualContinuityBible;
   consistencyLockEnabled?: boolean;
+  targetVideoGenerator?: VideoGeneratorTarget;
+  aiTextOverlayMode?: AiTextOverlayMode;
   onUpdate: (updatedScene: Scene) => void;
   onMoveUp: () => void;
   onMoveDown: () => void;
@@ -87,7 +93,9 @@ export const SceneCard: React.FC<SceneCardProps> = ({
   referenceImages = [],
   referenceRoles = [],
   visualBible,
-  consistencyLockEnabled = false,
+  consistencyLockEnabled = true,
+  targetVideoGenerator = 'google_flow',
+  aiTextOverlayMode = 'capcut_separate',
   onUpdate,
   onMoveUp,
   onMoveDown,
@@ -128,12 +136,14 @@ export const SceneCard: React.FC<SceneCardProps> = ({
     handleChange('duration', newDuration);
   };
 
-  // Dialog Speech Pacing Calculator (Standard Indo speech ~2.5 - 3 words per second)
-  const dialogWords = (scene.dialogVO || '').trim().split(/\s+/).filter(Boolean);
-  const wordCount = dialogWords.length;
-  const currentDuration = Number(scene.duration) || 3;
-  const estimatedSeconds = wordCount > 0 ? (wordCount / 2.7).toFixed(1) : '0';
-  const isTooFast = wordCount > 0 && wordCount / currentDuration > 3.8;
+  // Dialog Speech Pacing Calculator (Indonesian natural speech ~2.0 - 2.8 words/sec)
+  const voPacing = evaluateVoPacing(scene.dialogVO, scene.duration);
+  const wordCount = voPacing.wordCount;
+  const smallLabelRisk = hasSmallLabelRisk(
+    `${productName} ${visualBible?.exactLabelText || ''} ${visualBible?.productShapeMaterial || ''}`
+  );
+  const targetMeta =
+    VIDEO_GENERATOR_TARGETS.find((t) => t.id === targetVideoGenerator) || VIDEO_GENERATOR_TARGETS[0];
 
   // Anti-Shadowban & Affiliate Compliance Scanner
   const complianceScan = scanTextCompliance(
@@ -598,17 +608,30 @@ export const SceneCard: React.FC<SceneCardProps> = ({
 
             {/* Smart Voiceover Pacing Indicator */}
             {wordCount > 0 && (
-              <div className="flex items-center gap-1.5 text-[10px]">
-                <span className="text-slate-400 font-mono">{wordCount} kata</span>
+              <div className="flex items-center gap-1.5 text-[10px] flex-wrap">
+                <span className="text-slate-400 font-mono">
+                  {wordCount}/{voPacing.maxIdealWords} kata
+                </span>
                 <span>•</span>
                 <span
+                  title={voPacing.hint}
                   className={`font-semibold px-2 py-0.5 rounded-full border ${
-                    isTooFast
+                    voPacing.status === 'too_fast'
                       ? 'bg-red-950/80 text-red-300 border-red-700/50'
+                      : voPacing.status === 'fast'
+                      ? 'bg-amber-950/80 text-amber-200 border-amber-700/50'
+                      : voPacing.status === 'slow'
+                      ? 'bg-sky-950/80 text-sky-200 border-sky-700/50'
                       : 'bg-emerald-950/80 text-emerald-300 border-emerald-700/50'
                   }`}
                 >
-                  {isTooFast ? '⚠️ Terlalu Cepat untuk Durasi Ini' : '✅ Pacing Natural (~' + estimatedSeconds + 's)'}
+                  {voPacing.status === 'too_fast'
+                    ? `⚠️ ${voPacing.label} • Saran ~${voPacing.recommendedDurationSec}s`
+                    : voPacing.status === 'fast'
+                    ? `⚡ ${voPacing.label}`
+                    : voPacing.status === 'slow'
+                    ? `⏳ ${voPacing.label}`
+                    : `✅ ${voPacing.label}`}
                 </span>
               </div>
             )}
@@ -860,16 +883,29 @@ export const SceneCard: React.FC<SceneCardProps> = ({
                 </div>
                 <div>
                   <span className="text-[11px] font-bold text-cyan-300 flex items-center gap-1.5 flex-wrap">
-                    <span>Google Flow Video UGC</span>
-                    <span className="text-[9px] bg-cyan-950 text-cyan-300 border border-cyan-800/60 px-1.5 py-0.2 rounded font-mono font-medium">
+                    <span>AI Video Prompt ({targetMeta.shortLabel})</span>
+                    <span className="text-[9px] bg-cyan-950 text-cyan-300 border border-cyan-800/60 px-1.5 py-0.5 rounded font-mono font-medium">
                       {referenceImages.length > 0
-                        ? `${referenceImages.length} Referensi Image Terhubung`
+                        ? `${Math.min(4, referenceImages.length)} Ref Terkunci`
                         : 'Mengikuti Referensi Image'}
                     </span>
                     {consistencyLockEnabled === true && (
-                      <span className="inline-flex items-center gap-1 text-[9px] bg-emerald-950/80 text-emerald-300 border border-emerald-700/60 px-1.5 py-0.2 rounded font-semibold">
+                      <span className="inline-flex items-center gap-1 text-[9px] bg-emerald-950/80 text-emerald-300 border border-emerald-700/60 px-1.5 py-0.5 rounded font-semibold">
                         <Lock className="w-2.5 h-2.5" />
                         <span>Consistency Lock</span>
+                      </span>
+                    )}
+                    {aiTextOverlayMode === 'capcut_separate' && (
+                      <span className="text-[9px] bg-indigo-950/80 text-indigo-200 border border-indigo-700/50 px-1.5 py-0.5 rounded font-medium">
+                        Teks di CapCut
+                      </span>
+                    )}
+                    {smallLabelRisk && (
+                      <span
+                        title="Produk terdeteksi punya label kecil: jaga produk tegak stabil menghadap kamera tanpa putaran cepat agar teks tidak morphing."
+                        className="text-[9px] bg-amber-950/80 text-amber-200 border border-amber-700/60 px-1.5 py-0.5 rounded font-semibold"
+                      >
+                        Anti-Morph Label
                       </span>
                     )}
                   </span>

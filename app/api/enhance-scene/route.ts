@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Type } from '@google/genai';
-import type { ReferenceRole, VisualContinuityBible } from '@/types';
+import { ThinkingLevel, Type } from '@google/genai';
+import type {
+  AiTextOverlayMode,
+  ReferenceRole,
+  VideoGeneratorTarget,
+  VisualContinuityBible,
+} from '@/types';
 import {
   generateWithFallback,
   parseSafeJson,
@@ -9,6 +14,8 @@ import {
   getReferenceRoleLabel,
   selectSceneReferenceIndexes,
   formatReferenceTagsForScene,
+  hasSmallLabelRisk,
+  formatPromptForVideoGenerator,
 } from '@/lib/gemini-ugc';
 import {
   buildConsistencyLockBlock,
@@ -50,12 +57,21 @@ async function handleEnhanceSceneRequest(body: any) {
       targetPlatform = '',
       targetAudience = '',
       physicsConsistencyCheck = true,
-      consistencyLockEnabled = false,
+      consistencyLockEnabled = true,
+      targetVideoGenerator = 'google_flow',
+      aiTextOverlayMode = 'capcut_separate',
       referenceImages: rawReferenceImages = [],
       referenceRoles: rawReferenceRoles = [],
       visualBible: rawVisualBible = null,
     } = body || {};
-    const enforceConsistencyLock = consistencyLockEnabled === true;
+    const enforceConsistencyLock = consistencyLockEnabled !== false;
+    const resolvedTargetGenerator: VideoGeneratorTarget =
+      targetVideoGenerator === 'kling' || targetVideoGenerator === 'runway'
+        ? targetVideoGenerator
+        : 'google_flow';
+    const resolvedOverlayMode: AiTextOverlayMode =
+      aiTextOverlayMode === 'render_in_ai' ? 'render_in_ai' : 'capcut_separate';
+    const capcutSeparateOverlay = resolvedOverlayMode === 'capcut_separate';
 
     const allReferenceImages: string[] = Array.isArray(rawReferenceImages)
       ? rawReferenceImages.filter((x: unknown) => typeof x === 'string' && x.trim().length > 0)
@@ -212,6 +228,9 @@ Data awal adegan yang akan dipoles (${scenePositionLabel}):
 Tulis ulang adegan ini dalam format JSON yang ditingkatkan dan menyatu kuat dengan konteks seluruh storyboard serta visualBible.`;
 
     const config = {
+      thinkingConfig: {
+        thinkingLevel: ThinkingLevel.LOW,
+      },
       responseMimeType: 'application/json',
       responseSchema: {
         type: Type.OBJECT,
@@ -267,17 +286,20 @@ Tulis ulang adegan ini dalam format JSON yang ditingkatkan dan menyatu kuat deng
       22000,
       allReferenceImages,
       normalizedRoles,
-      { modelTier: 'lite_first', maxReferenceImages: visualBible ? 0 : 1 }
+      {
+        modelTier: 'lite_first',
+        maxReferenceImages: allReferenceImages.length > 0 ? Math.min(4, allReferenceImages.length) : 0,
+      }
     );
     const parsedScene = parseSafeJson<any>(rawText);
 
+    const isSmallLabelProduct = hasSmallLabelRisk(
+      `${productName} ${visualBible?.exactLabelText || ''} ${visualBible?.productShapeMaterial || ''} ${productDescription}`
+    );
+
     const physicsTokens = enforcePhysics
-      ? enforceConsistencyLock
-        ? 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid-contact gravity without clipping, sealed container intact during operation, consistent indoor smartphone lighting with matching cast shadows, visible natural skin pores and fabric texture, shot on raw smartphone camera 9:16 vertical 30fps, zero floaty artifacts, zero morphing'
-        : 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid-contact gravity without clipping, sealed container intact during operation, consistent indoor smartphone lighting with matching cast shadows, visible natural skin pores and fabric texture, 9:16 TikTok UGC style, shot on raw smartphone camera 9:16 vertical 30fps, zero floaty artifacts, zero morphing'
-      : enforceConsistencyLock
-      ? 'natural product showcase, consistent indoor smartphone lighting, visible natural skin texture, shot on raw smartphone camera 9:16 vertical 30fps'
-      : '9:16 TikTok UGC style, natural product showcase, consistent indoor smartphone lighting, visible natural skin texture, shot on raw smartphone camera 9:16 vertical 30fps';
+      ? 'realistic mass inertia, biomechanical constraint adherence, solid-contact grip, natural window light, raw 9:16 phone 30fps, zero morphing'
+      : 'natural indoor light, raw 9:16 phone 30fps';
 
     const resolveSceneRefIndexes = (rawArr: any, angleStr: string): number[] => {
       const cleaned = Array.isArray(rawArr)
@@ -308,19 +330,29 @@ Tulis ulang adegan ini dalam format JSON yang ditingkatkan dan menyatu kuat deng
       const refTag = formatReferenceTagsForScene(refIndexes, normalizedRoles, productName || 'Produk');
       const clipIndex = resolvedIndex >= 0 ? resolvedIndex : Math.max(0, (Number(scene.order) || 1) - 1);
       const lockSnippet = enforceConsistencyLock
-        ? ` - ${buildClipConsistencyPromptSnippet(
+        ? buildClipConsistencyPromptSnippet(
             { productName: productName || 'Produk', persona, visualBible: visualBible || undefined },
             clipIndex,
-            totalCount
-          )}`
+            totalCount,
+            {
+              compact: true,
+              capcutSeparateOverlay,
+              smallLabelLock: isSmallLabelProduct,
+            }
+          )
         : visualBible
-        ? ` - Visual Lock: exact shape & details (${visualBible.productShapeMaterial || productName}), exact label "${visualBible.exactLabelText || productName}" (${visualBible.packagingColors || 'match reference'})`
+        ? `Visual Lock: ${visualBible.productShapeMaterial || productName}; label "${visualBible.exactLabelText || productName}" (${visualBible.packagingColors || 'match reference'})`
         : '';
-      const flowPrompt = enforceConsistencyLock
-        ? `${refTag} Clip ${clipIndex + 1} (${angle}): ${parsedScene.visualAction}${lockSnippet} - ${physicsTokens}.`
-        : `${refTag} Scene ${
-            clipIndex + 1
-          } (${angle}): ${parsedScene.visualAction}${lockSnippet} - On-Screen Pop-up Text Overlay: "${popupText}" - Follow reference image packaging, ${physicsTokens}.`;
+      const flowPrompt = formatPromptForVideoGenerator(
+        `${refTag} Clip ${clipIndex + 1} (${angle}): ${parsedScene.visualAction}${lockSnippet ? ` | ${lockSnippet}` : ''} | ${physicsTokens}`,
+        resolvedTargetGenerator,
+        {
+          aiTextOverlayMode: resolvedOverlayMode,
+          smallLabelLock: isSmallLabelProduct,
+          popupText,
+          soundEffect: parsedScene.soundEffect || scene.soundEffect,
+        }
+      );
 
       const refDesc = refIndexes
         .map((n: number) => `#${n} (${getReferenceRoleLabel(normalizedRoles[n - 1], true)})`)
@@ -440,13 +472,18 @@ Tulis ulang adegan ini dalam format JSON yang ditingkatkan dan menyatu kuat deng
     const fallbackRefTag = formatReferenceTagsForScene(fallbackRefIndexes, normalizedRoles, productName || 'Produk');
     const fallbackClipIdx = resolvedIndex >= 0 ? resolvedIndex : Math.max(0, (Number(scene.order) || 1) - 1);
     const fallbackLock = enforceConsistencyLock
-      ? ` - ${buildClipConsistencyPromptSnippet(
+      ? buildClipConsistencyPromptSnippet(
           { productName: productName || 'Produk', persona, visualBible: visualBible || undefined },
           fallbackClipIdx,
-          totalCount
-        )}`
+          totalCount,
+          {
+            compact: true,
+            capcutSeparateOverlay,
+            smallLabelLock: isSmallLabelProduct,
+          }
+        )
       : visualBible?.exactLabelText
-      ? ` - Visual Lock: exact label "${visualBible.exactLabelText}" (${visualBible.packagingColors || 'match reference'})`
+      ? `Visual Lock: label "${visualBible.exactLabelText}" (${visualBible.packagingColors || 'match reference'})`
       : '';
     const fallbackTransition =
       scene.transitionBridge ||
@@ -458,11 +495,16 @@ Tulis ulang adegan ini dalam format JSON yang ditingkatkan dan menyatu kuat deng
       visualBible?.negativePromptGlobal ||
       CONSISTENCY_LOCK_NEGATIVE_TOKENS;
 
-    const fallbackFlowPrompt = enforceConsistencyLock
-      ? `${fallbackRefTag} Clip ${fallbackClipIdx + 1} (${chosenAngle}): ${enhancedVisual}${fallbackLock} - ${physicsTokens}.`
-      : `${fallbackRefTag} Scene ${
-          fallbackClipIdx + 1
-        } (${chosenAngle}): ${enhancedVisual}${fallbackLock} - On-Screen Pop-up Text Overlay: "${fallbackPopup}" - Follow reference image packaging, ${physicsTokens}.`;
+    const fallbackFlowPrompt = formatPromptForVideoGenerator(
+      `${fallbackRefTag} Clip ${fallbackClipIdx + 1} (${chosenAngle}): ${enhancedVisual}${fallbackLock ? ` | ${fallbackLock}` : ''} | ${physicsTokens}`,
+      resolvedTargetGenerator,
+      {
+        aiTextOverlayMode: resolvedOverlayMode,
+        smallLabelLock: isSmallLabelProduct,
+        popupText: fallbackPopup,
+        soundEffect: chosenSfx,
+      }
+    );
     const fallbackRefDesc = fallbackRefIndexes
       .map((n: number) => `#${n} (${getReferenceRoleLabel(normalizedRoles[n - 1], true)})`)
       .join(', ');

@@ -2398,3 +2398,244 @@ export function heuristicAutoDetect(rawInputCombined: string, inputUrl = '', _in
     detectionSummary: `Berhasil mendeteksi produk "${detectedName}"${detectedBrand ? ` (${detectedBrand})` : ''}${detectedPrice ? ` seharga ${detectedPrice}` : ''} untuk platform ${detectedPlatform} kategori ${detectedCat}.`,
   };
 }
+
+export type VoPacingStatus = 'ideal' | 'fast' | 'too_fast' | 'slow' | 'empty';
+
+export interface VoPacingEvaluation {
+  status: VoPacingStatus;
+  wordCount: number;
+  durationSec: number;
+  wordsPerSec: number;
+  recommendedDurationSec: number;
+  maxIdealWords: number;
+  label: string;
+  hint: string;
+}
+
+export function evaluateVoPacing(dialogVO: string | undefined, durationSec: number | undefined): VoPacingEvaluation {
+  const safeDuration = Math.max(1, Number(durationSec) || 5);
+  const cleaned = String(dialogVO || '')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/[^\p{L}\p{N}\s'-]/gu, ' ')
+    .trim();
+  const words = cleaned ? cleaned.split(/\s+/).filter(Boolean) : [];
+  const wordCount = words.length;
+  const wordsPerSec = Number((wordCount / safeDuration).toFixed(1));
+  const maxIdealWords = Math.max(3, Math.round(safeDuration * 2.8));
+  const recommendedDurationSec = Math.max(3, Math.ceil(wordCount / 2.5));
+
+  if (wordCount === 0) {
+    return {
+      status: 'empty',
+      wordCount: 0,
+      durationSec: safeDuration,
+      wordsPerSec: 0,
+      recommendedDurationSec: safeDuration,
+      maxIdealWords,
+      label: 'Tanpa VO',
+      hint: 'Tambahkan dialog VO atau gunakan klip B-roll visual/ASMR.',
+    };
+  }
+  if (wordsPerSec > 3.3) {
+    return {
+      status: 'too_fast',
+      wordCount,
+      durationSec: safeDuration,
+      wordsPerSec,
+      recommendedDurationSec,
+      maxIdealWords,
+      label: `Terlalu Cepat (${wordsPerSec} k/dtk)`,
+      hint: `Potong ke ≤${maxIdealWords} kata atau naikkan durasi ke ~${recommendedDurationSec}s agar artikulasi & lip-sync natural.`,
+    };
+  }
+  if (wordsPerSec > 2.8) {
+    return {
+      status: 'fast',
+      wordCount,
+      durationSec: safeDuration,
+      wordsPerSec,
+      recommendedDurationSec,
+      maxIdealWords,
+      label: `Agak Cepat (${wordsPerSec} k/dtk)`,
+      hint: `Idealnya ≤${maxIdealWords} kata untuk ${safeDuration}s supaya jeda napas lebih natural.`,
+    };
+  }
+  if (wordsPerSec < 1.3 && safeDuration >= 4 && wordCount < 5) {
+    return {
+      status: 'slow',
+      wordCount,
+      durationSec: safeDuration,
+      wordsPerSec,
+      recommendedDurationSec: Math.max(2, Math.ceil(wordCount / 2.2)),
+      maxIdealWords,
+      label: `Longgar (${wordsPerSec} k/dtk)`,
+      hint: 'Cocok untuk jeda visual/ASMR. Jika full talking-head, boleh tambah kalimat atau pendekkan durasi.',
+    };
+  }
+  return {
+    status: 'ideal',
+    wordCount,
+    durationSec: safeDuration,
+    wordsPerSec,
+    recommendedDurationSec: safeDuration,
+    maxIdealWords,
+    label: `Ideal (${wordsPerSec} k/dtk)`,
+    hint: `Ritme bicara natural untuk durasi ${safeDuration}s (${wordCount}/${maxIdealWords} kata).`,
+  };
+}
+
+const SMALL_LABEL_RISK_REGEX =
+  /\b(botol|bottle|kapsul|capsule|herbal|vitamin|suplemen|supplement|serum|ampoule|essence|toner|dropper|pipet|sachet|tube|jar|pot\s*krim|obat|tablets?|tablet|pil|mg|ml|mcg|pcs|isi\s*\d+|bpom|halal|label|kemasan\s*kecil|skincare|krim|cream|salep|minyak\s*telon|parfum|roll[\s-]*on)\b/i;
+
+export function hasSmallLabelRisk(text: string | undefined): boolean {
+  const s = String(text || '').trim();
+  if (!s) return false;
+  return SMALL_LABEL_RISK_REGEX.test(s) || (s.split(/\s+/).length >= 5 && /[0-9]/.test(s));
+}
+
+export function getPriorityReferenceIndexes(
+  referenceImages: string[],
+  referenceRoles: ReferenceRole[] | undefined,
+  maxCount: number
+): number[] {
+  if (maxCount <= 0 || !Array.isArray(referenceImages) || referenceImages.length === 0) {
+    return [];
+  }
+  const allEntries = referenceImages.slice(0, 6).map((_, idx) => ({
+    originalIndex: idx,
+    role: referenceRoles?.[idx] || (idx === 0 ? 'product' : 'detail'),
+  }));
+  if (allEntries.length <= maxCount) {
+    return allEntries.map((e) => e.originalIndex);
+  }
+  const picked = new Set<number>();
+  const rolePriority: ReferenceRole[] = ['product', 'detail', 'talent', 'environment', 'style'];
+  for (const targetRole of rolePriority) {
+    if (picked.size >= maxCount) break;
+    const match = allEntries.find((e) => e.role === targetRole && !picked.has(e.originalIndex));
+    if (match) picked.add(match.originalIndex);
+  }
+  for (const entry of allEntries) {
+    if (picked.size >= maxCount) break;
+    picked.add(entry.originalIndex);
+  }
+  return allEntries.filter((e) => picked.has(e.originalIndex)).map((e) => e.originalIndex);
+}
+
+export const VIDEO_GENERATOR_TARGETS = [
+  {
+    id: 'google_flow' as const,
+    label: 'Google Flow / Veo',
+    shortLabel: 'Flow / Veo',
+    maxChars: 1350,
+    badge: 'Default',
+    description: 'Format naratif natural + referensi gambar + suara/SFX halus.',
+  },
+  {
+    id: 'kling' as const,
+    label: 'Kling AI',
+    shortLabel: 'Kling',
+    maxChars: 1050,
+    badge: 'Ringkas',
+    description: 'Kalimat aksi padat, subjek utama di depan, tanpa blok repetitif.',
+  },
+  {
+    id: 'runway' as const,
+    label: 'Runway Gen-3/4',
+    shortLabel: 'Runway',
+    maxChars: 920,
+    badge: 'Ultra-Padat',
+    description: 'Fokus gerakan kamera + subjek + pencahayaan, super hemat karakter.',
+  },
+] as const;
+
+export function formatPromptForVideoGenerator(
+  rawPrompt: string,
+  target: 'google_flow' | 'kling' | 'runway' = 'google_flow',
+  options?: {
+    aiTextOverlayMode?: 'capcut_separate' | 'render_in_ai';
+    smallLabelLock?: boolean;
+    popupText?: string;
+    soundEffect?: string;
+  }
+): string {
+  const capcutSeparate = options?.aiTextOverlayMode !== 'render_in_ai';
+  const smallLabelLock = options?.smallLabelLock === true;
+  const maxChars =
+    target === 'runway' ? 920 : target === 'kling' ? 1050 : 1350;
+
+  let text = String(rawPrompt || '').replace(/\s+/g, ' ').trim();
+
+  // Strip accidental CapCut popup/text-overlay directives when CapCut separate mode is active
+  if (capcutSeparate) {
+    text = text
+      .replace(/Overlay text\s*["“”'][^"“”']*["“”']\.?/gi, '')
+      .replace(/On-screen text\s*[:=-]?\s*["“”'][^"“”']*["“”']\.?/gi, '')
+      .replace(/popup text\s*[:=-]?\s*["“”'][^"“”']*["“”']\.?/gi, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  }
+
+  // Deduplicate repeated segments split by "|"
+  const segments = text
+    .split(/\s*\|\s*/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const seen = new Set<string>();
+  const deduped: string[] = [];
+  for (const seg of segments) {
+    const key = seg.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 64);
+    if (key && seen.has(key)) continue;
+    if (key) seen.add(key);
+    deduped.push(seg);
+  }
+  text = deduped.join(' | ');
+
+  if (smallLabelLock && !/small-label lock|label morph|stationary/i.test(text)) {
+    const labelCue =
+      target === 'runway'
+        ? 'Camera locked steady, product facing lens upright with zero tilt/spin to keep label crisp.'
+        : 'SMALL-LABEL ANTI-MORPH: hold product upright facing camera steadily, minimal hand shift, no fast rotation or whip-pan across text.';
+    text = `${text} | ${labelCue}`;
+  }
+
+  if (capcutSeparate && !/no on-screen text|zero ai-generated overlay text|no captions/i.test(text)) {
+    text = `${text} | No on-screen text, captions, stickers, or UI overlays (added later in CapCut).`;
+  } else if (!capcutSeparate && options?.popupText && !text.includes(options.popupText.slice(0, 12))) {
+    const safePopup = options.popupText.replace(/["\n\r]/g, '').slice(0, 60);
+    if (safePopup) {
+      text = `${text} | Render clean static on-screen text "${safePopup}".`;
+    }
+  }
+
+  if (target === 'kling') {
+    text = text
+      .replace(/Follow the exact reference image(?:s)? as ground truth\.?/gi, 'Match reference image exactly.')
+      .replace(/Direct seamless continuation from final frame of Clip/gi, 'Continue from last frame of Clip')
+      .replace(/realistic 9:16 vertical raw smartphone camera 30fps/gi, '9:16 raw phone video 30fps')
+      .replace(/\s*\|\s*/g, '. ')
+      .replace(/\.{2,}/g, '.');
+  } else if (target === 'runway') {
+    text = text
+      .replace(/Follow the exact reference image(?:s)? as ground truth\.?/gi, 'Match reference exactly.')
+      .replace(/Direct seamless continuation from final frame of Clip/gi, 'Continue Clip')
+      .replace(/realistic 9:16 vertical raw smartphone camera 30fps/gi, '9:16 handheld phone')
+      .replace(/Consistency Lock:\s*/gi, 'Product: ')
+      .replace(/Talent Lock:\s*/gi, 'Subject: ')
+      .replace(/Environment & Camera Lock:\s*/gi, 'Scene: ')
+      .replace(/\s*\|\s*/g, '. ')
+      .replace(/\.{2,}/g, '.');
+  }
+
+  if (text.length > maxChars) {
+    // Trim politely on sentence/pipe boundary so we don't chop mid-word
+    const slice = text.slice(0, maxChars - 3);
+    const lastBreak = Math.max(slice.lastIndexOf(' | '), slice.lastIndexOf('. '));
+    text = (lastBreak > maxChars * 0.65 ? slice.slice(0, lastBreak) : slice).trim();
+    if (!/[.!?]$/.test(text)) text += '.';
+  }
+
+  return text.trim();
+}
+

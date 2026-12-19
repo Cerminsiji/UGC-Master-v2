@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ThinkingLevel, Type } from '@google/genai';
-import type { CreativeDirection, ReferenceRole, VisualContinuityBible } from '@/types';
+import type {
+  AiTextOverlayMode,
+  CreativeDirection,
+  ReferenceRole,
+  VideoGeneratorTarget,
+  VisualContinuityBible,
+} from '@/types';
 import {
   generateWithFallbackDetailed,
   parseSafeJson,
@@ -20,9 +26,10 @@ import {
   formatReferenceTagsForScene,
   resolveAdaptiveCreativeMetrics,
   getGeminiQuotaSummary,
+  hasSmallLabelRisk,
+  formatPromptForVideoGenerator,
 } from '@/lib/gemini-ugc';
 import {
-  buildConsistencyLockBlock,
   buildClipConsistencyPromptSnippet,
   CONSISTENCY_LOCK_NEGATIVE_TOKENS,
   CONSISTENCY_LOCK_PROMPT_RULES_EN,
@@ -59,10 +66,20 @@ async function handleGenerateStoryboardRequest(body: any) {
       targetSceneCount = 0,
       language = 'id',
       physicsConsistencyCheck = true,
-      consistencyLockEnabled = false,
+      consistencyLockEnabled = true,
+      targetVideoGenerator = 'google_flow',
+      aiTextOverlayMode = 'capcut_separate',
     } = body || {};
     const enforcePhysicsCheck = physicsConsistencyCheck !== false;
-    const enforceConsistencyLock = consistencyLockEnabled === true;
+    const enforceConsistencyLock = consistencyLockEnabled !== false;
+    const resolvedTargetGenerator: VideoGeneratorTarget =
+      targetVideoGenerator === 'kling' || targetVideoGenerator === 'runway' ? targetVideoGenerator : 'google_flow';
+    const resolvedOverlayMode: AiTextOverlayMode =
+      aiTextOverlayMode === 'render_in_ai' ? 'render_in_ai' : 'capcut_separate';
+    const capcutSeparateOverlay = resolvedOverlayMode === 'capcut_separate';
+    const isSmallLabelProduct = hasSmallLabelRisk(
+      `${productName} ${inputExactLabelText} ${inputProductShapeMaterial} ${productDescription}`
+    );
     const isAdaptiveMode = autoCreativeMode !== false;
 
     const allReferenceImages: string[] = Array.isArray(rawReferenceImages) && rawReferenceImages.length > 0
@@ -185,60 +202,49 @@ ${isAdaptiveMode ? 'Karena Mode Kreatif Adaptif aktif, kamu BEBAS memilih dan me
 - Tidak harus menyebut warna keranjang tertentu (seperti keranjang oren atau keranjang kuning) agar konten tetap universal untuk berbagai platform, kecuali pengguna memintanya secara eksplisit di brief.`;
 
     const tiktokUgcStyleDirective = !enforceConsistencyLock
-      ? `\n=== GAYA KONTEN UTAMA: 9:16 TIKTOK UGC STYLE (VIRAL FYP CREATOR) ===
-- Format utama adalah **UGC TikTok Style**: gaya kreator vertikal 9:16 yang ekspresif, spontan, otentik seperti direkam langsung dengan kamera HP (raw handheld TikTok creator vibe), pacing lincah (fast-cut / dynamic multi-angle), dan dialog Indonesia yang relatable.
-- Tonjolkan elemen khas TikTok UGC: hook visual & VO 2-3 detik pertama yang langsung memancing rasa penasaran, perpindahan sudut kamera yang hidup (POV handheld, 0.5x Ultra-Wide, Macro tekstur/detail, OTS, Selfie Curhat), teks pop-up punchy (\`popupText\`) di layar, dan CTA keranjang di bawah yang natural.
-- WAJIB sertakan frasa **"9:16 TikTok UGC style"** dan **"On-Screen Pop-up Text Overlay: \\"<isi popupText>\\""** pada setiap \`googleFlowPrompt\`, sambil tetap menjaga kesesuaian bentuk fisik, warna, motif, dan label produk dengan gambar referensi (Visual Lock).`
+      ? `\n=== GAYA KONTEN UTAMA: 9:16 TIKTOK UGC STYLE ===
+- Raw handheld smartphone 9:16, pacing lincah, hook 2-3 detik pertama, dan CTA keranjang natural.
+- ${capcutSeparateOverlay ? 'Pisahkan popupText untuk editing CapCut; JANGAN masukkan instruksi overlay text ke googleFlowPrompt.' : 'Sertakan "On-Screen Pop-up Text Overlay: \\"<isi popupText>\\"" secara ringkas dan statis pada googleFlowPrompt.'}`
       : '';
 
     const physicalLawsAndLightingMandate = enforcePhysicsCheck
-      ? `
-=== PHYSICS CONSISTENCY CHECK MODULE (ANTI-FLOATY MOTION & AUTHENTIC PHYSICS) ===
-Semua visualAction dan googleFlowPrompt WAJIB mematuhi hukum fisika nyata agar hasil render AI video terlihat seperti rekaman kamera HP asli (anti-deteksi AI):
-1. REALISTIC MASS INERTIA: Produk "${productName}" memiliki bobot, inersia, dan gravitasi nyata (tidak melayang/zero-G).
-2. BIOMECHANICAL CONSTRAINT ADHERENCE: Tangan & 5 jari anatomis wajar, genggaman kokoh dengan solid contact tanpa clipping atau morphing.
-3. SINGLE-SOURCE NATURAL LIGHTING & 30FPS SMARTPHONE REALISM: Pencahayaan ruangan searah tunggal konsisten (window/softbox light dengan bayangan jatuh serasi), tekstur kulit & kain alami (visible skin pores, zero porcelain airbrush glow, 9:16 TikTok UGC style raw smartphone 24mm 30fps). Wadah/blender/botol tertutup rapat saat beroperasi.
-4. Sertakan frasa eksplisit "realistic mass inertia" dan "biomechanical constraint adherence" pada setiap googleFlowPrompt.`
-      : `
-=== PANDUAN VISUAL STANDAR ===
-Jaga agar setiap visualAction dan googleFlowPrompt tetap konsisten dengan pencahayaan tunggal natural, komposisi rapi, 9:16 TikTok UGC style, dan referensi gambar produk 9:16 30fps.`;
+      ? `\n=== PHYSICS & PACING GUARDRAILS ===
+- Hukum fisika nyata: bobot/inersia asli ("realistic mass inertia"), 5 jari kokoh tanpa clipping ("biomechanical constraint adherence"), pencahayaan ruangan tunggal konsisten, pori-pori kulit natural (raw smartphone 30fps).
+- Ritme VO Indonesia WAJIB nyaman: 2.0-2.8 kata per detik durasi klip (contoh klip 4s = max 11 kata) agar artikulasi & lip-sync tidak terburu-buru.${
+          isSmallLabelProduct
+            ? '\n- SMALL-LABEL ANTI-MORPHING AKTIF: Produk terdeteksi punya kemasan/label kecil berteks. Tahan produk tegak menghadap lensa secara stabil, hindari putaran cepat, tilt ekstrem, atau pan kencang di atas teks label.'
+            : ''
+        }`
+      : `\n=== PANDUAN VISUAL & VO STANDAR ===
+- Pencahayaan natural tunggal 9:16 30fps, komposisi rapi, dan ritme VO ideal 2.0-2.8 kata/detik.${
+          isSmallLabelProduct ? ' Tahan produk kemasan kecil stabil menghadap kamera agar teks label tidak morphing.' : ''
+        }`;
 
     const consistencyLockBlockText = enforceConsistencyLock
-      ? `\n${buildConsistencyLockBlock({
-          productName,
-          brandName,
-          persona,
-          productMotif: inputProductMotif,
-          packagingColors: inputPackagingColors,
-          productShapeMaterial: inputProductShapeMaterial,
-          exactLabelText: inputExactLabelText,
-          talentOutfit: inputTalentOutfit,
-          roomLocation: inputRoomLocation,
-          isHandsOnly,
-        })}\n\n${CONSISTENCY_LOCK_PROMPT_RULES_EN}\n`
-      : '';
+      ? `\n${CONSISTENCY_LOCK_PROMPT_RULES_EN}
+- Target Generator Format: ${resolvedTargetGenerator.toUpperCase()} (jaga \`googleFlowPrompt\` padat, fokus aksi + kamera + lock inti, tanpa kalimat berulang).
+- Text Overlay Mode: ${
+          capcutSeparateOverlay
+            ? 'CAPCUT_SEPARATE (WAJIB isi `popupText` untuk CapCut, TETAPI DILARANG menyuruh AI video merender caption/teks/tombol/UI di dalam `googleFlowPrompt`).'
+            : 'RENDER_IN_AI (hanya teks judul pendek statis jika sangat diperlukan; jangan membuat harga/logo palsu).'
+        }\n`
+      : `\n- Target Generator Format: ${resolvedTargetGenerator.toUpperCase()} (jaga \`googleFlowPrompt\` ringkas dan padat).`;
 
     const googleFlowReferenceInstruction = `
-=== INSPEKSI FORENSIK GAMBAR REFERENSI & KEPATUHAN VISUAL CONTINUITY BIBLE (WAJIB 100% IDENTIK) ===
-Format WAJIB kompatibel dengan pipeline AI Video Generator (Google Flow / Veo / Kling / Runway).
-Jumlah Gambar Referensi Terlampir: ${Math.max(1, totalRefCount)} gambar.
-Peta Peran Masing-Masing Referensi (WAJIB DIPATUHI):
+=== INSPEKSI GAMBAR REFERENSI & VISUAL BIBLE ===
+Jumlah Gambar Referensi: ${Math.max(1, totalRefCount)} gambar.
+Peta Peran:
 ${referenceInventoryLines}
-${inputExactLabelText || inputPackagingColors || inputProductShapeMaterial || inputProductMotif || inputTalentOutfit || inputRoomLocation ? `\nDATA VISUAL TERKUNCI DARI PENGGUNA/SCAN:\n- Label/Teks Persis: ${inputExactLabelText || '-'}\n- Warna & Aksen Persis: ${inputPackagingColors || '-'}\n- Bentuk, Material & Detail (jahitan/kerah/lengan/kancing/tombol): ${inputProductShapeMaterial || '-'}\n- Motif Utama Terkunci: ${inputProductMotif || '-'}\n- Outfit Talent Terkunci: ${inputTalentOutfit || '-'}\n- Lokasi Ruangan Terkunci: ${inputRoomLocation || '-'}` : ''}
+${inputExactLabelText || inputPackagingColors || inputProductShapeMaterial || inputProductMotif || inputTalentOutfit || inputRoomLocation ? `\nDATA VISUAL TERKUNCI:\n- Label: ${inputExactLabelText || '-'}\n- Warna: ${inputPackagingColors || '-'}\n- Bentuk/Material: ${inputProductShapeMaterial || '-'}\n- Motif: ${inputProductMotif || '-'}\n- Outfit: ${inputTalentOutfit || '-'}\n- Ruangan: ${inputRoomLocation || '-'}` : ''}
 
-ATURAN FORENSIK KONTINUITAS VISUAL (ANTI-BERUBAH BENTUK/WARNA/MOTIF):
-1. SEBELUM menyusun adegan, amati setiap piksel foto referensi terlampir secara teliti sebagai SUMBER KEBENARAN MUTLAK:
-   - Identifikasi BENTUK SILUET, UKURAN RELATIF, BAHAN, TEKSTUR, JAHITAN, KERAH, LENGAN, KANCING, TOMBOL, LAYAR, dan KONSTRUKSI PERSIS.
-   - Identifikasi MOTIF UTAMA & POSISI/UKURANNYA PERSIS (misal kelinci putih bermata tertutup, pipi pink, kaki kuning, tanpa tambahan motif hati/pola baru). DILARANG menambah, menghapus, memindahkan, atau mengganti motif, logo, atau label produk.
-   - Identifikasi PALET WARNA PERSIS (warna tidak boleh lebih terang, lebih gelap, atau berubah).
-   - Larangan lintas-kategori: gunakan istilah aksi yang sesuai wujud asli produk.
-2. Tuangkan hasil inspeksi piksel tersebut ke \`visualBible\` (\`packagingColors\`, \`exactLabelText\`, \`productShapeMaterial\`, \`productMotif\`, \`talentAppearance\`, \`talentOutfit\`, \`roomLocation\`, \`environmentLighting\`, \`negativePromptGlobal\`) secara detail.
-3. WAJIB sebutkan ciri fisik persis dari foto referensi tersebut di SETIAP \`visualAction\` (bahasa Indonesia) DAN di SETIAP \`googleFlowPrompt\` (bahasa Inggris). Satu klip HANYA berisi SATU aksi sederhana yang lambat/natural dan SATU perpindahan kamera perlahan!
-4. Petakan \`referencedImageIndexes\` (1-based) per adegan sesuai perannya (bukan acak).
-5. Isi \`transitionBridge\` (Start Pose -> End Pose) yang menyatakan bahwa klip ini adalah kelanjutan langsung frame terakhir klip sebelumnya tanpa memulai ulang adegan atau melakukan cut ke close-up yang mengubah desain produk.
-6. Format \`googleFlowPrompt\` wajib diawali tag \`[Image X (Peran): ${productName}]\`, menyertakan deskripsi fisik identik foto referensi, \`compositionFraming\`, realisme kamera HP vertikal 9:16 30fps eye-level, serta kepatuhan penuh pada Consistency Lock. ${enforceConsistencyLock ? 'LARANGAN KERAS di googleFlowPrompt: JANGAN menyuruh AI video merender teks overlay/stiker/harga/tulisan baru, JANGAN menampilkan layar HP, aplikasi marketplace, tombol, atau UI buatan AI di dalam video! (Field `popupText` tetap diisi untuk catatan editing CapCut/storyboard terpisah, namun DILARANG masuk ke `googleFlowPrompt`).' : ''}
-7. Isi \`negativePrompt\` spesifik adegan dalam bahasa Inggris termasuk larangan perubahan desain/motif/warna, wajah/outfit, jari berlebih, layar HP/UI marketplace buatan AI, teks baru, CGI/kartun/kulit plastik, dan watermark.
-8. Bebas 100% dari typo pada semua teks Indonesia maupun Inggris.`;
+ATURAN RINGKAS:
+1. Anggap foto referensi sebagai ground truth mutlak (siluet, warna, motif, label, wajah, outfit, ruangan tidak boleh melenceng).
+2. Isi \`visualBible\` secara spesifik dan akurat dari foto referensi.
+3. Setiap klip HANYA 1 aksi sederhana + 1 gerak kamera perlahan.
+4. Petakan \`referencedImageIndexes\` (1-based) sesuai peran gambar dan isi \`transitionBridge\` (Start Pose -> End Pose).
+5. Awali \`googleFlowPrompt\` (bahasa Inggris ringkas) dengan tag \`[Image X (Peran): ${productName}]\`. Jangan menduplikasi paragraf aturan panjang. ${capcutSeparateOverlay ? 'DILARANG menulis overlay text/caption/UI di dalam `googleFlowPrompt`.' : ''}
+6. Isi \`negativePrompt\` spesifik bahasa Inggris (tanpa perubahan desain/motif/warna, wajah/outfit, jari cacat, UI/teks palsu, CGI, watermark).
+7. Pastikan 0 typo Indonesia & Inggris.`;
 
     const prompt = `Kamu adalah Executive Creative Director & Senior UGC Strategist terbaik di Indonesia.
 Tugasmu adalah merancang konsep storyboard video UGC yang ADAPTIF, CERDAS, KREATIF, REALISTIS, dan SIAP PRODUKSI berdasarkan konteks nyata brief di bawah ini—TANPA mengandalkan template kaku.
@@ -431,12 +437,6 @@ Checklist Kualitas Akhir:
       ? 'You are an adaptive, world-class Indonesian TikTok UGC Creative Director and AI Video Prompt Architect. Design high-retention 9:16 TikTok UGC style storyboards with authentic Indonesian creator energy, dynamic multi-angle fast-cut pacing, punchy On-Screen Pop-up Text Overlays, and strict Visual Lock fidelity to attached product/talent reference images (exact shape, colorway, motif, label text). Apply Physics Consistency Check (realistic mass inertia, biomechanical constraint adherence, solid 5-finger contact, raw smartphone 9:16 TikTok UGC style 30fps). Never use "Stop scrolling", "Jangan skip dulu", or "3 alasan". Return strictly valid JSON matching the schema.'
       : 'You are an adaptive Indonesian TikTok UGC Creative Director and AI Video Prompt Architect. Design authentic 9:16 TikTok UGC style storyboards with energetic FYP pacing, multi-angle cuts, On-Screen Pop-up Text Overlays, and strict fidelity to attached product reference images. Return strictly valid JSON matching the schema.';
 
-    const hasLockedVisualHints = Boolean(
-      String(inputExactLabelText || '').trim() &&
-        String(inputPackagingColors || '').trim() &&
-        String(inputProductShapeMaterial || '').trim()
-    );
-
     const aiResult = await generateWithFallbackDetailed(
       prompt,
       config,
@@ -444,7 +444,7 @@ Checklist Kualitas Akhir:
       28000,
       allReferenceImages,
       normalizedRoles,
-      { modelTier: 'primary', maxReferenceImages: hasLockedVisualHints ? 2 : 4 }
+      { modelTier: 'primary', maxReferenceImages: 4 }
     );
 
     const parsedData = parseSafeJson<any>(aiResult.text);
@@ -523,8 +523,16 @@ Checklist Kualitas Akhir:
       };
       parsedData.visualBible = visualBible;
 
-      // Normalize scenes with compositionFraming, reference locks, transitionBridge, negativePrompt, googleFlowPrompt
-      parsedData.scenes = sanitizedScenes.map((sc: any, idx: number) => {
+      // Finalize popupText & soundEffect variations BEFORE building googleFlowPrompt so prompts never drift out of sync
+      const variedRawScenes = ensureVariedStoryboardScenes(
+        sanitizedScenes,
+        productName,
+        keySellingPoints,
+        platform
+      );
+
+      // Normalize scenes with compositionFraming, reference locks, transitionBridge, negativePrompt, compact googleFlowPrompt
+      parsedData.scenes = variedRawScenes.map((sc: any, idx: number) => {
         const angle = sc.cameraAngle || 'Medium Shot';
         const compositionFraming =
           typeof sc.compositionFraming === 'string' && sc.compositionFraming.trim()
@@ -538,7 +546,7 @@ Checklist Kualitas Akhir:
         const referencedImageIndexes =
           rawIndexes.length > 0
             ? rawIndexes
-            : selectSceneReferenceIndexes(angle, normalizedRoles, refTotal, idx, sanitizedScenes.length);
+            : selectSceneReferenceIndexes(angle, normalizedRoles, refTotal, idx, variedRawScenes.length);
         const refTag = formatReferenceTagsForScene(referencedImageIndexes, normalizedRoles, productName);
 
         let popupText =
@@ -564,7 +572,7 @@ Checklist Kualitas Akhir:
                     isHandsOnly,
                     tone,
                   }).popupText
-                : idx === sanitizedScenes.length - 1
+                : idx === variedRawScenes.length - 1
                 ? 'KLIK KERANJANG DI BAWAH SEKARANG! 🛒👇'
                 : '';
           }
@@ -580,7 +588,7 @@ Checklist Kualitas Akhir:
             ? sc.transitionBridge.trim()
             : idx === 0
             ? `Mulai dengan fokus ${productName} → arahkan ke transisi detail adegan berikutnya.`
-            : idx === sanitizedScenes.length - 1
+            : idx === variedRawScenes.length - 1
             ? `Sambung pose produk dari adegan ${idx} → akhiri menunjuk keranjang sambil mengunci posisi kemasan.`
             : `Lanjutkan pose akhir adegan ${idx} dengan pencahayaan seragam → siapkan transisi menuju adegan ${idx + 2}.`;
 
@@ -589,9 +597,9 @@ Checklist Kualitas Akhir:
         );
         const physicsTokens = enforcePhysicsCheck
           ? isHardwareOrNonContainer
-            ? 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid-contact 5-finger grip without clipping, consistent natural indoor smartphone lighting, visible natural skin pores and fabric texture, 9:16 TikTok UGC style, shot on raw smartphone 24mm camera 9:16 vertical 30fps, zero floaty artifacts, zero morphing, zero porcelain glow'
-            : 'strict physical laws, realistic mass inertia, biomechanical constraint adherence, solid-contact gravity without clipping, sealed lid/container intact during operation, consistent natural indoor smartphone lighting, visible natural skin pores and fabric texture, 9:16 TikTok UGC style, shot on raw smartphone 24mm camera 9:16 vertical 30fps, zero floaty artifacts, zero morphing, zero porcelain glow'
-          : '9:16 TikTok UGC style, natural product showcase, consistent indoor smartphone lighting, visible natural skin texture, shot on raw smartphone camera 9:16 vertical 30fps';
+            ? 'realistic mass inertia, biomechanical constraint adherence, solid 5-finger grip, natural window light, raw 9:16 phone 30fps, zero morphing'
+            : 'realistic mass inertia, biomechanical constraint adherence, sealed lid/container intact, natural window light, raw 9:16 phone 30fps, zero morphing'
+          : 'natural indoor light, raw 9:16 phone 30fps';
 
         const visualLockBlock = enforceConsistencyLock
           ? buildClipConsistencyPromptSnippet(
@@ -603,43 +611,38 @@ Checklist Kualitas Akhir:
                 isHandsOnly,
               },
               idx,
-              sanitizedScenes.length
+              variedRawScenes.length,
+              {
+                compact: true,
+                capcutSeparateOverlay,
+                smallLabelLock: isSmallLabelProduct,
+              }
             )
-          : `Visual Lock: exact shape & details (${visualBible.productShapeMaterial}), exact colors & accents (${visualBible.packagingColors}), exact printed label/mark "${visualBible.exactLabelText}", lighting (${visualBible.environmentLighting})`;
+          : `Visual Lock: ${visualBible.productShapeMaterial}; ${visualBible.packagingColors}; label "${visualBible.exactLabelText}"`;
 
         let flowPrompt = sc.googleFlowPrompt && typeof sc.googleFlowPrompt === 'string' ? sc.googleFlowPrompt.trim() : '';
         if (!flowPrompt) {
-          flowPrompt = enforceConsistencyLock
-            ? `${refTag} Clip ${idx + 1} (${angle} | ${compositionFraming}): ${visual}. ${visualLockBlock}. ${physicsTokens}.`
-            : `${refTag} Scene ${idx + 1} (${angle} | ${compositionFraming}): ${visual} - ${visualLockBlock} - On-Screen Pop-up Text Overlay: "${popupText}" - ${physicsTokens}.`;
+          flowPrompt = `${refTag} Clip ${idx + 1} (${angle}): ${visual} | ${visualLockBlock} | ${physicsTokens}`;
         } else {
-          let cleanedFlow = flowPrompt.replace(/\[Image\s+\d+[^\]]*\]\s*/gi, '').trim();
-          if (enforceConsistencyLock) {
-            cleanedFlow = cleanedFlow
-              .replace(/\s*[-|•]?\s*On-Screen Pop-up Text Overlay:\s*["'][^"']*["']/gi, '')
-              .replace(/\s*[-|•]?\s*Text Overlay:\s*["'][^"']*["']/gi, '')
-              .trim();
-          }
+          const cleanedFlow = flowPrompt.replace(/\[Image\s+\d+[^\]]*\]\s*/gi, '').trim();
           flowPrompt = `${refTag} ${cleanedFlow}`;
-          if (!/consistency lock\s*:|visual lock\s*:/i.test(flowPrompt)) {
-            flowPrompt = `${flowPrompt} - ${visualLockBlock}`;
-          }
-          if (!enforceConsistencyLock) {
-            const hasOverlay = /on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt);
-            if (!hasOverlay && popupText) {
-              flowPrompt = `${flowPrompt} - On-Screen Pop-up Text Overlay: "${popupText}"`;
-            }
-            if (!/tiktok ugc/i.test(flowPrompt)) {
-              flowPrompt = `${flowPrompt} - 9:16 TikTok UGC style`;
-            }
+          if (!/consistency lock\s*:|lock product\s*:|visual lock\s*:/i.test(flowPrompt)) {
+            flowPrompt = `${flowPrompt} | ${visualLockBlock}`;
           }
           if (
             enforcePhysicsCheck &&
             (!/realistic mass inertia/i.test(flowPrompt) || !/biomechanical constraint adherence/i.test(flowPrompt))
           ) {
-            flowPrompt = `${flowPrompt} - ${physicsTokens}`;
+            flowPrompt = `${flowPrompt} | ${physicsTokens}`;
           }
         }
+
+        flowPrompt = formatPromptForVideoGenerator(flowPrompt, resolvedTargetGenerator, {
+          aiTextOverlayMode: resolvedOverlayMode,
+          smallLabelLock: isSmallLabelProduct,
+          popupText,
+          soundEffect: sc.soundEffect,
+        });
 
         const refDesc = referencedImageIndexes
           .map((n: number) => `#${n} (${getReferenceRoleLabel(normalizedRoles[n - 1], true)})`)
@@ -663,13 +666,6 @@ Checklist Kualitas Akhir:
           imageReferenceNote: defaultRefNote,
         };
       });
-
-      parsedData.scenes = ensureVariedStoryboardScenes(
-        parsedData.scenes,
-        productName,
-        keySellingPoints,
-        platform
-      );
 
       const totalActualDuration = parsedData.scenes.reduce(
         (sum: number, s: any) => sum + (Number(s.duration) || 0),
@@ -720,6 +716,8 @@ Checklist Kualitas Akhir:
       parsedData.creativeDirection = creativeDirection;
 
       parsedData.consistencyLockEnabled = enforceConsistencyLock;
+      parsedData.targetVideoGenerator = resolvedTargetGenerator;
+      parsedData.aiTextOverlayMode = resolvedOverlayMode;
 
       return NextResponse.json({
         success: true,
@@ -733,6 +731,8 @@ Checklist Kualitas Akhir:
         quotaSummary: getGeminiQuotaSummary(),
         physicsConsistencyCheck: enforcePhysicsCheck,
         consistencyLockEnabled: enforceConsistencyLock,
+        targetVideoGenerator: resolvedTargetGenerator,
+        aiTextOverlayMode: resolvedOverlayMode,
       });
     }
 
@@ -776,6 +776,14 @@ Checklist Kualitas Akhir:
       : aiResult.text && !parsedData
       ? 'Respons Gemini AI tidak valid JSON atau terpotong.'
       : aiResult.errorReason || 'Semua model Gemini AI gagal merespons.';
+
+    (fallbackData as any).consistencyLockEnabled = enforceConsistencyLock;
+    (fallbackData as any).targetVideoGenerator = resolvedTargetGenerator;
+    (fallbackData as any).aiTextOverlayMode = resolvedOverlayMode;
+
+    (fallbackData as any).consistencyLockEnabled = enforceConsistencyLock;
+    (fallbackData as any).targetVideoGenerator = resolvedTargetGenerator;
+    (fallbackData as any).aiTextOverlayMode = resolvedOverlayMode;
 
     return NextResponse.json({
       success: true,
