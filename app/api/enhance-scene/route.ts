@@ -21,6 +21,7 @@ import {
   buildConsistencyLockBlock,
   buildClipConsistencyPromptSnippet,
   CONSISTENCY_LOCK_NEGATIVE_TOKENS,
+  appendAntiTypoNegativeTokens,
 } from '@/lib/consistency-lock';
 
 interface SceneSummaryInput {
@@ -150,8 +151,8 @@ ATURAN WAJIB KESINAMBUNGAN ANTAR-ADEGAN (SCENE-TO-SCENE CONTINUITY):
     }
 4. ANTI-MONOTON SUDUT KAMERA, VO & POP-UP:
    - Gunakan sudut kamera yang BERBEDA dan kontras dari ${prevScene ? `"${prevScene.cameraAngle}"` : 'adegan lain'} maupun ${nextScene ? `"${nextScene.cameraAngle}"` : 'adegan akhir'} agar potongan visual terasa dinamis!
-   - Buat popupText yang singkat, punchy, variatif, dan tidak mengulang teks pop-up adegan lain (hindari teks generik "KEUNGGULAN: ..." atau "SOLUSI TERBAIK").
-   - Variasikan gaya bahasa dialogVO sesuai persona "${persona || 'Kreator UGC Natural'}" dan tone "${tone || 'Santai & Relatable'}" (${toneDirective}) dengan Bahasa Indonesia percakapan sehari-hari yang natural.`;
+   - Buat popupText yang singkat (maks. 3-4 kata), punchy, variatif, 0 typo Indonesia/Inggris, tanpa emoji/ikon aneh bila dipakai di AI video, dan tidak mengulang teks pop-up adegan lain (hindari teks generik "KEUNGGULAN: ..." atau "SOLUSI TERBAIK"). ${capcutSeparateOverlay ? 'DILARANG menulis instruksi overlay text/badge/infografik ke dalam googleFlowPrompt (teks ditambahkan terpisah di CapCut).' : 'Jika dirender di AI video, kunci 1 frasa statis exact huruf demi huruf tanpa gelembung infografik.'}
+   - Variasikan gaya bahasa dialogVO sesuai persona "${persona || 'Kreator UGC Natural'}" dan tone "${tone || 'Santai & Relatable'}" (${toneDirective}) dengan Bahasa Indonesia percakapan sehari-hari yang natural dan 0 typo.`;
 
     const physicsMandate = enforcePhysics
       ? `
@@ -370,11 +371,13 @@ Tulis ulang adegan ini dalam format JSON yang ditingkatkan dan menyatu kuat deng
             parsedScene.transitionBridge ||
             scene.transitionBridge ||
             `Sambung mulus dari pose akhir ${prevScene ? `adegan ${resolvedIndex}` : 'pembuka'} → arahkan ke adegan berikutnya.`,
-          negativePrompt:
+          negativePrompt: appendAntiTypoNegativeTokens(
             parsedScene.negativePrompt ||
-            scene.negativePrompt ||
-            visualBible?.negativePromptGlobal ||
-            CONSISTENCY_LOCK_NEGATIVE_TOKENS,
+              scene.negativePrompt ||
+              visualBible?.negativePromptGlobal ||
+              CONSISTENCY_LOCK_NEGATIVE_TOKENS,
+            capcutSeparateOverlay
+          ),
           googleFlowPrompt: flowPrompt,
           imageReferenceNote:
             refTotal > 1

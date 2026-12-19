@@ -660,10 +660,10 @@ function generateOrganicJobProfile(
   const hasHandheld = humanizationPreset === 'handheld' || humanizationPreset === 'full_human';
   const hasWarmth = humanizationPreset === 'warmth' || humanizationPreset === 'full_human';
 
-  const noiseY = hasGrain ? 3 : 2;
-  const noiseC = 1;
-  const postNoiseY = hasGrain ? 5 : 4;
-  const postNoiseC = 2;
+  const noiseY = hasGrain ? 2 : 1;
+  const noiseC = 0;
+  const postNoiseY = hasGrain ? 3 : 2;
+  const postNoiseC = 1;
 
   const warpLoopCycles: Array<[number, number]> = [
     [3, 7],
@@ -706,21 +706,21 @@ function generateOrganicJobProfile(
     vignetteAngle: randFloat(0.076, 0.108, 3),
     chromaDx: crypto.randomInt(0, 2) === 0 ? -1 : 1,
     chromaDy: crypto.randomInt(0, 2) === 0 ? -1 : 1,
-    casStrength: randFloat(0.16, 0.19, 2),
-    unsharpLuma: 0.12,
-    unsharpChroma: 0.06,
+    casStrength: randFloat(0.08, 0.12, 2),
+    unsharpLuma: randFloat(0.07, 0.09, 2),
+    unsharpChroma: 0.03,
     noiseY,
     noiseC,
     postNoiseY,
     postNoiseC,
     hueAmp1: Number((rotSign * randFloat(0.55, 0.88, 3)).toFixed(3)),
     hueAmp2: Number((-rotSign * randFloat(0.42, 0.68, 3)).toFixed(3)),
-    contrast: randFloat(1.022, 1.036, 3),
-    saturation: hasWarmth ? randFloat(1.024, 1.042, 3) : randFloat(1.012, 1.026, 3),
-    gamma: randFloat(1.006, 1.016, 3),
-    wbR: hasWarmth ? randFloat(1.014, 1.026, 3) : randFloat(1.006, 1.014, 3),
-    wbG: randFloat(1.004, 1.010, 3),
-    wbB: hasWarmth ? randFloat(0.986, 0.996, 3) : randFloat(1.004, 1.010, 3),
+    contrast: randFloat(1.005, 1.018, 3),
+    saturation: hasWarmth ? randFloat(0.960, 0.990, 3) : randFloat(0.955, 0.985, 3),
+    gamma: randFloat(1.000, 1.008, 3),
+    wbR: hasWarmth ? randFloat(1.000, 1.008, 3) : randFloat(0.998, 1.005, 3),
+    wbG: randFloat(0.999, 1.003, 3),
+    wbB: hasWarmth ? randFloat(0.994, 1.002, 3) : randFloat(0.998, 1.004, 3),
     psyRd: `${randFloat(1.10, 1.18, 2)},${randFloat(0.11, 0.16, 2)}`,
     aqMode: 3,
     aqStrength: String(randFloat(1.10, 1.20, 2)),
@@ -849,16 +849,16 @@ function buildSafeModeVideoFilter(
   ];
   let preStr = preParts.join(',');
   if (useRemap) {
-    preStr += `,scale=${warpW}:${warpH}:flags=spline+accurate_rnd[vpre_s];[${xmapIdx}:v]scale=${warpW}:${warpH}:flags=bicubic,format=gray16le[xm_s];[${ymapIdx}:v]scale=${warpW}:${warpH}:flags=bicubic,format=gray16le[ym_s];[vpre_s][xm_s][ym_s]remap,format=yuv420p,noise=c0s=${p.noiseY}:c1s=${p.noiseC}:c2s=${p.noiseC}:allf=t:all_seed=${p.seedVPre}`;
+    preStr += `,scale=${warpW}:${warpH}:flags=spline+accurate_rnd[vpre_s];[${xmapIdx}:v]scale=${warpW}:${warpH}:flags=bicubic,format=gray16le[xm_s];[${ymapIdx}:v]scale=${warpW}:${warpH}:flags=bicubic,format=gray16le[ym_s];[vpre_s][xm_s][ym_s]remap,format=yuv420p,noise=c0s=${Math.max(1, Math.min(2, p.noiseY))}:c1s=${Math.max(0, Math.min(1, p.noiseC))}:c2s=${Math.max(0, Math.min(1, p.noiseC))}:allf=t:all_seed=${p.seedVPre}`;
   }
 
   const postParts = [
     scaleStep,
     'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv',
-    `unsharp=luma_msize_x=3:luma_msize_y=3:luma_amount=${Math.min(0.13, Math.max(0.11, p.unsharpLuma || 0.12)).toFixed(2)}:chroma_msize_x=3:chroma_msize_y=3:chroma_amount=${Math.min(0.07, Math.max(0.05, p.unsharpChroma || 0.06)).toFixed(2)}`,
-    `cas=strength=${Math.min(0.19, Math.max(0.16, p.casStrength)).toFixed(2)}`,
-    ...(useRemap ? [] : [`noise=c0s=2:c1s=1:c2s=1:allf=t:all_seed=${p.seedVPre}`]),
-    `noise=c0s=${Math.max(4, Math.min(6, p.postNoiseY))}:c1s=${Math.max(1, Math.min(3, p.postNoiseC))}:c2s=${Math.max(1, Math.min(3, p.postNoiseC))}:allf=t:all_seed=${p.seedVPost}`,
+    `unsharp=luma_msize_x=3:luma_msize_y=3:luma_amount=${Math.min(0.09, Math.max(0.07, p.unsharpLuma || 0.08)).toFixed(2)}:chroma_msize_x=3:chroma_msize_y=3:chroma_amount=${Math.min(0.04, Math.max(0.03, p.unsharpChroma || 0.03)).toFixed(2)}`,
+    `cas=strength=${Math.min(0.12, Math.max(0.08, p.casStrength)).toFixed(2)}`,
+    ...(useRemap ? [] : [`noise=c0s=1:c1s=0:c2s=0:allf=t:all_seed=${p.seedVPre}`]),
+    `noise=c0s=${Math.max(1, Math.min(3, p.postNoiseY))}:c1s=${Math.max(0, Math.min(1, p.postNoiseC))}:c2s=${Math.max(0, Math.min(1, p.postNoiseC))}:allf=t:all_seed=${p.seedVPost}`,
     'setsar=1',
   ];
   const fullBody = `${preStr},${postParts.join(',')}`;
@@ -913,16 +913,16 @@ function buildUnifiedVideoFilter(
   ];
   let preStr = preParts.join(',');
   if (useRemap) {
-    preStr += `,scale=${warpW}:${warpH}:flags=spline+accurate_rnd[vpre_u];[${xmapIdx}:v]scale=${warpW}:${warpH}:flags=bicubic,format=gray16le[xm_u];[${ymapIdx}:v]scale=${warpW}:${warpH}:flags=bicubic,format=gray16le[ym_u];[vpre_u][xm_u][ym_u]remap,format=yuv420p,noise=c0s=${Math.max(2, p.noiseY)}:c1s=${Math.max(1, p.noiseC)}:c2s=${Math.max(1, p.noiseC)}:allf=t:all_seed=${p.seedVPre}`;
+    preStr += `,scale=${warpW}:${warpH}:flags=spline+accurate_rnd[vpre_u];[${xmapIdx}:v]scale=${warpW}:${warpH}:flags=bicubic,format=gray16le[xm_u];[${ymapIdx}:v]scale=${warpW}:${warpH}:flags=bicubic,format=gray16le[ym_u];[vpre_u][xm_u][ym_u]remap,format=yuv420p,noise=c0s=${Math.max(1, Math.min(2, p.noiseY))}:c1s=${Math.max(0, Math.min(1, p.noiseC))}:c2s=${Math.max(0, Math.min(1, p.noiseC))}:allf=t:all_seed=${p.seedVPre}`;
   }
 
   const postParts = [
     scaleStep,
     'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv',
-    `unsharp=luma_msize_x=3:luma_msize_y=3:luma_amount=${Math.min(0.13, Math.max(0.11, p.unsharpLuma || 0.12)).toFixed(2)}:chroma_msize_x=3:chroma_msize_y=3:chroma_amount=${Math.min(0.07, Math.max(0.05, p.unsharpChroma || 0.06)).toFixed(2)}`,
-    `cas=strength=${Math.min(0.19, Math.max(0.16, p.casStrength)).toFixed(2)}`,
-    ...(useRemap ? [] : [`noise=c0s=2:c1s=1:c2s=1:allf=t:all_seed=${p.seedVPre}`]),
-    `noise=c0s=${Math.max(4, Math.min(6, p.postNoiseY))}:c1s=${Math.max(1, Math.min(3, p.postNoiseC))}:c2s=${Math.max(1, Math.min(3, p.postNoiseC))}:allf=t:all_seed=${p.seedVPost}`,
+    `unsharp=luma_msize_x=3:luma_msize_y=3:luma_amount=${Math.min(0.09, Math.max(0.07, p.unsharpLuma || 0.08)).toFixed(2)}:chroma_msize_x=3:chroma_msize_y=3:chroma_amount=${Math.min(0.04, Math.max(0.03, p.unsharpChroma || 0.03)).toFixed(2)}`,
+    `cas=strength=${Math.min(0.12, Math.max(0.08, p.casStrength)).toFixed(2)}`,
+    ...(useRemap ? [] : [`noise=c0s=1:c1s=0:c2s=0:allf=t:all_seed=${p.seedVPre}`]),
+    `noise=c0s=${Math.max(1, Math.min(3, p.postNoiseY))}:c1s=${Math.max(0, Math.min(1, p.postNoiseC))}:c2s=${Math.max(0, Math.min(1, p.postNoiseC))}:allf=t:all_seed=${p.seedVPost}`,
     'setsar=1',
   ];
   const fullBody = `${preStr},${postParts.join(',')}`;
@@ -1042,7 +1042,7 @@ function buildOrganicRoomAndVoiceChain(
     '[pL][pR]amerge=inputs=2,pan=stereo|c0=0.88*c0+0.42*c1|c1=0.88*c1+0.42*c0,highpass=f=65:poles=1,equalizer=f=1200:t=q:w=0.65:g=-3.5,lowpass=f=1800:poles=2[ambPink]',
     `[ambPink][bSt]amix=inputs=2:normalize=0,atrim=start=0.10,asetpts=PTS-STARTPTS,tremolo=f=${tremF}:d=0.14,tremolo=f=${tremF2}:d=0.09[room]`,
     `${voicePrefix}aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,${recenterStep}${denoiseStep}${gainStep}asetrate=48000*${p.pitchRatio},aresample=48000:resampler=soxr,atempo=${atempoVal},highpass=f=72:poles=2,${hi14Tame}equalizer=f=500:t=q:w=1.2:g=${p.eqG1.toFixed(2)},equalizer=f=1500:t=q:w=1.3:g=${p.eqG2.toFixed(2)},equalizer=f=2500:t=q:w=1.4:g=${p.eqG3.toFixed(2)},equalizer=f=3500:t=q:w=1.5:g=${p.eqG4.toFixed(2)},equalizer=f=5400:t=q:w=1.1:g=${p.eqG5.toFixed(2)},allpass=f=${p.apF1}:width_type=q:width=0.70,allpass=f=${p.apF2}:width_type=q:width=0.80,allpass=f=${p.apF3}:width_type=q:width=0.85,allpass=f=${p.apF4}:width_type=q:width=0.80,allpass=f=${p.apF5}:width_type=q:width=0.90,${exciterStep}aecho=0.96:0.94:${echoDelays}:${echoDecays},channelsplit=channel_layout=stereo[vL0][vR0];[vL0]allpass=f=${apSideL}:width_type=q:width=0.42,equalizer=f=2850:t=q:w=0.9:g=0.60,equalizer=f=5200:t=q:w=1.0:g=-0.60,aecho=0.96:0.94:11|23:0.048|0.024[vL1];[vR0]allpass=f=${apSideR}:width_type=q:width=0.42,equalizer=f=2850:t=q:w=0.9:g=-0.60,equalizer=f=5200:t=q:w=1.0:g=0.60,aecho=0.96:0.94:12|25:0.044|0.021[vR1];[vL1][vR1]amerge=inputs=2,acompressor=threshold=-15dB:ratio=1.18:attack=10:release=130:makeup=0dB,${apadFilter}[voice]`,
-    `[voice][room]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,highpass=f=30:poles=2,alimiter=limit=0.92:level=0,atrim=start=0.005,asetpts=PTS-STARTPTS${outLabel}`,
+    `[voice][room]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,highpass=f=30:poles=2,alimiter=limit=0.92:level=0,afade=t=in:st=0:d=0.003,asetpts=PTS-STARTPTS${outLabel}`,
   ].join(';');
 }
 
@@ -2593,11 +2593,13 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
             const effNf =
               audioNfDb > -45.5 && audioSilenceCnt === 0 ? Math.max(-75.0, audioNfDb - 9.5) : audioNfDb;
             const nfHeadroom = effNf > -75.0 ? Math.max(0.0, -44.0 - effNf) : 26.0;
-            if (meanDb >= -62.0 && meanDb < -24.5) {
-              const rawGain = Math.min(26.0, -21.5 - meanDb + monoBonus);
+            if (meanDb >= -62.0 && meanDb < -18.5) {
+              const rawGain = Math.min(26.0, -16.5 - meanDb + monoBonus);
               speechGainDb = Number(Math.max(0.0, Math.min(rawGain, peakHeadroom, nfHeadroom)).toFixed(2));
-            } else if (meanDb > -18.5 && meanDb <= -1.0) {
-              speechGainDb = Number(Math.max(-12.0, -20.5 - meanDb + monoBonus).toFixed(2));
+            } else if (meanDb > -13.5 && meanDb <= -1.0) {
+              speechGainDb = Number(Math.max(-12.0, -15.5 - meanDb + monoBonus).toFixed(2));
+            } else if (audioMaxDb > -0.8) {
+              speechGainDb = Number(Math.max(-3.0, -1.2 - audioMaxDb).toFixed(2));
             } else if (monoBonus > 0) {
               speechGainDb = Number(Math.max(0.0, Math.min(monoBonus, peakHeadroom, nfHeadroom)).toFixed(2));
             }
@@ -2674,8 +2676,8 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
     const movflagsStr = '+faststart';
     const shouldUpscale = upscale1080p && cameraProfileField !== 'neutral';
     const targetMaxBps = shouldUpscale
-      ? Math.max(9_000_000, Math.min(13_000_000, Math.round((srcBitrate || 7_000_000) * 1.35)))
-      : Math.max(6_500_000, Math.min(10_000_000, Math.round((srcBitrate || 4_500_000) * 1.25)));
+      ? Math.max(5_500_000, Math.min(8_000_000, Math.round((srcBitrate || 4_500_000) * 1.35)))
+      : Math.max(3_200_000, Math.min(5_200_000, Math.round((srcBitrate || 3_000_000) * 1.25)));
     const maxrateK = `${Math.max(2000, Math.floor(targetMaxBps / 1000))}k`;
     const bufsizeK = `${Math.max(4000, Math.floor((targetMaxBps * 2) / 1000))}k`;
 
@@ -2693,7 +2695,7 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
       }
       const extraColorParts: string[] = [];
       if (humanizationPreset === 'warmth' || humanizationPreset === 'full_human') {
-        extraColorParts.push('colorbalance=rs=0.02:gs=0.008:bs=-0.02');
+        extraColorParts.push('colorbalance=rs=0.006:gs=0.002:bs=-0.006');
       }
       if (synthidScrambleMode === 'aggressive') {
         extraColorParts.push(`hue=h='${jobProfile.hueAmp1}*sin(t*${jobProfile.hueF1.toFixed(2)})+${jobProfile.hueAmp2}*cos(t*${jobProfile.hueF2.toFixed(2)})'`);
@@ -3524,8 +3526,8 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
       nodeLastVisAudit = await auditVisualForensicsNode(outputPath);
       if (nodeLastVisAudit && (nodeLastVisAudit.staticDelta >= 0 && nodeLastVisAudit.staticDelta < 0.25 || nodeLastVisAudit.lumaEntropy < 0.74 || nodeLastVisAudit.nearDupRatio >= 0.09)) {
         const healVPath = `${outputPath}.vheal.mp4`;
-        const healNy = Math.max(7, jobProfile.postNoiseY + 3);
-        const healNc = Math.max(3, jobProfile.postNoiseC + 1);
+        const healNy = Math.max(3, Math.min(4, jobProfile.postNoiseY + 1));
+        const healNc = 1;
         const langTagVh = cameraProfileField === 'neutral' ? 'und' : 'eng';
         try {
           await runFfmpeg(
@@ -3886,15 +3888,15 @@ function resolveCameraProfileSettings(profile: string): {
   if (profile === 'apple') {
     return {
       cameraBrand: 'mp42',
-      videoHandlerName: 'VideoHandler',
-      audioHandlerName: 'SoundHandler',
+      videoHandlerName: 'Core Media Video',
+      audioHandlerName: 'Core Media Audio',
     };
   }
   if (profile === 'xiaomi') {
     return {
       cameraBrand: 'mp42',
-      videoHandlerName: 'VideoHandler',
-      audioHandlerName: 'SoundHandler',
+      videoHandlerName: 'VideoHandle',
+      audioHandlerName: 'SoundHandle',
     };
   }
   if (profile === 'neutral') {

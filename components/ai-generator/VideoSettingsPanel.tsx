@@ -97,7 +97,7 @@ export const VideoSettingsPanel: React.FC<VideoSettingsPanelProps> = ({
                 aiTextOverlayMode === 'capcut_separate' ? 'text-emerald-300' : 'text-amber-300'
               }`}
             >
-              {aiTextOverlayMode === 'capcut_separate' ? 'Disarankan' : 'Rawan Typo'}
+              {aiTextOverlayMode === 'capcut_separate' ? '0% Typo AI' : 'Maks. 4 kata'}
             </span>
           </div>
           <div className="grid grid-cols-2 gap-1.5">
@@ -123,13 +123,13 @@ export const VideoSettingsPanel: React.FC<VideoSettingsPanelProps> = ({
               }`}
             >
               <div>Render di Video AI</div>
-              <div className="text-[9px] font-normal opacity-80">Masuk ke prompt</div>
+              <div className="text-[9px] font-normal opacity-80">Statis &amp; ringkas</div>
             </button>
           </div>
           <p className="text-[10px] text-slate-400 leading-snug">
             {aiTextOverlayMode === 'capcut_separate'
-              ? 'Pop-up text tetap dibuat di storyboard untuk di-copy ke CapCut, tanpa bikin AI video merender teks rusak.'
-              : 'AI video akan diminta merender teks overlay pendek statis langsung di dalam klip.'}
+              ? 'Pop-up text tetap tersimpan di storyboard untuk di-copy ke CapCut, sementara prompt video bebas teks/infografik.'
+              : 'Dibatasi otomatis maks. 4 kata / 28 karakter tanpa emoji agar ejaan lebih aman & tidak memunculkan badge ganda.'}
           </p>
         </div>
       </div>
@@ -156,11 +156,11 @@ export const VideoSettingsPanel: React.FC<VideoSettingsPanelProps> = ({
               {targetDuration === 0 ? 'Otomatis (AI Tentukan)' : `${targetDuration} Detik`}
             </span>
           </div>
-          <div className="grid grid-cols-6 gap-1.5">
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
             <button
               type="button"
               onClick={() => setTargetDuration(0)}
-              className={`py-2 rounded-xl text-xs font-bold transition-all border ${
+              className={`py-2 rounded-xl text-xs font-bold transition-all border cursor-pointer ${
                 targetDuration === 0
                   ? 'bg-purple-600 text-white border-purple-400 shadow-md shadow-purple-900/40'
                   : 'bg-[#141b2b] text-slate-400 border-[#23304d] hover:bg-[#1a2338]'
@@ -173,7 +173,7 @@ export const VideoSettingsPanel: React.FC<VideoSettingsPanelProps> = ({
                 key={d}
                 type="button"
                 onClick={() => setTargetDuration(d)}
-                className={`py-2 rounded-xl text-xs font-bold transition-all border ${
+                className={`py-2 rounded-xl text-xs font-bold transition-all border cursor-pointer ${
                   targetDuration === d
                     ? 'bg-purple-600 text-white border-purple-400 shadow-md shadow-purple-900/40'
                     : 'bg-[#141b2b] text-slate-400 border-[#23304d] hover:bg-[#1a2338]'
@@ -194,11 +194,11 @@ export const VideoSettingsPanel: React.FC<VideoSettingsPanelProps> = ({
               {targetSceneCount === 0 ? 'Otomatis' : `${targetSceneCount} Adegan`}
             </span>
           </div>
-          <div className="grid grid-cols-8 gap-1.5">
+          <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
             <button
               type="button"
               onClick={() => setTargetSceneCount(0)}
-              className={`col-span-2 py-2 rounded-xl text-xs font-bold transition-all border text-center ${
+              className={`col-span-2 py-2 rounded-xl text-xs font-bold transition-all border text-center cursor-pointer ${
                 targetSceneCount === 0
                   ? 'bg-purple-600 text-white border-purple-400 shadow-md shadow-purple-900/40'
                   : 'bg-[#141b2b] text-slate-400 border-[#23304d] hover:bg-[#1a2338]'
@@ -211,7 +211,7 @@ export const VideoSettingsPanel: React.FC<VideoSettingsPanelProps> = ({
                 key={count}
                 type="button"
                 onClick={() => setTargetSceneCount(count)}
-                className={`col-span-1 py-2 rounded-xl text-xs font-bold transition-all border ${
+                className={`col-span-1 py-2 rounded-xl text-xs font-bold transition-all border cursor-pointer ${
                   targetSceneCount === count
                     ? 'bg-purple-600 text-white border-purple-400 shadow-md shadow-purple-900/40'
                     : 'bg-[#141b2b] text-slate-400 border-[#23304d] hover:bg-[#1a2338]'

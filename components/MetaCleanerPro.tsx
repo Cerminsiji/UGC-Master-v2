@@ -557,6 +557,7 @@ export const MetaCleanerPro: React.FC = () => {
   const [previewUrlAfter, setPreviewUrlAfter] = useState<string | null>(null);
   const [cameraProfile, setCameraProfile] = useState<'samsung' | 'apple' | 'xiaomi' | 'neutral'>('samsung');
   const [upscale1080p, setUpscale1080p] = useState<boolean>(true);
+  const [synthidScrambleMode, setSynthidScrambleMode] = useState<'aggressive' | 'balanced'>('aggressive');
 
   const [fileStatus, setFileStatus] = useState<{ text: string; color: 'amber' | 'emerald' | 'rose' }>({
     text: 'Menunggu Berkas',
@@ -616,7 +617,7 @@ export const MetaCleanerPro: React.FC = () => {
     {
       id: 'init-1',
       time: '--:--:--',
-      text: '[MetaCleaner Pro v12.4] Pipeline aktif: Sharp-MCFI De-Ghost + Zero-Hiss Audio + Formant F1–F4 + Zero-Haas Stereo + Zero-SEI.',
+      text: '[MetaCleaner Pro v12.5] Pipeline aktif: Natural Grain & Bitrate + Neutral Skin Tone + TikTok Loudness (-16 dB) + OEM Handler + Zero-SEI/C2PA.',
       color: 'indigo',
     },
   ]);
@@ -1369,6 +1370,7 @@ export const MetaCleanerPro: React.FC = () => {
       jobId: string;
       cameraProfile: 'samsung' | 'apple' | 'xiaomi' | 'neutral';
       upscale1080p: boolean;
+      synthidScrambleMode?: 'aggressive' | 'balanced';
       fileForUploadRetry?: File | null;
     }): Promise<{ accepted: boolean; uploadId: string }> => {
       let currentUploadId = opts.uploadId;
@@ -1418,7 +1420,7 @@ export const MetaCleanerPro: React.FC = () => {
               upscale1080p: opts.upscale1080p,
               deepScan: true,
               humanizationPreset: 'full_human',
-              synthidScrambleMode: 'aggressive',
+              synthidScrambleMode: opts.synthidScrambleMode || 'aggressive',
             }),
             cache: 'no-store',
             credentials: 'include',
@@ -2219,6 +2221,7 @@ export const MetaCleanerPro: React.FC = () => {
         jobId,
         cameraProfile,
         upscale1080p,
+        synthidScrambleMode,
         fileForUploadRetry: currentFile,
       });
       if (!submitted.accepted || abortPollingRef.current) return;
@@ -2323,10 +2326,10 @@ export const MetaCleanerPro: React.FC = () => {
             </div>
             <div className="min-w-0 flex-1 space-y-0.5">
               <h2 className="font-bold text-base sm:text-lg leading-tight text-white">
-                MetaCleaner Pro v12.4
+                MetaCleaner Pro v12.5
               </h2>
               <p className="text-xs text-slate-400 leading-snug break-words whitespace-normal">
-                Sharp-MCFI De-Ghost, Zero-Hiss Clean Audio, Formant F1–F4 &amp; Zero-SEI.
+                Natural Grain &amp; Bitrate, Neutral Skin Tone, TikTok Loudness (-16 dB), OEM Handler &amp; Zero-SEI/C2PA.
               </p>
             </div>
           </div>
@@ -2355,21 +2358,21 @@ export const MetaCleanerPro: React.FC = () => {
           <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5 grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px] leading-relaxed">
             <div className="p-2.5 rounded-lg bg-slate-900/90 border border-emerald-500/25 space-y-1">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="font-bold text-emerald-300">v12.4 — Sharp-MCFI De-Ghost</span>
+                <span className="font-bold text-emerald-300">v12.5 — Natural Smartphone Finish</span>
                 <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-emerald-500/15 text-emerald-300">TERBARU</span>
               </div>
               <p className="text-slate-300 break-words whitespace-normal">
-                Anchor keyframe tajam bebas ghost, mencegah drop frame berlebih pada talking-head (~24fps sumber → 30fps mulus) tanpa alpha-blend blur atau double-exposure.
+                Grain CMOS halus (1–3 tanpa chroma speckle berlebih), bitrate realistis smartphone (5.5–8 Mbps 1080p), saturasi &amp; skin-tone netral, penajaman lembut, dan handler OEM asli (Core Media / VideoHandle).
               </p>
             </div>
 
             <div className="p-2.5 rounded-lg bg-slate-900/90 border border-cyan-500/25 space-y-1">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="font-bold text-cyan-300">v12.4 — Zero-Hiss Clean Audio</span>
+                <span className="font-bold text-cyan-300">v12.5 — TikTok Loudness &amp; Clean Audio</span>
                 <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-cyan-500/15 text-cyan-300">AUDIO FIX</span>
               </div>
               <p className="text-slate-300 break-words whitespace-normal">
-                Tanpa injeksi white noise hiss &gt;8 kHz di jeda bicara. Room tone hangat &lt;1.8 kHz sangat halus (~-48..-53 dB), de-hiss adaptif afftdn, Formant F1–F4 &amp; Zero-Haas lag=0.
+                Menjaga volume bicara di kisaran -16.5..-15.5 dB (tanpa pemangkasan -6 dB), fade-in halus 3ms di 0.00s tanpa jeda notch, Zero-Hiss di atas 8 kHz, Formant F1–F4 &amp; Zero-Haas lag=0.
               </p>
             </div>
 
@@ -2513,8 +2516,38 @@ export const MetaCleanerPro: React.FC = () => {
                 </div>
               </div>
 
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-400 font-semibold">Intensitas Scramble</span>
+                <div className="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-lg p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setSynthidScrambleMode('aggressive')}
+                    className={`px-2.5 py-1 rounded-md text-[10px] font-bold transition cursor-pointer ${
+                      synthidScrambleMode === 'aggressive'
+                        ? 'bg-emerald-600/30 text-emerald-300 border border-emerald-500/40'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                    title="Warp + scramble bitstream maksimal untuk video umum"
+                  >
+                    Maksimal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSynthidScrambleMode('balanced')}
+                    className={`px-2.5 py-1 rounded-md text-[10px] font-bold transition cursor-pointer ${
+                      synthidScrambleMode === 'balanced'
+                        ? 'bg-amber-600/25 text-amber-200 border border-amber-500/40'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                    title="Warp lebih halus agar teks label kemasan kecil tetap tajam"
+                  >
+                    Tajam Label
+                  </button>
+                </div>
+              </div>
+
               <div className="p-2.5 rounded-lg bg-emerald-950/20 border border-emerald-900/40 text-[10px] font-mono text-emerald-300/90 leading-relaxed break-words whitespace-normal">
-                Otomatis Aktif v12.4: Sharp-MCFI De-Ghost • Zero-Hiss Clean Audio • Formant F1–F4 • Zero-Haas Stereo • CMOS Grain (CRF 21) • Zero-SEI/C2PA.
+                Otomatis Aktif v12.5: Natural Grain &amp; Bitrate • Neutral Skin Tone • TikTok Loudness (-16 dB) • OEM Handler • Sharp-MCFI De-Ghost • Zero-SEI/C2PA.
               </div>
             </div>
 
@@ -2704,6 +2737,11 @@ export const MetaCleanerPro: React.FC = () => {
                       {beforeProbe.audioVisualForensics.visual.visualAiFlags.length > 0 && (
                         <div className="pt-1 text-[10px] text-amber-300 break-words whitespace-normal">
                           Flag Visual: {beforeProbe.audioVisualForensics.visual.visualAiFlags.join(' • ')}
+                        </div>
+                      )}
+                      {(beforeProbe.jumbfManifests.length > 0 || beforeProbe.uuidClaims.length > 0 || beforeProbe.seiReport.totalSeiUnits > 0) && (
+                        <div className="pt-1 text-[10px] text-amber-200/90 border-t border-amber-500/20 break-words whitespace-normal">
+                          Catatan: MetaCleaner menghapus 100% watermark metadata/C2PA/SynthID &amp; sidik jari encoder, tetapi tidak bisa menghapus visual AI yang sudah tercetak di gambar (mis. teks typo AI / gelembung infografik). Gunakan mode &quot;Pisah ke CapCut&quot; saat generate agar hasil terlihat natural.
                         </div>
                       )}
                     </div>

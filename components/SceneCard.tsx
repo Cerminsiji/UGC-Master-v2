@@ -123,6 +123,7 @@ export const SceneCard: React.FC<SceneCardProps> = ({
   const [selectedPopupCat, setSelectedPopupCat] = useState<string>('Semua');
   const [copiedFlow, setCopiedFlow] = useState(false);
   const [copiedLockBundle, setCopiedLockBundle] = useState(false);
+  const [copiedPopup, setCopiedPopup] = useState(false);
 
   const handleChange = (field: keyof Scene, value: any) => {
     onUpdate({
@@ -528,9 +529,36 @@ export const SceneCard: React.FC<SceneCardProps> = ({
                 className="flex-1 bg-[#0c101a] border border-[#202c44] focus:border-sky-500 rounded-xl px-3 py-1.5 text-xs font-bold text-sky-300 placeholder-slate-500 outline-none transition-colors"
               />
               {scene.popupText && (
-                <span className="hidden sm:inline-block text-[10px] bg-sky-950 text-sky-300 border border-sky-700/40 px-2 py-1 rounded-lg shrink-0 font-mono">
-                  Preview: {scene.popupText}
-                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span
+                    className={`text-[10px] px-2 py-1 rounded-lg font-mono border ${
+                      aiTextOverlayMode === 'render_in_ai' &&
+                      (scene.popupText.trim().split(/\s+/).filter(Boolean).length > 4 || scene.popupText.trim().length > 28)
+                        ? 'bg-amber-950/60 text-amber-300 border-amber-600/50'
+                        : 'bg-sky-950/60 text-sky-300 border-sky-700/40'
+                    }`}
+                    title={
+                      aiTextOverlayMode === 'render_in_ai'
+                        ? 'Batas aman anti-typo di AI video: maks. 4 kata / 28 karakter'
+                        : 'Jumlah kata & karakter untuk CapCut'
+                    }
+                  >
+                    {scene.popupText.trim().split(/\s+/).filter(Boolean).length}w · {scene.popupText.trim().length}c
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(scene.popupText || '').catch(() => {});
+                      setCopiedPopup(true);
+                      setTimeout(() => setCopiedPopup(false), 1600);
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border transition-colors cursor-pointer bg-sky-950/70 hover:bg-sky-900 border-sky-700/50 text-sky-200"
+                    title="Copy teks pop-up untuk ditempel ke CapCut"
+                  >
+                    {copiedPopup ? <Check className="w-3 h-3 text-emerald-300" /> : <Copy className="w-3 h-3" />}
+                    <span className="hidden sm:inline">{copiedPopup ? 'Tersalin' : 'Copy'}</span>
+                  </button>
+                </div>
               )}
             </div>
 
@@ -897,7 +925,7 @@ export const SceneCard: React.FC<SceneCardProps> = ({
                     )}
                     {aiTextOverlayMode === 'capcut_separate' && (
                       <span className="text-[9px] bg-indigo-950/80 text-indigo-200 border border-indigo-700/50 px-1.5 py-0.5 rounded font-medium">
-                        Teks di CapCut
+                        Pisah ke CapCut
                       </span>
                     )}
                     {smallLabelRisk && (

@@ -30,6 +30,7 @@ import {
   buildConsistencyLockBlock,
   buildClipConsistencyPromptSnippet,
   CONSISTENCY_LOCK_NEGATIVE_TOKENS,
+  appendAntiTypoNegativeTokens,
 } from '@/lib/consistency-lock';
 
 export async function POST(req: NextRequest) {
@@ -203,9 +204,10 @@ ${JSON.stringify(currentScenesCompact, null, 2)}
 1. Terapkan instruksi pengguna secara cerdas dan kreatif, tingkatkan kualitas keseluruhan storyboard agar lebih realistis, konsisten antar-adegan, dan siap dijadikan prompt video AI.
 2. Satu klip hanya berisi SATU aksi sederhana + SATU perpindahan kamera perlahan dan melanjutkan frame terakhir klip sebelumnya.
 3. Jangan gunakan kalimat klise "Stop scrolling", "Jangan skip dulu", atau "3 alasan" di Adegan 1.
-4. Setiap \`googleFlowPrompt\` wajib memuat tag \`[Image X (Peran): ${productName}]\`, komposisi framing 9:16, Consistency Lock / Visual Lock, pencahayaan tunggal konsisten, dan realisme raw smartphone 30fps${enforcePhysics ? ' beserta "realistic mass inertia" dan "biomechanical constraint adherence"' : ''}. ${enforceConsistencyLock ? 'DILARANG menyuruh AI video merender teks overlay, stiker, harga, layar HP, aplikasi marketplace, tombol, atau UI di dalam `googleFlowPrompt`.' : 'Sertakan gaya "9:16 TikTok UGC style" dan `On-Screen Pop-up Text Overlay: "<popupText>"` agar terasa otentik seperti video TikTok FYP.'}
-5. Isi \`refinementSummary\` dalam Bahasa Indonesia yang ringkas dan jelas (menjelaskan apa saja yang ditingkatkan sambil mengonfirmasi identitas produk, motif, talent & referensi visual tetap terkunci).
-6. Caption maksimal 150 karakter termasuk hashtag relevan.`;
+4. Setiap \`googleFlowPrompt\` wajib memuat tag \`[Image X (Peran): ${productName}]\`, komposisi framing 9:16, Consistency Lock / Visual Lock, pencahayaan tunggal konsisten, dan realisme raw smartphone 30fps${enforcePhysics ? ' beserta "realistic mass inertia" dan "biomechanical constraint adherence"' : ''}. ${capcutSeparateOverlay || enforceConsistencyLock ? 'DILARANG menyuruh AI video merender teks overlay, stiker, badge infografik, gelembung ukuran/harga, layar HP, aplikasi marketplace, tombol, atau UI di dalam `googleFlowPrompt`.' : 'Jika merender teks di AI, maksimal 1 frasa pendek statis 3-4 kata tanpa emoji dengan ejaan exact huruf demi huruf; dilarang membuat gelembung infografik atau badge ganda.'}
+5. ZERO-TYPO: Periksa ulang ejaan setiap kata di \`dialogVO\`, \`popupText\`, dan \`exactLabelText\` karakter demi karakter agar 0 typo Indonesia & Inggris.
+6. Isi \`refinementSummary\` dalam Bahasa Indonesia yang ringkas dan jelas (menjelaskan apa saja yang ditingkatkan sambil mengonfirmasi identitas produk, motif, talent & referensi visual tetap terkunci).
+7. Caption maksimal 150 karakter termasuk hashtag relevan.`;
 
     const config = {
       thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
@@ -481,7 +483,10 @@ ${JSON.stringify(currentScenesCompact, null, 2)}
         duration: Math.max(1, Math.round(Number(sc.duration) || existingScene?.duration || 3)),
         referencedImageIndexes: finalRefIndexes,
         transitionBridge: String(sc.transitionBridge || existingScene?.transitionBridge || '').trim(),
-        negativePrompt: String(sc.negativePrompt || finalVisualBible.negativePromptGlobal).trim(),
+        negativePrompt: appendAntiTypoNegativeTokens(
+          String(sc.negativePrompt || finalVisualBible.negativePromptGlobal).trim(),
+          capcutSeparateOverlay
+        ),
         googleFlowPrompt: flowPrompt,
         imageReferenceNote,
         motionControl: existingScene?.motionControl,

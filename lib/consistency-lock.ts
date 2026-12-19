@@ -16,8 +16,24 @@ export interface ConsistencyLockInput {
   isHandsOnly?: boolean;
 }
 
+export const ANTI_TYPO_NEGATIVE_TOKENS =
+  'no typos, no misspelled words, no garbled text, no gibberish letters, no morphing text, no flickering captions, no floating infographic bubbles, no duplicate callout badges, no fake measurement numbers, no extra sticker graphics';
+
 export const CONSISTENCY_LOCK_NEGATIVE_TOKENS =
-  'no altered product design, no motif drift, no extra hearts or added patterns, no shifted or resized motif, no changed color brightness or hue, no melted product, no merged hands and product, no changed face or age or skin tone, no changed hair or hijab or outfit, no extra fingers, no deformed hands, no AI phone screen, no marketplace app UI, no fake buttons or icons, no new text or price tags or logos, no extra people or objects, no cartoon or CGI plastic skin, no studio over-lighting, no watermark';
+  `no altered product design, no motif drift, no extra hearts or added patterns, no shifted or resized motif, no changed color brightness or hue, no melted product, no merged hands and product, no changed face or age or skin tone, no changed hair or hijab or outfit, no extra fingers, no deformed hands, no AI phone screen, no marketplace app UI, no fake buttons or icons, no new text or price tags or logos, ${ANTI_TYPO_NEGATIVE_TOKENS}, no extra people or objects, no cartoon or CGI plastic skin, no studio over-lighting, no watermark`;
+
+export function appendAntiTypoNegativeTokens(rawNeg?: string, capcutSeparate = true): string {
+  const base = (rawNeg || CONSISTENCY_LOCK_NEGATIVE_TOKENS).trim();
+  const additions = capcutSeparate
+    ? `${ANTI_TYPO_NEGATIVE_TOKENS}, no on-screen text overlay, no subtitles`
+    : ANTI_TYPO_NEGATIVE_TOKENS;
+  const lower = base.toLowerCase();
+  const missing = additions
+    .split(',')
+    .map((t) => t.trim())
+    .filter((t) => t && !lower.includes(t.toLowerCase()));
+  return missing.length > 0 ? `${base.replace(/[,\s]+$/, '')}, ${missing.join(', ')}` : base;
+}
 
 export const CONSISTENCY_LOCK_PROMPT_RULES_EN = `
 === MANDATORY MULTI-CLIP CONSISTENCY LOCK (ABSOLUTE GROUND TRUTH FROM REFERENCE IMAGE) ===
@@ -26,7 +42,7 @@ Treat the attached reference image(s) as the absolute ground truth. All clips de
 2. TALENT LOCK: Keep the exact same creator face (eyes, nose, lips, skin tone, age, body shape, hair/hijab, makeup, baseline expression) and exact same outfit across every clip. Hands must have 5 anatomically normal fingers, realistic proportions, solid non-clipping grip, slow simple motion.
 3. ENVIRONMENT & CAMERA LOCK: Keep the exact same room, furniture, wall color, background props, and single natural indoor lighting across all clips without sudden color/exposure shifts. Vertical 9:16 realistic handheld smartphone camera, eye-level, slow steady movement, NO extreme camera angle jumps.
 4. ONE SIMPLE ACTION PER CLIP & INTER-CLIP CONTINUITY: Each clip must contain ONLY ONE simple action and ONE gentle camera movement. Each clip is a direct continuation of the previous clip's final frame (same pose, hand placement, product orientation, room, lighting). Never reset/restart the scene with a new version of the product/talent. Never cut to a macro/close-up that alters the product design; move the camera closer smoothly from the prior position instead.
-5. STRICT PROHIBITIONS: NO product design changes, NO face changes, NO new text/labels/logos/prices, NO smartphone screens/marketplace apps/buttons/icons/AI UI overlays rendered inside the video, NO extra people/hands/objects/motifs, NO extra fingers/deformed hands/melting objects/merged textures, NO cartoon/CGI/plastic over-smoothed skin/studio over-lighting, NO watermark.
+5. STRICT PROHIBITIONS: NO product design changes, NO face changes, NO new text/labels/logos/prices, NO typos/misspelled/garbled/morphing text, NO floating infographic bubbles or duplicate callout badges or fake measurement numbers, NO smartphone screens/marketplace apps/buttons/icons/AI UI overlays rendered inside the video, NO extra people/hands/objects/motifs, NO extra fingers/deformed hands/melting objects/merged textures, NO cartoon/CGI/plastic over-smoothed skin/studio over-lighting, NO watermark.
 `.trim();
 
 export function resolveConsistencyLockValues(input: ConsistencyLockInput) {
@@ -163,9 +179,9 @@ export function buildClipConsistencyPromptSnippet(
 
   const overlayRule = capcutSeparate
     ? compact
-      ? 'NO on-screen captions/UI/logos (text added in CapCut)'
-      : 'Zero AI-generated overlay text, captions, stickers, or UI (all popup text is added separately in CapCut); zero invented labels/logos/prices, zero watermark'
-    : 'Keep only exact requested headline clean and static; zero invented labels/logos/prices, zero watermark';
+      ? 'NO on-screen text/badges/infographics/UI (captions added in CapCut)'
+      : 'Zero AI-generated overlay text, captions, stickers, callout badges, floating infographic bubbles, or UI (all popup text is added separately in CapCut); zero invented labels/logos/prices/typos, zero watermark'
+    : 'Render only ONE short static flat sans-serif phrase (max 3-4 words, exact spelling, zero emojis); zero extra badges/infographics/invented labels/logos/prices, zero watermark';
 
   const labelStability = smallLabelLock
     ? 'SMALL-LABEL LOCK: keep product upright, centered, stationary or minimal movement facing lens directly; no rapid rotation/tilt/pan over text to prevent label morphing'

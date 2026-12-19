@@ -1843,28 +1843,19 @@ export function generateRichFallback(
       : `Visual Lock: exact shape & details (${lockShapeText}), exact colors & accents (${lockColorsText}), exact printed label/mark "${lockLabelText}"`;
 
     if (!flowPrompt) {
-      flowPrompt = enforceConsistencyLock
-        ? `${refTag} Clip ${i + 1} (${angle}, ${compositionFraming}): ${sc.visualAction}. ${visualLockBlock}. ${physicsTokens}.`
-        : `${refTag} Scene ${i + 1} (${angle}, ${compositionFraming}): ${sc.visualAction} - ${visualLockBlock} - On-Screen Pop-up Text Overlay: "${popupText}" - ${physicsTokens}, ${defaultNegPrompt}.`;
+      flowPrompt = `${refTag} Clip ${i + 1} (${angle}, ${compositionFraming}): ${sc.visualAction}. ${visualLockBlock}. ${physicsTokens}.`;
     } else {
       let cleanedFlow = flowPrompt.replace(/\[Image\s+\d+[^\]]*\]\s*/gi, '').trim();
-      if (enforceConsistencyLock) {
-        cleanedFlow = cleanedFlow
-          .replace(/\s*[-|•]?\s*On-Screen Pop-up Text Overlay:\s*["'][^"']*["']/gi, '')
-          .replace(/\s*[-|•]?\s*Text Overlay:\s*["'][^"']*["']/gi, '')
-          .trim();
-      }
+      cleanedFlow = cleanedFlow
+        .replace(/On-Screen Pop-up Text Overlay:\s*["'][^"']*["']/gi, '')
+        .replace(/Text Overlay:\s*["'][^"']*["']/gi, '')
+        .trim();
       flowPrompt = `${refTag} ${cleanedFlow}`;
       if (!/consistency lock\s*:|visual lock\s*:/i.test(flowPrompt)) {
         flowPrompt = `${flowPrompt} - ${visualLockBlock}`;
       }
-      if (!enforceConsistencyLock) {
-        if (!/on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt)) {
-          flowPrompt = `${flowPrompt} - On-Screen Pop-up Text Overlay: "${popupText}"`;
-        }
-        if (!/tiktok ugc/i.test(flowPrompt)) {
-          flowPrompt = `${flowPrompt} - 9:16 TikTok UGC style`;
-        }
+      if (!enforceConsistencyLock && !/tiktok ugc/i.test(flowPrompt)) {
+        flowPrompt = `${flowPrompt} - 9:16 TikTok UGC style`;
       }
       if (
         physicsConsistencyCheck &&
@@ -2567,12 +2558,15 @@ export function formatPromptForVideoGenerator(
 
   let text = String(rawPrompt || '').replace(/\s+/g, ' ').trim();
 
-  // Strip accidental CapCut popup/text-overlay directives when CapCut separate mode is active
+  // Strip ALL overlay/caption/badge/infographic directives when CapCut separate mode is active
   if (capcutSeparate) {
     text = text
-      .replace(/Overlay text\s*["“”'][^"“”']*["“”']\.?/gi, '')
-      .replace(/On-screen text\s*[:=-]?\s*["“”'][^"“”']*["“”']\.?/gi, '')
-      .replace(/popup text\s*[:=-]?\s*["“”'][^"“”']*["“”']\.?/gi, '')
+      .replace(/(?:[-|•]\s*)?(?:On-Screen\s+)?(?:Pop-?up\s+)?Text\s+Overlay\s*[:=-]?\s*["“”'][^"“”']*["“”']\.?/gi, '')
+      .replace(/(?:[-|•]\s*)?Overlay\s+text\s*[:=-]?\s*["“”'][^"“”']*["“”']\.?/gi, '')
+      .replace(/(?:[-|•]\s*)?On-screen\s+text\s*[:=-]?\s*["“”'][^"“”']*["“”']\.?/gi, '')
+      .replace(/(?:[-|•]\s*)?popup\s+text\s*[:=-]?\s*["“”'][^"“”']*["“”']\.?/gi, '')
+      .replace(/(?:[-|•]\s*)?(?:floating\s+)?(?:infographic\s+bubbles?|callout\s+badges?|before\s*\/\s*after\s+sticker)\s*[:=-]?\s*[^|.]*\.?/gi, '')
+      .replace(/\s*\|\s*\|\s*/g, ' | ')
       .replace(/\s{2,}/g, ' ')
       .trim();
   }
@@ -2592,20 +2586,38 @@ export function formatPromptForVideoGenerator(
   }
   text = deduped.join(' | ');
 
-  if (smallLabelLock && !/small-label lock|label morph|stationary/i.test(text)) {
-    const labelCue =
+  // Build mandatory guardrails separately so length trimming NEVER chops them off
+  const mandatoryGuards: string[] = [];
+  if (smallLabelLock && !/small-label lock|small-label anti-morph|label morph|stationary/i.test(text)) {
+    mandatoryGuards.push(
       target === 'runway'
         ? 'Camera locked steady, product facing lens upright with zero tilt/spin to keep label crisp.'
-        : 'SMALL-LABEL ANTI-MORPH: hold product upright facing camera steadily, minimal hand shift, no fast rotation or whip-pan across text.';
-    text = `${text} | ${labelCue}`;
+        : 'SMALL-LABEL ANTI-MORPH: hold product upright facing camera steadily, minimal hand shift, no fast rotation or whip-pan across text.'
+    );
   }
 
-  if (capcutSeparate && !/no on-screen text|zero ai-generated overlay text|no captions/i.test(text)) {
-    text = `${text} | No on-screen text, captions, stickers, or UI overlays (added later in CapCut).`;
-  } else if (!capcutSeparate && options?.popupText && !text.includes(options.popupText.slice(0, 12))) {
-    const safePopup = options.popupText.replace(/["\n\r]/g, '').slice(0, 60);
-    if (safePopup) {
-      text = `${text} | Render clean static on-screen text "${safePopup}".`;
+  if (capcutSeparate) {
+    if (!/no on-screen text|zero ai-generated overlay text|no captions/i.test(text)) {
+      mandatoryGuards.push(
+        'No on-screen text, captions, callout badges, floating infographic bubbles, stickers, or UI overlays (added later in CapCut).'
+      );
+    }
+  } else if (options?.popupText) {
+    // Sanitize to prevent AI typos: strip emojis/symbols, max 4 short words / 28 chars
+    const cleanedWords = options.popupText
+      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
+      .replace(/["“”'`\n\r!]{2,}/g, '!')
+      .replace(/["“”'`\n\r]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .split(' ')
+      .filter(Boolean)
+      .slice(0, 4);
+    const safePopup = cleanedWords.join(' ').slice(0, 28).trim();
+    if (safePopup && !text.toLowerCase().includes(safePopup.toLowerCase())) {
+      mandatoryGuards.push(
+        `Render ONE clean static flat sans-serif text "${safePopup}" spelled exactly letter-by-letter; zero extra badges, bubbles, or icons.`
+      );
     }
   }
 
@@ -2628,14 +2640,18 @@ export function formatPromptForVideoGenerator(
       .replace(/\.{2,}/g, '.');
   }
 
-  if (text.length > maxChars) {
-    // Trim politely on sentence/pipe boundary so we don't chop mid-word
-    const slice = text.slice(0, maxChars - 3);
+  const sep = target === 'google_flow' ? ' | ' : ' ';
+  const guardTail = mandatoryGuards.length > 0 ? `${sep}${mandatoryGuards.join(sep)}` : '';
+  const bodyBudget = Math.max(240, maxChars - guardTail.length);
+
+  if (text.length > bodyBudget) {
+    // Trim body only, preserving mandatory anti-typo / small-label guards at the end
+    const slice = text.slice(0, Math.max(0, bodyBudget - 3));
     const lastBreak = Math.max(slice.lastIndexOf(' | '), slice.lastIndexOf('. '));
-    text = (lastBreak > maxChars * 0.65 ? slice.slice(0, lastBreak) : slice).trim();
-    if (!/[.!?]$/.test(text)) text += '.';
+    text = (lastBreak > bodyBudget * 0.6 ? slice.slice(0, lastBreak) : slice).trim();
+    if (!/[.!?]$/.test(text) && target !== 'google_flow') text += '.';
   }
 
-  return text.trim();
+  return `${text.trim()}${guardTail}`.trim();
 }
 

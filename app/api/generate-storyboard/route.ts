@@ -33,6 +33,7 @@ import {
   buildClipConsistencyPromptSnippet,
   CONSISTENCY_LOCK_NEGATIVE_TOKENS,
   CONSISTENCY_LOCK_PROMPT_RULES_EN,
+  appendAntiTypoNegativeTokens,
 } from '@/lib/consistency-lock';
 
 async function handleGenerateStoryboardRequest(body: any) {
@@ -204,7 +205,7 @@ ${isAdaptiveMode ? 'Karena Mode Kreatif Adaptif aktif, kamu BEBAS memilih dan me
     const tiktokUgcStyleDirective = !enforceConsistencyLock
       ? `\n=== GAYA KONTEN UTAMA: 9:16 TIKTOK UGC STYLE ===
 - Raw handheld smartphone 9:16, pacing lincah, hook 2-3 detik pertama, dan CTA keranjang natural.
-- ${capcutSeparateOverlay ? 'Pisahkan popupText untuk editing CapCut; JANGAN masukkan instruksi overlay text ke googleFlowPrompt.' : 'Sertakan "On-Screen Pop-up Text Overlay: \\"<isi popupText>\\"" secara ringkas dan statis pada googleFlowPrompt.'}`
+- ${capcutSeparateOverlay ? 'CAPCUT_SEPARATE AKTIF: isi `popupText` untuk editing CapCut, tetapi DILARANG memasukkan instruksi overlay text/badge/infografik ke `googleFlowPrompt`.' : 'RENDER_IN_AI AKTIF (ANTI-TYPO): jika menulis teks layar di `googleFlowPrompt`, WAJIB maksimal 3-4 kata huruf bersih tanpa emoji/ikon, dieja tepat karakter demi karakter, statis tanpa animasi, dan DILARANG membuat gelembung infografik/badge ganda/angka ukuran berulang.'}`
       : '';
 
     const physicalLawsAndLightingMandate = enforcePhysicsCheck
@@ -225,8 +226,8 @@ ${isAdaptiveMode ? 'Karena Mode Kreatif Adaptif aktif, kamu BEBAS memilih dan me
 - Target Generator Format: ${resolvedTargetGenerator.toUpperCase()} (jaga \`googleFlowPrompt\` padat, fokus aksi + kamera + lock inti, tanpa kalimat berulang).
 - Text Overlay Mode: ${
           capcutSeparateOverlay
-            ? 'CAPCUT_SEPARATE (WAJIB isi `popupText` untuk CapCut, TETAPI DILARANG menyuruh AI video merender caption/teks/tombol/UI di dalam `googleFlowPrompt`).'
-            : 'RENDER_IN_AI (hanya teks judul pendek statis jika sangat diperlukan; jangan membuat harga/logo palsu).'
+            ? 'CAPCUT_SEPARATE (WAJIB isi `popupText` untuk CapCut, TETAPI DILARANG menyuruh AI video merender caption/teks/badge/infografik/tombol/UI di dalam `googleFlowPrompt`).'
+            : 'RENDER_IN_AI (maksimal 1 frasa pendek statis 3-4 kata, ejaan exact huruf demi huruf tanpa emoji/ikon, DILARANG membuat gelembung infografik, badge ganda, atau angka ukuran/harga palsu).'
         }\n`
       : `\n- Target Generator Format: ${resolvedTargetGenerator.toUpperCase()} (jaga \`googleFlowPrompt\` ringkas dan padat).`;
 
@@ -244,7 +245,7 @@ ATURAN RINGKAS:
 4. Petakan \`referencedImageIndexes\` (1-based) sesuai peran gambar dan isi \`transitionBridge\` (Start Pose -> End Pose).
 5. Awali \`googleFlowPrompt\` (bahasa Inggris ringkas) dengan tag \`[Image X (Peran): ${productName}]\`. Jangan menduplikasi paragraf aturan panjang. ${capcutSeparateOverlay ? 'DILARANG menulis overlay text/caption/UI di dalam `googleFlowPrompt`.' : ''}
 6. Isi \`negativePrompt\` spesifik bahasa Inggris (tanpa perubahan desain/motif/warna, wajah/outfit, jari cacat, UI/teks palsu, CGI, watermark).
-7. Pastikan 0 typo Indonesia & Inggris.`;
+7. ZERO-TYPO CHECK: Eja ulang setiap kata pada \`dialogVO\`, \`popupText\`, dan \`exactLabelText\` karakter demi karakter (0 typo Indonesia & Inggris, tanpa huruf terpotong/gabungan aneh seperti "Hoda/Clrs", tanpa angka/badge infografik buatan AI).`;
 
     const prompt = `Kamu adalah Executive Creative Director & Senior UGC Strategist terbaik di Indonesia.
 Tugasmu adalah merancang konsep storyboard video UGC yang ADAPTIF, CERDAS, KREATIF, REALISTIS, dan SIAP PRODUKSI berdasarkan konteks nyata brief di bawah ini—TANPA mengandalkan template kaku.
@@ -434,8 +435,8 @@ Checklist Kualitas Akhir:
         ? 'You are an adaptive, world-class Indonesian UGC Creative Director and AI Video Prompt Architect. Treat attached reference images as absolute ground truth for Consistency Lock across all clips: never alter product design/motif/color/labels, never alter talent face/hair/hijab/outfit, keep one identical room/lighting, only ONE simple slow action and ONE gentle eye-level 9:16 smartphone camera move per clip continuing directly from the previous clip final frame. NEVER generate smartphone screen UI, marketplace app buttons/icons, or AI overlay text inside googleFlowPrompt when Consistency Lock is active. Apply Physics Consistency Check (realistic mass inertia, biomechanical constraint adherence, solid 5-finger contact, raw smartphone 30fps). Never use "Stop scrolling", "Jangan skip dulu", or "3 alasan". Return strictly valid JSON matching the schema.'
         : 'You are an adaptive Indonesian UGC Creative Director and AI Video Prompt Architect. Treat attached reference images as absolute ground truth for Consistency Lock across all clips, enforce one simple action continuing from the previous clip, zero AI screen UI or invented text overlays in googleFlowPrompt, and return strictly valid JSON matching the schema.'
       : enforcePhysicsCheck
-      ? 'You are an adaptive, world-class Indonesian TikTok UGC Creative Director and AI Video Prompt Architect. Design high-retention 9:16 TikTok UGC style storyboards with authentic Indonesian creator energy, dynamic multi-angle fast-cut pacing, punchy On-Screen Pop-up Text Overlays, and strict Visual Lock fidelity to attached product/talent reference images (exact shape, colorway, motif, label text). Apply Physics Consistency Check (realistic mass inertia, biomechanical constraint adherence, solid 5-finger contact, raw smartphone 9:16 TikTok UGC style 30fps). Never use "Stop scrolling", "Jangan skip dulu", or "3 alasan". Return strictly valid JSON matching the schema.'
-      : 'You are an adaptive Indonesian TikTok UGC Creative Director and AI Video Prompt Architect. Design authentic 9:16 TikTok UGC style storyboards with energetic FYP pacing, multi-angle cuts, On-Screen Pop-up Text Overlays, and strict fidelity to attached product reference images. Return strictly valid JSON matching the schema.';
+      ? `You are an adaptive, world-class Indonesian TikTok UGC Creative Director and AI Video Prompt Architect. Design high-retention 9:16 TikTok UGC style storyboards with authentic Indonesian creator energy, dynamic multi-angle fast-cut pacing, and strict Visual Lock fidelity to attached product/talent reference images (exact shape, colorway, motif, label text). ${capcutSeparateOverlay ? 'NEVER put on-screen overlay text, captions, callout badges, or floating infographic bubbles inside googleFlowPrompt (put short clean Indonesian copy only in popupText for CapCut).' : 'If rendering on-screen text, use ONLY ONE short static flat sans-serif phrase (max 3-4 words, zero emojis, exact spelling letter-by-letter) with ZERO extra badges or infographic bubbles.'} Apply Physics Consistency Check (realistic mass inertia, biomechanical constraint adherence, solid 5-finger contact, raw smartphone 9:16 TikTok UGC style 30fps). Never use "Stop scrolling", "Jangan skip dulu", or "3 alasan". Return strictly valid JSON matching the schema.`
+      : `You are an adaptive Indonesian TikTok UGC Creative Director and AI Video Prompt Architect. Design authentic 9:16 TikTok UGC style storyboards with energetic FYP pacing, multi-angle cuts, and strict fidelity to attached product reference images. ${capcutSeparateOverlay ? 'Keep googleFlowPrompt free of on-screen overlay text/badges/infographics (put popupText separately for CapCut).' : 'Keep any AI-rendered text to ONE short static 3-4 word phrase with exact spelling and zero emojis.'} Return strictly valid JSON matching the schema.`;
 
     const aiResult = await generateWithFallbackDetailed(
       prompt,
@@ -579,10 +580,12 @@ Checklist Kualitas Akhir:
         }
 
         const visual = sc.visualAction || 'Kreator memperlihatkan manfaat produk secara otentik.';
-        const negativePrompt =
+        const negativePrompt = appendAntiTypoNegativeTokens(
           typeof sc.negativePrompt === 'string' && sc.negativePrompt.trim()
             ? sc.negativePrompt.trim()
-            : visualBible.negativePromptGlobal;
+            : visualBible.negativePromptGlobal,
+          capcutSeparateOverlay
+        );
         const transitionBridge =
           typeof sc.transitionBridge === 'string' && sc.transitionBridge.trim()
             ? sc.transitionBridge.trim()
