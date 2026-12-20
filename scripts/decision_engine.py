@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
-MetaCleaner Deterministic Decision Engine (Single Source of Truth).
-Reads calibrated rules & invariants from data/metacleaner-policy.json so Python
-and Node/TypeScript stay 100% synchronized with zero manual drift and zero random.SystemRandom().
+MetaCleaner Deterministic Curve-Based Decision Engine v2.0 (Single Source of Truth).
+Reads calibrated piecewise-linear response curves, 9 reference archetype profiles,
+and container invariants from data/metacleaner-policy.json so Python and Node/TypeScript
+stay 100% synchronized with zero manual drift and zero random.SystemRandom().
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import hashlib
 import json
 import math
 import os
+import sys
 from functools import lru_cache
 from typing import Any
 
@@ -23,6 +25,76 @@ _POLICY_PATH = os.path.join(_ROOT_DIR, "data", "metacleaner-policy.json")
 def load_policy() -> dict[str, Any]:
     with open(_POLICY_PATH, "r", encoding="utf-8") as fh:
         return json.load(fh)
+
+
+def eval_curve(points: list[list[float]] | list[tuple[float, float]], x: float, fallback: float = 0.0) -> float:
+    """Smooth clamped piecewise-linear interpolation across sorted [x, y] calibration knots."""
+    if not points:
+        return float(fallback)
+    val = float(x)
+    if val <= float(points[0][0]):
+        return float(points[0][1])
+    for i in range(1, len(points)):
+        x0, y0 = float(points[i - 1][0]), float(points[i - 1][1])
+        x1, y1 = float(points[i][0]), float(points[i][1])
+        if val <= x1:
+            span = x1 - x0
+            if span <= 1e-9:
+                return y1
+            t = (val - x0) / span
+            return y0 + t * (y1 - y0)
+    return float(points[-1][1])
+
+
+def match_reference_profile(metrics: dict[str, Any]) -> dict[str, Any]:
+    """Weighted normalized distance match against the expanded referenceProfiles catalog."""
+    policy = load_policy()
+    refs = policy.get("referenceProfiles", [])
+    if not refs:
+        return {"id": "default", "category": "unknown", "label": "Default", "similarity": 0.5, "distance": 1.0}
+
+    # Feature vector: (metric_key, ref_key, scale, weight, default)
+    dims = (
+        ("src_fps", "srcFps", 12.0, 1.35, 30.0),
+        ("avg_luma", "avgLuma", 60.0, 0.85, 125.0),
+        ("entropy_y", "entropyY", 0.14, 1.15, 0.88),
+        ("avg_temporal_diff", "avgTemporalDiff", 4.0, 1.05, 2.5),
+        ("audio_nf_db", "audioNfDb", 22.0, 1.45, -55.0),
+        ("audio_hi14_db", "audioHi14Db", 14.0, 1.05, -58.0),
+        ("audio_hi17_db", "audioHi17Db", 16.0, 1.15, -68.0),
+        ("audio_ms_gap", "audioMsGap", 10.0, 1.00, 18.0),
+        ("audio_silence_cnt", "digitalSilences", 1.2, 1.35, 0.0),
+    )
+
+    best: dict[str, Any] | None = None
+    best_dist = 1e9
+    for ref in refs:
+        feats = ref.get("features", {})
+        sq_sum = 0.0
+        w_sum = 0.0
+        for m_key, r_key, scale, weight, default in dims:
+            raw_m = metrics.get(m_key)
+            if raw_m is None and m_key == "audio_silence_cnt":
+                raw_m = metrics.get("digital_silences")
+            if raw_m is None:
+                continue
+            mv = float(raw_m)
+            rv = float(feats.get(r_key, default))
+            norm_d = (mv - rv) / scale
+            sq_sum += weight * norm_d * norm_d
+            w_sum += weight
+        dist = math.sqrt(sq_sum / w_sum) if w_sum > 0 else 1.0
+        if dist < best_dist:
+            best_dist = dist
+            sim = math.exp(-0.55 * dist)
+            best = {
+                "id": str(ref.get("id", "unknown")),
+                "category": str(ref.get("category", "unknown")),
+                "label": str(ref.get("label", "")),
+                "similarity": round(max(0.05, min(0.99, sim)), 3),
+                "distance": round(dist, 3),
+            }
+    return best or {"id": "default", "category": "unknown", "label": "Default", "similarity": 0.5, "distance": 1.0}
 
 
 def get_container_spec(camera_profile: str = "apple") -> dict[str, Any]:
@@ -69,6 +141,51 @@ def _det_seed(digest: bytes, slot: int) -> int:
     return 100000 + (val % 899999)
 
 
+def _compute_curve_outputs(metrics: dict[str, Any]) -> dict[str, float]:
+    policy = load_policy()
+    curves = policy.get("curves", {})
+    target_fps = float(policy.get("thresholds", {}).get("video", {}).get("targetFps", 30))
+
+    avg_luma = float(metrics.get("avg_luma") or 120.0)
+    entropy_y = float(metrics.get("entropy_y") or 0.85)
+    avg_tdiff = float(metrics.get("avg_temporal_diff") or 1.5)
+    src_fps = float(metrics.get("src_fps") or target_fps)
+    audio_nf_db = float(metrics.get("audio_nf_db") if metrics.get("audio_nf_db") is not None else -60.0)
+    audio_mean_db = float(metrics.get("audio_mean_db") if metrics.get("audio_mean_db") is not None else -22.0)
+    audio_hi17_db = float(metrics.get("audio_hi17_db") if metrics.get("audio_hi17_db") is not None else -80.0)
+    audio_ms_gap = float(metrics.get("audio_ms_gap") if metrics.get("audio_ms_gap") is not None else 12.0)
+    fps_ratio = (src_fps / target_fps) if target_fps > 0 and src_fps > 0 else 1.0
+
+    aq_strength = eval_curve(curves.get("lumaToAqStrength", []), avg_luma, 1.12)
+    grain_bias = eval_curve(curves.get("lumaToGrainBias", []), avg_luma, 1.0)
+    warp_base = eval_curve(curves.get("entropyToWarpBase", []), entropy_y, 2.35)
+    warp_motion_scale = eval_curve(curves.get("motionToWarpScale", []), avg_tdiff, 0.96)
+    keyint_f = eval_curve(curves.get("motionToKeyint", []), avg_tdiff, 60.0)
+    cas_strength = eval_curve(curves.get("motionToCasStrength", []), avg_tdiff, 0.095)
+    bit_budget_boost = eval_curve(curves.get("entropyToBitBudgetBoost", []), entropy_y, 1.08)
+    cadence_risk = eval_curve(curves.get("fpsRatioToCadenceRisk", []), fps_ratio, 0.05)
+    nf_room_scale = eval_curve(curves.get("nfToRoomBedScale", []), audio_nf_db, 0.65)
+    voice_bed_scale = eval_curve(curves.get("voiceToBedScale", []), audio_mean_db, 1.0)
+    exciter_factor = eval_curve(curves.get("hi17DeficitToExciterFactor", []), audio_hi17_db, 0.0)
+    stereo_width_factor = eval_curve(curves.get("msGapToStereoWidth", []), audio_ms_gap, 1.0)
+
+    return {
+        "aq_strength": round(aq_strength, 3),
+        "grain_bias": round(grain_bias, 3),
+        "warp_base_px": round(warp_base, 3),
+        "warp_motion_scale": round(warp_motion_scale, 3),
+        "effective_warp_px": round(max(1.35, min(3.40, warp_base * warp_motion_scale)), 2),
+        "keyint": round(keyint_f, 1),
+        "cas_strength": round(max(0.075, min(0.12, cas_strength)), 3),
+        "bit_budget_boost": round(max(1.0, min(1.22, bit_budget_boost)), 3),
+        "cadence_risk": round(max(0.0, min(1.0, cadence_risk)), 3),
+        "nf_room_scale": round(max(0.0, min(1.25, nf_room_scale)), 3),
+        "voice_bed_scale": round(max(0.70, min(1.15, voice_bed_scale)), 3),
+        "exciter_factor": round(max(0.0, min(1.0, exciter_factor)), 3),
+        "stereo_width_factor": round(max(0.65, min(1.45, stereo_width_factor)), 3),
+    }
+
+
 def build_deterministic_profile(
     metrics: dict[str, Any] | None = None,
     synthid_scramble: str = "aggressive",
@@ -76,13 +193,14 @@ def build_deterministic_profile(
     fingerprint: str = "",
 ) -> dict[str, Any]:
     """
-    Build a deterministic, evidence-bounded camera/ISP/GOP profile.
+    Build a deterministic, curve-interpolated camera/ISP/GOP profile.
     No random.SystemRandom(): identical input metrics + fingerprint always produce identical parameters.
     """
     policy = load_policy()
     m = metrics or {}
     vt = policy["thresholds"]["video"]
     vd = policy["videoDefaults"]
+    cv = _compute_curve_outputs(m)
 
     avg_luma = float(m.get("avg_luma") or 120.0)
     entropy_y = float(m.get("entropy_y") or 0.85)
@@ -106,7 +224,7 @@ def build_deterministic_profile(
         f"{m.get('width', 0)}x{m.get('height', 0)}:{duration_sec:.3f}:{src_fps:.3f}:"
         f"{avg_luma:.1f}:{entropy_y:.4f}:{avg_tdiff:.3f}:{synthid_scramble}:{humanization_preset}"
     )
-    dg = _det_digest(f"mc_v1|{seed_basis}")
+    dg = _det_digest(f"mc_v2|{seed_basis}")
 
     is_agg = synthid_scramble == "aggressive"
     has_grain = humanization_preset in ("grain", "full_human")
@@ -114,7 +232,6 @@ def build_deterministic_profile(
     has_warmth = humanization_preset in ("warmth", "full_human")
 
     sign = -1.0 if (dg[0] & 1) else 1.0
-    # Tight calibrated speed/pitch shifts (avoids noticeable pitch/timing artifacts)
     speed_pts = _det_range(dg, 1, float(vd["speedLow"]), float(vd["speedHigh"]), 4)
     pitch_ratio = _det_range(dg, 2, float(vd["pitchLow"]), float(vd["pitchHigh"]), 4)
     if abs(speed_pts - 1.0) < 0.002:
@@ -122,50 +239,35 @@ def build_deterministic_profile(
     if abs(pitch_ratio - 1.0) < 0.002:
         pitch_ratio = 0.996 if sign < 0 else 1.004
 
-    keyint = int(vd["keyintByArchetype"].get(archetype, 64))
-    min_keyint = int(vd["minKeyintByArchetype"].get(archetype, 18))
+    keyint = max(36, min(90, int(round(cv["keyint"]))))
+    min_keyint = max(12, min(24, int(round(keyint * 0.28))))
     bframes = int(vd.get("bframes", 2))
     refs = int(vd.get("refs", 3))
     aq_mode = int(vd.get("aqMode", 3))
     crf_val = str(vd.get("crf", "21"))
     deblock = str(vd.get("deblock", "-2,-2"))
 
-    # Adapt grain/warp deterministically from visual evidence
+    # Continuous curve-driven warp, grain, sharpening, and AQ
+    scramble_mult = 1.08 if is_agg else (0.94 if synthid_scramble == "balanced" else 0.0)
+    warp_mag = round(max(0.0, cv["effective_warp_px"] * scramble_mult), 2)
+    warp_ax = round(sign * warp_mag, 2)
+    warp_ay = round(sign * warp_mag * 0.88, 2)
+
     low_entropy = 0.0 < entropy_y < float(vt["lowEntropyMax"])
-    if is_plastic and is_agg:
-        noise_y = 2 if low_entropy else 1
-        post_noise_y = 3 if low_entropy else 2
-        warp_ax = round(sign * (3.0 if low_entropy else 2.7), 2)
-        warp_ay = round(sign * (2.6 if low_entropy else 2.4), 2)
-        unsharp_luma = 0.09
-        unsharp_chroma = 0.04
-        cas_strength = 0.11
-    elif is_high_motion:
-        noise_y = 1 if has_grain else 1
-        post_noise_y = 2
-        warp_ax = round(sign * 2.0, 2)
-        warp_ay = round(sign * 1.8, 2)
-        unsharp_luma = 0.07
-        unsharp_chroma = 0.03
-        cas_strength = 0.09
-    else:
-        noise_y = 2 if has_grain else 1
-        post_noise_y = 3 if has_grain else 2
-        warp_ax = round(sign * _det_range(dg, 3, 2.2, 2.8 if is_agg else 2.4, 2), 2)
-        warp_ay = round(sign * _det_range(dg, 4, 1.9, 2.5 if is_agg else 2.1, 2), 2)
-        unsharp_luma = 0.08 if not is_dark else 0.07
-        unsharp_chroma = 0.03
-        cas_strength = 0.10
+    base_grain = (1.35 if has_grain else 1.0) * cv["grain_bias"]
+    noise_y = max(1, min(3, int(round(base_grain))))
+    post_noise_y = max(2, min(4, int(round(base_grain + (0.9 if (is_plastic or low_entropy) else 0.65)))))
+    cas_strength = cv["cas_strength"]
+    unsharp_luma = round(max(0.07, min(0.09, 0.065 + (cas_strength - 0.075) * 0.55)), 2)
+    unsharp_chroma = 0.04 if (is_plastic or low_entropy) else 0.03
 
     cycles = vd.get("warpCycles", [[3, 7], [4, 9], [5, 8]])
     k1_cyc, k2_cyc = cycles[dg[5] % len(cycles)]
 
-    aq_strength_f = 1.18 if is_dark else (1.14 if is_plastic else 1.12)
+    aq_strength_f = cv["aq_strength"]
     echo_d1 = 7 if is_high_motion else 8
     echo_d2 = 16 if is_high_motion else 17
     echo_d3 = 27 if is_high_motion else 29
-
-    # Deterministic creation-time offset (1h..12h before call site uses this integer)
     ctime_offset_sec = 3600 + (int.from_bytes(dg[8:12], "big") % 39600)
 
     return {
@@ -251,13 +353,14 @@ def build_deterministic_profile(
         "seed_air": _det_seed(dg, 5),
         "ctime_offset_sec": ctime_offset_sec,
         "archetype": archetype,
+        "curve_outputs": cv,
     }
 
 
-def _compute_confidence(metrics: dict[str, Any], reasons_count: int) -> float:
+def _compute_confidence(metrics: dict[str, Any], reasons_count: int, ref_similarity: float = 0.5) -> float:
     """
-    Honest evidence-completeness & rule-margin confidence in [0.35, 0.96].
-    Never reports 1.00 because calibrationStatus.empiricalBenchmarkRun is false.
+    Honest evidence-completeness + reference-profile similarity confidence in [0.35, 0.95].
+    Never reports 1.00 while calibrationStatus.empiricalBenchmarkRun is false.
     """
     expected_keys = (
         "avg_luma", "entropy_y", "avg_temporal_diff",
@@ -266,11 +369,10 @@ def _compute_confidence(metrics: dict[str, Any], reasons_count: int) -> float:
     )
     present = sum(1 for k in expected_keys if metrics.get(k) is not None)
     completeness = present / float(len(expected_keys))
-    score = 0.42 + 0.46 * completeness + (0.04 if reasons_count >= 2 else 0.0)
-    # Slightly discount when audio is missing or extreme sparse
+    score = 0.38 + 0.36 * completeness + 0.16 * ref_similarity + (0.04 if reasons_count >= 2 else 0.0)
     if metrics.get("has_audio") is False:
         score = min(score, 0.85)
-    return round(max(0.35, min(0.96, score)), 3)
+    return round(max(0.35, min(0.95, score)), 3)
 
 
 def build_decision_plan(
@@ -287,6 +389,8 @@ def build_decision_plan(
     at = policy["thresholds"]["audio"]
     routes = policy["audioRoutes"]
 
+    cv = _compute_curve_outputs(metrics)
+    matched_ref = match_reference_profile(metrics)
     profile = job_profile if job_profile is not None else build_deterministic_profile(
         metrics, synthid_scramble=synthid_scramble, humanization_preset=humanization_preset
     )
@@ -373,14 +477,30 @@ def build_decision_plan(
         reasons.append(f"audio:dry_vocal_zero_hiss(nf={audio_nf_db:.1f},sil={digital_silences})")
 
     route_cfg = routes[audio_route]
+    if audio_route in ("quiet_dry_vocal_room", "vocoder_cliff_repair", "muted_hf_hiss"):
+        # Smooth continuous curve-derived room bed scale instead of static jump
+        base_pink_scale = round(
+            max(0.20, min(float(route_cfg["maxPinkScale"]), max(float(route_cfg["basePinkScale"]) * 0.55, cv["nf_room_scale"]))),
+            3,
+        )
+        if digital_silences > 0:
+            base_pink_scale = round(max(base_pink_scale, float(route_cfg["basePinkScale"])), 3)
+    else:
+        base_pink_scale = float(route_cfg["basePinkScale"])
+
+    if cv["cadence_risk"] >= 0.55:
+        reasons.append(f"video:fractional_fps_mcfi(risk={cv['cadence_risk']:.2f})")
     if is_plastic:
         reasons.append(f"video:plastic_low_grain(ent={entropy_y:.3f},tdiff={avg_tdiff:.2f})")
     if is_high_motion:
-        reasons.append(f"video:high_motion(tdiff={avg_tdiff:.2f})")
+        reasons.append(f"video:high_motion(tdiff={avg_tdiff:.2f},warp={cv['effective_warp_px']:.2f}px)")
     if is_dark:
-        reasons.append(f"video:dark_luma({avg_luma:.1f})")
+        reasons.append(f"video:dark_luma({avg_luma:.1f},aq={cv['aq_strength']:.2f})")
     elif is_bright:
         reasons.append(f"video:bright_luma({avg_luma:.1f})")
+    if audio_ms_gap >= float(at.get("pseudoMonoMsGapMin", 26.0)):
+        reasons.append(f"audio:pseudo_mono_widen(ms={audio_ms_gap:.1f}dB,w={cv['stereo_width_factor']:.2f})")
+    reasons.append(f"ref:{matched_ref['id']}(sim={matched_ref['similarity']:.2f})")
     reasons.append(f"container:{container['majorBrand']}:{container['videoHandler']}")
 
     archetype = (
@@ -388,7 +508,10 @@ def build_decision_plan(
         + ("plastic" if is_plastic else "motion" if is_high_motion else "standard")
     )
 
-    confidence = _compute_confidence(metrics, len(reasons))
+    confidence = _compute_confidence(metrics, len(reasons), matched_ref["similarity"])
+    cadence_level = "high" if cv["cadence_risk"] >= 0.60 else ("medium" if cv["cadence_risk"] >= 0.25 else "low")
+    bit_boost = round(max(cv["bit_budget_boost"], 1.08 if use_upscale else 1.0), 3)
+
     return {
         "policy_version": policy["policyVersion"],
         "calibration_mode": policy["calibrationStatus"]["mode"],
@@ -401,12 +524,15 @@ def build_decision_plan(
         "audio_route": audio_route,
         "audio_route_cfg": dict(route_cfg),
         "container_spec": container,
+        "matched_reference": matched_ref,
+        "curve_outputs": cv,
+        "cadence_risk": cadence_level,
         "is_dark": is_dark,
         "is_plastic": is_plastic,
         "is_quiet_sparse": is_quiet_sparse,
         "suppress_hf_hiss": suppress_hf_hiss,
         "recenter_stereo": recenter_stereo,
-        "base_pink_scale": float(route_cfg["basePinkScale"]),
+        "base_pink_scale": base_pink_scale,
         "max_pink_scale": float(route_cfg["maxPinkScale"]),
         "base_air_scale": float(route_cfg["baseAirScale"]),
         "enable_voice_humanizer_air": bool(route_cfg.get("enableVoiceHumanizerAir", False)),
@@ -415,7 +541,8 @@ def build_decision_plan(
         "room_bed_lowpass_hz": int(at["roomBedLowpassHz"]),
         "mono_comp_db": mono_comp_db,
         "tame_hot_hi14": has_hot_hi14,
-        "bit_budget_boost": 1.12 if (is_plastic or is_dark or use_upscale) else 1.0,
+        "bit_budget_boost": bit_boost,
+        "profile_keyint": int(profile.get("keyint", 60)),
     }
 
 
@@ -427,14 +554,15 @@ def resolve_audio_air_from_policy(
     pink_scale: float = 1.0,
 ) -> tuple[float, float, float, float, float, float, float, int]:
     """
-    Zero-Hiss policy-driven audio bed & subtle harmonic bridge.
+    Zero-Hiss curve-driven audio bed & subtle harmonic bridge.
     Returns: (pink_amp, brown_amp, 0.0, 0.0, ex_amount, ex_drive, ex_blend, ex_freq)
     """
     policy = load_policy()
+    curves = policy.get("curves", {})
     routes = policy["audioRoutes"]
     cfg = routes.get(audio_route, routes["quiet_dry_vocal_room"])
-    clamped_scale = max(0.0, min(float(cfg.get("maxPinkScale", 0.95)), float(pink_scale)))
-    voice_scale = max(0.75, min(1.15, 10.0 ** ((expected_voice_db + 22.0) / 40.0)))
+    clamped_scale = max(0.0, min(float(cfg.get("maxPinkScale", 1.50)), float(pink_scale)))
+    voice_scale = eval_curve(curves.get("voiceToBedScale", []), expected_voice_db, 1.0)
     pink_amp = round(float(cfg.get("pinkAmpBase", 0.0)) * voice_scale * clamped_scale, 6)
     brown_amp = round(float(cfg.get("brownAmpBase", 0.0)) * voice_scale * clamped_scale, 6)
 
@@ -442,8 +570,7 @@ def resolve_audio_air_from_policy(
         return (pink_amp, brown_amp, 0.0, 0.0, 0.0, 1.0, 0.0, int(cfg.get("exciterFreqHz", 7200)))
 
     eff_hi17 = min(input_hi17_db, input_hi14_db - 2.5)
-    deficit_17 = max(0.0, -56.0 - eff_hi17)
-    factor = min(1.0, deficit_17 / 22.0)
+    factor = eval_curve(curves.get("hi17DeficitToExciterFactor", []), eff_hi17, 0.0)
     quiet_damp = 0.35 if expected_voice_db < -28.0 else 1.0
     ex_amount = round(min(float(cfg.get("exciterAmountCap", 0.16)), (0.06 + 0.10 * factor) * quiet_damp), 2)
     ex_drive = round(min(float(cfg.get("exciterDriveCap", 1.05)), 1.02 + 0.03 * factor), 2)
@@ -452,7 +579,47 @@ def resolve_audio_air_from_policy(
     return (pink_amp, brown_amp, 0.0, 0.0, ex_amount, ex_drive, ex_blend, ex_freq)
 
 
+def _run_self_test() -> dict[str, Any]:
+    policy = load_policy()
+    results = []
+    for ref in policy.get("referenceProfiles", []):
+        f = ref["features"]
+        m = {
+            "src_fps": f["srcFps"],
+            "avg_luma": f["avgLuma"],
+            "entropy_y": f["entropyY"],
+            "avg_temporal_diff": f["avgTemporalDiff"],
+            "audio_nf_db": f["audioNfDb"],
+            "audio_hi14_db": f["audioHi14Db"],
+            "audio_hi17_db": f["audioHi17Db"],
+            "audio_ms_gap": f["audioMsGap"],
+            "audio_silence_cnt": int(f["digitalSilences"]),
+            "audio_mean_db": -19.0,
+            "audio_low_db": -19.5,
+            "duration_sec": 10.0,
+        }
+        p = build_deterministic_profile(m)
+        plan = build_decision_plan(m, p)
+        results.append({
+            "expected": ref["id"],
+            "matched": plan["matched_reference"]["id"],
+            "sim": plan["matched_reference"]["similarity"],
+            "route": plan["audio_route"],
+            "pinkScale": plan["base_pink_scale"],
+            "warp": plan["curve_outputs"]["effective_warp_px"],
+            "keyint": p["keyint"],
+            "aq": p["aq_strength"],
+            "cadenceRisk": plan["cadence_risk"],
+            "conf": plan["confidence"],
+        })
+    passed = sum(1 for r in results if r["expected"] == r["matched"])
+    return {"ok": passed == len(results), "policy": policy["policyVersion"], "matchedCount": passed, "total": len(results), "results": results}
+
+
 if __name__ == "__main__":
-    p = build_deterministic_profile({"avg_luma": 120, "entropy_y": 0.91, "avg_temporal_diff": 1.6})
-    plan = build_decision_plan({"avg_luma": 120, "entropy_y": 0.91, "avg_temporal_diff": 1.6, "audio_nf_db": -52.0, "audio_hi14_db": -60.0, "audio_hi17_db": -74.0, "audio_mean_db": -18.4, "audio_low_db": -18.5, "audio_silence_cnt": 0}, p)
-    print(json.dumps({"ok": True, "policy": plan["policy_version"], "audio_route": plan["audio_route"], "confidence": plan["confidence"], "reasons": plan["reasons"]}, indent=2))
+    if "--self-test" in sys.argv:
+        print(json.dumps(_run_self_test(), indent=2))
+    else:
+        p = build_deterministic_profile({"avg_luma": 120, "entropy_y": 0.91, "avg_temporal_diff": 1.6})
+        plan = build_decision_plan({"avg_luma": 120, "entropy_y": 0.91, "avg_temporal_diff": 1.6, "audio_nf_db": -52.0, "audio_hi14_db": -60.0, "audio_hi17_db": -74.0, "audio_mean_db": -18.4, "audio_low_db": -18.5, "audio_silence_cnt": 0}, p)
+        print(json.dumps({"ok": True, "policy": plan["policy_version"], "audio_route": plan["audio_route"], "matched_reference": plan["matched_reference"], "confidence": plan["confidence"], "curve_outputs": plan["curve_outputs"]}, indent=2))

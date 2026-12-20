@@ -1,10 +1,10 @@
 {
-  "schemaVersion": "1.0.0",
-  "policyVersion": "metacleaner-policy-v1.0",
+  "schemaVersion": "2.0.0",
+  "policyVersion": "metacleaner-policy-v2.0",
   "calibrationStatus": {
-    "mode": "calibrated_heuristic_v1",
+    "mode": "calibrated_curve_heuristic_v2",
     "empiricalBenchmarkRun": false,
-    "note": "Threshold dan bobot confidence saat ini dikalibrasi secara forensik/akustik dari pengukuran pipeline lokal. Jalankan evaluasi offline terhadap split GenVidBench & Mozilla Data Collective sebelum menandai empiricalBenchmarkRun=true.",
+    "note": "Engine v2.0 menggunakan kurva respons kontinu piecewise-linear dan pencocokan profil referensi terdekat (9 arketipe AI & UGC). Jalankan evaluasi batch offline terhadap split GenVidBench & Mozilla Data Collective sebelum menandai empiricalBenchmarkRun=true.",
     "goldenRuleReferences": [
       {
         "id": "genvidbench",
@@ -83,11 +83,261 @@
       "vocoderCliffHi14MaxDb": -64.0,
       "quietSparseVoiceMaxDb": -27.5,
       "stereoRecenterMsGapMax": 2.5,
+      "pseudoMonoMsGapMin": 26.0,
       "hotHi14Db": -44.0,
       "monoCompDb": 2.8,
       "roomBedLowpassHz": 620
     }
   },
+  "curves": {
+    "lumaToAqStrength": [
+      [20.0, 1.24],
+      [55.0, 1.19],
+      [110.0, 1.14],
+      [165.0, 1.10],
+      [225.0, 1.07]
+    ],
+    "lumaToGrainBias": [
+      [20.0, 1.28],
+      [60.0, 1.14],
+      [120.0, 1.00],
+      [180.0, 0.88],
+      [230.0, 0.78]
+    ],
+    "entropyToWarpBase": [
+      [0.45, 3.15],
+      [0.65, 2.85],
+      [0.78, 2.55],
+      [0.88, 2.25],
+      [0.98, 1.95]
+    ],
+    "motionToWarpScale": [
+      [0.2, 1.12],
+      [1.0, 1.04],
+      [2.2, 0.96],
+      [5.5, 0.84],
+      [10.0, 0.74],
+      [16.0, 0.68]
+    ],
+    "motionToKeyint": [
+      [0.2, 72.0],
+      [1.0, 64.0],
+      [2.2, 58.0],
+      [5.5, 50.0],
+      [10.0, 46.0],
+      [16.0, 42.0]
+    ],
+    "motionToCasStrength": [
+      [0.2, 0.115],
+      [1.5, 0.102],
+      [3.5, 0.092],
+      [7.0, 0.084],
+      [14.0, 0.075]
+    ],
+    "entropyToBitBudgetBoost": [
+      [0.45, 1.18],
+      [0.68, 1.14],
+      [0.82, 1.10],
+      [0.92, 1.05],
+      [0.98, 1.00]
+    ],
+    "fpsRatioToCadenceRisk": [
+      [0.40, 0.95],
+      [0.53, 0.88],
+      [0.80, 0.76],
+      [0.833, 0.68],
+      [0.96, 0.12],
+      [1.00, 0.04],
+      [1.95, 0.18],
+      [2.05, 0.16]
+    ],
+    "nfToRoomBedScale": [
+      [-96.0, 0.86],
+      [-76.0, 0.78],
+      [-64.0, 0.70],
+      [-56.0, 0.58],
+      [-50.0, 0.36],
+      [-45.0, 0.16],
+      [-38.0, 0.00]
+    ],
+    "voiceToBedScale": [
+      [-42.0, 0.72],
+      [-30.0, 0.84],
+      [-22.0, 1.00],
+      [-14.0, 1.08],
+      [-8.0, 1.12]
+    ],
+    "hi17DeficitToExciterFactor": [
+      [-90.0, 1.00],
+      [-78.0, 0.82],
+      [-70.0, 0.52],
+      [-62.0, 0.24],
+      [-55.0, 0.00]
+    ],
+    "msGapToStereoWidth": [
+      [0.0, 0.72],
+      [2.5, 0.90],
+      [10.0, 1.00],
+      [20.0, 1.08],
+      [28.0, 1.24],
+      [38.0, 1.38]
+    ]
+  },
+  "referenceProfiles": [
+    {
+      "id": "ai_veo_24fps_tts",
+      "category": "ai_generated",
+      "label": "AI 24fps + TTS Kering (pola Veo/Cloud)",
+      "features": {
+        "srcFps": 24.0,
+        "avgLuma": 135.0,
+        "entropyY": 0.90,
+        "avgTemporalDiff": 6.5,
+        "audioNfDb": -90.0,
+        "audioHi14Db": -58.0,
+        "audioHi17Db": -72.0,
+        "audioMsGap": 30.0,
+        "digitalSilences": 1.0
+      },
+      "notes": "24fps, jeda digital <-55dB, pseudo-mono >26dB, sering membawa C2PA/SynthID/SEI."
+    },
+    {
+      "id": "ai_kling_smooth_plastic",
+      "category": "ai_generated",
+      "label": "AI Smooth/Plastic Rendah Grain (pola Kling/Hailuo)",
+      "features": {
+        "srcFps": 24.0,
+        "avgLuma": 122.0,
+        "entropyY": 0.72,
+        "avgTemporalDiff": 0.75,
+        "audioNfDb": -78.0,
+        "audioHi14Db": -66.0,
+        "audioHi17Db": -80.0,
+        "audioMsGap": 28.0,
+        "digitalSilences": 1.0
+      },
+      "notes": "Entropi tekstur dan selisih antar-frame rendah; butuh PRNU/warp lebih adaptif."
+    },
+    {
+      "id": "ai_sora_high_motion",
+      "category": "ai_generated",
+      "label": "AI Cinematic High-Motion (pola Sora/Pika)",
+      "features": {
+        "srcFps": 24.0,
+        "avgLuma": 118.0,
+        "entropyY": 0.88,
+        "avgTemporalDiff": 10.5,
+        "audioNfDb": -82.0,
+        "audioHi14Db": -64.0,
+        "audioHi17Db": -76.0,
+        "audioMsGap": 24.0,
+        "digitalSilences": 1.0
+      },
+      "notes": "Gerakan cepat; butuh MCFI forward-pull bicubic, warp diredam, GOP lebih pendek."
+    },
+    {
+      "id": "ai_runway_dark_cine",
+      "category": "ai_generated",
+      "label": "AI Low-Light/Dark Grading (pola Runway/Gen-3)",
+      "features": {
+        "srcFps": 24.0,
+        "avgLuma": 54.0,
+        "entropyY": 0.76,
+        "avgTemporalDiff": 1.4,
+        "audioNfDb": -74.0,
+        "audioHi14Db": -65.0,
+        "audioHi17Db": -78.0,
+        "audioMsGap": 26.0,
+        "digitalSilences": 1.0
+      },
+      "notes": "Area gelap rentan banding; AQ strength dinaikkan lewat kurva luma."
+    },
+    {
+      "id": "ai_tts_vocoder_cliff",
+      "category": "ai_generated",
+      "label": "Video Bicara + TTS Vocoder Cliff >17kHz",
+      "features": {
+        "srcFps": 30.0,
+        "avgLuma": 128.0,
+        "entropyY": 0.85,
+        "avgTemporalDiff": 1.6,
+        "audioNfDb": -86.0,
+        "audioHi14Db": -68.0,
+        "audioHi17Db": -84.0,
+        "audioMsGap": 31.0,
+        "digitalSilences": 2.0
+      },
+      "notes": "Spektrum >17kHz terpotong curam; aktifkan harmonic bridge sangat tipis tanpa desisan."
+    },
+    {
+      "id": "ugc_iphone_organic_30fps",
+      "category": "organic_ugc",
+      "label": "Kamera Smartphone Organik 30fps",
+      "features": {
+        "srcFps": 30.0,
+        "avgLuma": 126.0,
+        "entropyY": 0.92,
+        "avgTemporalDiff": 2.8,
+        "audioNfDb": -48.0,
+        "audioHi14Db": -54.0,
+        "audioHi17Db": -62.0,
+        "audioMsGap": 14.0,
+        "digitalSilences": 0.0
+      },
+      "notes": "Lantai ruangan alami -44..-52dB, tidak ada jeda digital, M/S stereo wajar."
+    },
+    {
+      "id": "ugc_android_music_bgm",
+      "category": "organic_ugc",
+      "label": "UGC dengan BGM / Ambience Kontinu",
+      "features": {
+        "srcFps": 30.0,
+        "avgLuma": 132.0,
+        "entropyY": 0.89,
+        "avgTemporalDiff": 3.4,
+        "audioNfDb": -37.0,
+        "audioHi14Db": -47.0,
+        "audioHi17Db": -53.0,
+        "audioMsGap": 10.0,
+        "digitalSilences": 0.0
+      },
+      "notes": "Jaga kejernihan musik/ambience tanpa menambahkan noise bed sama sekali."
+    },
+    {
+      "id": "ugc_noisy_mic_outdoor",
+      "category": "organic_ugc",
+      "label": "UGC Outdoor / Mic Berdesis",
+      "features": {
+        "srcFps": 30.0,
+        "avgLuma": 168.0,
+        "entropyY": 0.93,
+        "avgTemporalDiff": 4.2,
+        "audioNfDb": -34.0,
+        "audioHi14Db": -42.0,
+        "audioHi17Db": -49.0,
+        "audioMsGap": 12.0,
+        "digitalSilences": 0.0
+      },
+      "notes": "Desisan HF asli sudah tinggi; denoise ringan tanpa exciter/air tambahan."
+    },
+    {
+      "id": "ugc_screenrec_pulldown",
+      "category": "reencoded_pulldown",
+      "label": "Rekaman Ulang / Pulldown 24->30fps",
+      "features": {
+        "srcFps": 30.0,
+        "avgLuma": 124.0,
+        "entropyY": 0.84,
+        "avgTemporalDiff": 1.9,
+        "audioNfDb": -56.0,
+        "audioHi14Db": -60.0,
+        "audioHi17Db": -72.0,
+        "audioMsGap": 18.0,
+        "digitalSilences": 0.0
+      },
+      "notes": "Frame duplikat periodik atau re-encode platform; bersihkan tanpa alpha-blend."
+    }
+  ],
   "audioRoutes": {
     "preserve_music_ambient": {
       "description": "Input memiliki musik/ambience alami dan tidak hening digital; jaga kejernihan tanpa desisan tambahan.",
@@ -101,7 +351,7 @@
       "brownAmpBase": 0.0
     },
     "quiet_dry_vocal_room": {
-      "description": "Vokal kering tanpa desisan; gunakan warm room bed ultra-pelan <620Hz saja agar bebas jeda hening digital dan noise floor <-55dB tanpa desisan di 1-14kHz.",
+      "description": "Vokal kering tanpa desisan; gunakan warm room bed ultra-pelan <620Hz berbasis kurva defisit NF agar bebas jeda hening digital tanpa desisan 1-14kHz.",
       "enableVoiceHumanizerAir": false,
       "enableExciter": false,
       "enableAdaptiveDenoise": false,
@@ -112,7 +362,7 @@
       "brownAmpBase": 0.01000
     },
     "vocoder_cliff_repair": {
-      "description": "Terdeteksi pemotongan spektrum >17kHz (vocoder cliff); pulihkan harmonik tipis berbasis vokal asli dengan batas anti-desisan ketat.",
+      "description": "Terdeteksi pemotongan spektrum >17kHz (vocoder cliff); pulihkan harmonik tipis berbasis vokal asli mengikuti kurva defisit >17kHz.",
       "enableVoiceHumanizerAir": false,
       "enableExciter": true,
       "enableAdaptiveDenoise": false,

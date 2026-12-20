@@ -683,7 +683,7 @@ export const WatermarkNoiseVisualizer: React.FC<WatermarkNoiseVisualizerProps> =
           <div className="relative bg-black rounded-lg overflow-hidden border border-slate-800 min-h-[210px] flex items-center justify-center">
             {!previewUrlAfter && (
               <div className="text-xs text-slate-500 text-center px-6 py-12">
-                Jalankan proses Cloud FFmpeg terlebih dahulu untuk melihat perbandingan visual heatmap watermark sesudah sanitasi.
+                Jalankan pembersihan video terlebih dahulu untuk melihat perbandingan visual heatmap sesudah proses.
               </div>
             )}
             {previewUrlAfter && loadingAfter && (

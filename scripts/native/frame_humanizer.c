@@ -276,6 +276,29 @@ static inline uint8_t sample_bilinear(const uint8_t *img, int w, int h, float fx
     return (uint8_t)(iv < 0 ? 0 : (iv > 255 ? 255 : iv));
 }
 
+static inline float cubic_hermite(float p0, float p1, float p2, float p3, float t) {
+    float a = -0.5f * p0 + 1.5f * p1 - 1.5f * p2 + 0.5f * p3;
+    float b = p0 - 2.5f * p1 + 2.0f * p2 - 0.5f * p3;
+    float c = -0.5f * p0 + 0.5f * p2;
+    return ((a * t + b) * t + c) * t + p1;
+}
+
+static inline uint8_t sample_bicubic(const uint8_t *img, int w, int h, float fx, float fy) {
+    if (fx < 1.0f || fx >= (float)(w - 2) || fy < 1.0f || fy >= (float)(h - 2)) {
+        return sample_bilinear(img, w, h, fx, fy);
+    }
+    int x0 = (int)fx, y0 = (int)fy;
+    float dx = fx - x0, dy = fy - y0;
+    float cols[4];
+    for (int j = -1; j <= 2; j++) {
+        const uint8_t *row = img + (y0 + j) * w + x0;
+        cols[j + 1] = cubic_hermite((float)row[-1], (float)row[0], (float)row[1], (float)row[2], dx);
+    }
+    float v = cubic_hermite(cols[0], cols[1], cols[2], cols[3], dy);
+    int iv = (int)(v + 0.5f);
+    return (uint8_t)(iv < 0 ? 0 : (iv > 255 ? 255 : iv));
+}
+
 int main(int argc, char **argv) {
     if (argc < 8) {
         fprintf(stderr, "Usage: %s <w> <h> <in_fps> <out_fps> <warp_ax> <warp_ay> <grain_amp> <seed>\n", argv[0]);
@@ -443,7 +466,7 @@ int main(int argc, char **argv) {
 
                         float base_v;
                         if (is_direct) {
-                            base_v = (float)sample_bilinear(direct_src->y, w, h, (float)x + wdx, (float)y + wdy);
+                            base_v = (float)sample_bicubic(direct_src->y, w, h, (float)x + wdx, (float)y + wdy);
                         } else {
                             float fbx = (x / 16.0f) - 0.5f;
                             if (fbx < 0.0f) fbx = 0.0f;
@@ -458,15 +481,19 @@ int main(int argc, char **argv) {
                                      + dx_b * (1.0f - dy_b) * mvy[by0 * bw + bx1]
                                      + (1.0f - dx_b) * dy_b * mvy[by1 * bw + bx0]
                                      + dx_b * dy_b * mvy[by1 * bw + bx1];
-                            /* Motion-compensated nearest sharp frame avoids alpha-blend blur & double-exposure ghosting */
+                            /* Forward-pull MV sign: feature at (x,y) in k0 moves to (x+vx,y+vy) in k1.
+                             * At intermediate time alpha, pull k0 from (x - alpha*vx, y - alpha*vy)
+                             * and k1 from (x + (1-alpha)*vx, y + (1-alpha)*vy) with Catmull-Rom sharpness. */
+                            float src_x0 = (float)x - alpha * vx + wdx;
+                            float src_y0 = (float)y - alpha * vy + wdy;
+                            float src_x1 = (float)x + (1.0f - alpha) * vx + wdx;
+                            float src_y1 = (float)y + (1.0f - alpha) * vy + wdy;
+                            uint8_t p0 = sample_bicubic(k0->y, w, h, src_x0, src_y0);
+                            uint8_t p1s = sample_bicubic(k1->y, w, h, src_x1, src_y1);
                             if (alpha < 0.5f) {
-                                uint8_t p0 = sample_bilinear(k0->y, w, h, (float)x + alpha * vx + wdx, (float)y + alpha * vy + wdy);
-                                uint8_t p1s = sample_bilinear(k1->y, w, h, (float)x - (1.0f - alpha) * vx + wdx, (float)y - (1.0f - alpha) * vy + wdy);
-                                base_v = (abs((int)p0 - (int)p1s) <= 2) ? (0.75f * (float)p0 + 0.25f * (float)p1s) : (float)p0;
+                                base_v = (abs((int)p0 - (int)p1s) <= 1) ? (0.85f * (float)p0 + 0.15f * (float)p1s) : (float)p0;
                             } else {
-                                uint8_t p0 = sample_bilinear(k0->y, w, h, (float)x + alpha * vx + wdx, (float)y + alpha * vy + wdy);
-                                uint8_t p1s = sample_bilinear(k1->y, w, h, (float)x - (1.0f - alpha) * vx + wdx, (float)y - (1.0f - alpha) * vy + wdy);
-                                base_v = (abs((int)p0 - (int)p1s) <= 2) ? (0.25f * (float)p0 + 0.75f * (float)p1s) : (float)p1s;
+                                base_v = (abs((int)p0 - (int)p1s) <= 1) ? (0.15f * (float)p0 + 0.85f * (float)p1s) : (float)p1s;
                             }
                         }
 
@@ -505,11 +532,11 @@ int main(int argc, char **argv) {
                             float vx = 0.5f * (float)mvx[by * bw + bx];
                             float vy = 0.5f * (float)mvy[by * bw + bx];
                             if (alpha < 0.5f) {
-                                ou[y * hw + x] = sample_bilinear(k0->u, hw, hh, (float)x + alpha * vx + wdx, (float)y + alpha * vy + wdy);
-                                ov[y * hw + x] = sample_bilinear(k0->v, hw, hh, (float)x + alpha * vx + wdx, (float)y + alpha * vy + wdy);
+                                ou[y * hw + x] = sample_bilinear(k0->u, hw, hh, (float)x - alpha * vx + wdx, (float)y - alpha * vy + wdy);
+                                ov[y * hw + x] = sample_bilinear(k0->v, hw, hh, (float)x - alpha * vx + wdx, (float)y - alpha * vy + wdy);
                             } else {
-                                ou[y * hw + x] = sample_bilinear(k1->u, hw, hh, (float)x - (1.0f - alpha) * vx + wdx, (float)y - (1.0f - alpha) * vy + wdy);
-                                ov[y * hw + x] = sample_bilinear(k1->v, hw, hh, (float)x - (1.0f - alpha) * vx + wdx, (float)y - (1.0f - alpha) * vy + wdy);
+                                ou[y * hw + x] = sample_bilinear(k1->u, hw, hh, (float)x + (1.0f - alpha) * vx + wdx, (float)y + (1.0f - alpha) * vy + wdy);
+                                ov[y * hw + x] = sample_bilinear(k1->v, hw, hh, (float)x + (1.0f - alpha) * vx + wdx, (float)y + (1.0f - alpha) * vy + wdy);
                             }
                         }
                     }

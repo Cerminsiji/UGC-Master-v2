@@ -12,7 +12,6 @@ import {
   ChevronUp,
   Clock,
   Copy,
-  Cpu,
   Download,
   Eye,
   FileSearch,
@@ -20,16 +19,13 @@ import {
   Layers,
   RefreshCw,
   Share2,
-  Shield,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
   Terminal,
   Trash2,
   UploadCloud,
   Volume2,
   WifiOff,
-  Zap,
 } from 'lucide-react';
 import type { ExternalProbeReport } from '@/lib/video-probe';
 import type { CleanerProgressState } from '@/lib/meta-cleaner-progress';
@@ -577,8 +573,7 @@ export const MetaCleanerPro: React.FC = () => {
   const [probeErrorBefore, setProbeErrorBefore] = useState<string | null>(null);
   const [probeErrorAfter, setProbeErrorAfter] = useState<string | null>(null);
 
-  // Single collapsed Forensic Audit & Log drawer (collapsed by default for clean AIO UX)
-  const [showVersionHistory, setShowVersionHistory] = useState(false);
+  // Single collapsed Forensic Audit & Log drawer (collapsed by default for clean UX)
   const [showAuditDrawer, setShowAuditDrawer] = useState(false);
   const [auditTab, setAuditTab] = useState<'triggers' | 'av' | 'diag' | 'heatmap' | 'logs'>('av');
   const [diagTarget, setDiagTarget] = useState<'before' | 'after'>('after');
@@ -617,7 +612,7 @@ export const MetaCleanerPro: React.FC = () => {
     {
       id: 'init-1',
       time: '--:--:--',
-      text: '[MetaCleaner Pro v12.5] Pipeline aktif: Natural Grain & Bitrate + Neutral Skin Tone + TikTok Loudness (-16 dB) + OEM Handler + Zero-SEI/C2PA.',
+      text: '[MetaCleaner] Siap memproses video dengan kualitas visual alami, audio bersih, dan metadata yang dirapikan.',
       color: 'indigo',
     },
   ]);
@@ -1807,7 +1802,7 @@ export const MetaCleanerPro: React.FC = () => {
             throw new Error(
               sseOutcome.state.error ||
                 sseOutcome.state.message ||
-                'Server FFmpeg gagal memproses video.'
+                'Server gagal memproses video.'
             );
           }
 
@@ -1845,7 +1840,7 @@ export const MetaCleanerPro: React.FC = () => {
               }
               if (snap.state.stage === 'failed') {
                 throw new Error(
-                  snap.state.error || snap.state.message || 'Server FFmpeg gagal memproses video.'
+                  snap.state.error || snap.state.message || 'Server gagal memproses video.'
                 );
               }
               syncProgressSnapshot(snap.state, false);
@@ -1853,6 +1848,7 @@ export const MetaCleanerPro: React.FC = () => {
           } catch (resyncErr: any) {
             if (
               resyncErr?.message?.includes('FFmpeg gagal') ||
+              resyncErr?.message?.includes('gagal memproses') ||
               resyncErr?.message?.includes('batas 5 menit') ||
               resyncErr?.message?.includes('Sesi worker') ||
               resyncErr?.message?.includes('melebihi batas')
@@ -2316,95 +2312,46 @@ export const MetaCleanerPro: React.FC = () => {
   const outBytes = processedBlob?.size ?? cloudProgress?.outputSizeBytes ?? 0;
 
   return (
-    <div className="bg-slate-950 text-slate-100 rounded-2xl border border-slate-800 overflow-hidden shadow-2xl">
-      {/* HEADER AIO */}
-      <div className="bg-slate-900/90 backdrop-blur border-b border-slate-800 px-4 sm:px-6 py-4 space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <div className="bg-slate-950 text-slate-100 rounded-2xl border border-slate-800/90 overflow-hidden shadow-xl">
+      {/* HEADER */}
+      <div className="bg-slate-900/70 border-b border-slate-800 px-5 sm:px-6 py-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 shrink-0 bg-gradient-to-br from-emerald-500 to-cyan-600 rounded-xl flex items-center justify-center text-white shadow-lg shadow-emerald-900/30">
-              <Zap className="w-5 h-5" />
+            <div className="w-9 h-9 shrink-0 bg-emerald-500/15 border border-emerald-500/25 rounded-xl flex items-center justify-center text-emerald-400">
+              <ShieldCheck className="w-5 h-5" />
             </div>
-            <div className="min-w-0 flex-1 space-y-0.5">
-              <h2 className="font-bold text-base sm:text-lg leading-tight text-white">
-                MetaCleaner Pro v12.5
+            <div className="min-w-0 flex-1">
+              <h2 className="font-semibold text-base sm:text-lg leading-tight tracking-tight text-white">
+                MetaCleaner
               </h2>
-              <p className="text-xs text-slate-400 leading-snug break-words whitespace-normal">
-                Natural Grain &amp; Bitrate, Neutral Skin Tone, TikTok Loudness (-16 dB), OEM Handler &amp; Zero-SEI/C2PA.
+              <p className="text-xs text-slate-400 leading-snug mt-0.5">
+                Bersihkan jejak metadata, rapikan audio, dan pertahankan tampilan video yang natural.
               </p>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2 text-xs font-mono font-bold shrink-0">
-            <button
-              type="button"
-              onClick={() => setShowVersionHistory((v) => !v)}
-              className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 rounded-full flex items-center gap-1.5 cursor-pointer transition"
-            >
-              <Cpu className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Detail Versi Engine</span>
-              {showVersionHistory ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            </button>
-            <span className="px-2.5 py-1 bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 rounded-full flex items-center gap-1">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Upload-First</span>
-            </span>
-            <span className="hidden sm:flex px-2.5 py-1 bg-cyan-500/10 border border-cyan-500/25 text-cyan-300 rounded-full items-center gap-1">
-              <Clock className="w-3.5 h-3.5" />
-              <span>Auto-Clean 5m</span>
-            </span>
+          <div className="flex items-center gap-2 text-xs text-slate-400 shrink-0 tabular-nums">
+            <span>Upload aman</span>
+            <span aria-hidden="true" className="text-slate-600">·</span>
+            <span>Hapus otomatis 5 menit</span>
           </div>
         </div>
-
-        {showVersionHistory && (
-          <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5 grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px] leading-relaxed">
-            <div className="p-2.5 rounded-lg bg-slate-900/90 border border-emerald-500/25 space-y-1">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="font-bold text-emerald-300">v12.5 — Natural Smartphone Finish</span>
-                <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-emerald-500/15 text-emerald-300">TERBARU</span>
-              </div>
-              <p className="text-slate-300 break-words whitespace-normal">
-                Grain CMOS halus (1–3 tanpa chroma speckle berlebih), bitrate realistis smartphone (5.5–8 Mbps 1080p), saturasi &amp; skin-tone netral, penajaman lembut, dan handler MP4 konsisten (VideoHandler / VideoHandle).
-              </p>
-            </div>
-
-            <div className="p-2.5 rounded-lg bg-slate-900/90 border border-cyan-500/25 space-y-1">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="font-bold text-cyan-300">v12.5 — TikTok Loudness &amp; Clean Audio</span>
-                <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-cyan-500/15 text-cyan-300">AUDIO FIX</span>
-              </div>
-              <p className="text-slate-300 break-words whitespace-normal">
-                Menjaga volume bicara di kisaran -16.5..-15.5 dB (tanpa pemangkasan -6 dB), fade-in halus 3ms di 0.00s tanpa jeda notch, Zero-Hiss di atas 8 kHz, Formant F1–F4 &amp; Zero-Haas lag=0.
-              </p>
-            </div>
-
-            <div className="p-2.5 rounded-lg bg-slate-900/90 border border-indigo-500/25 space-y-1">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="font-bold text-indigo-300">v12.2 — ROI-Tengah Pulldown &amp; Grain CMOS</span>
-                <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-indigo-500/15 text-indigo-300">VISUAL FIX</span>
-              </div>
-              <p className="text-slate-300 break-words whitespace-normal">
-                Deteksi cadence 24→30fps modulo-5, sharpness rata-rata antar-siklus &gt;95%, CRF 21, `deblock=-2,-2`, serta sensor grain CMOS alami &amp; warp aperiodik 12 detik.
-              </p>
-            </div>
-
-            <div className="p-2.5 rounded-lg bg-slate-900/90 border border-slate-700/70 space-y-1">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="font-bold text-slate-200">v8.0 / v12.0 — Zero-SEI &amp; MP4 Sanitizer</span>
-                <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-300">CORE AKTIF</span>
-              </div>
-              <p className="text-slate-300 break-words whitespace-normal">
-                Scramble bitstream CSPRNG, penghapusan SEI NAL Type 6/39/40, eksisi atom C2PA/JUMBF/UUID/Free Tombstone, normalisasi 30fps CFR B-Frame + `mp42` OEM brand stamping.
-              </p>
-            </div>
-          </div>
-        )}
       </div>
 
       <div className="p-4 sm:p-6 flex flex-col gap-5">
-        {/* UNIFIED AIO UPLOAD & ACTION CARD */}
-        <div className="bg-slate-900 border border-slate-800 p-4 sm:p-5 rounded-2xl grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        {/* UNIFIED UPLOAD & CONTROLS SURFACE (SINGLE ELEVATION) */}
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
           {/* DROPZONE */}
           <div
+            role="button"
+            tabIndex={0}
+            aria-label="Pilih atau tarik berkas video"
             onClick={() => fileInputRef.current?.click()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                fileInputRef.current?.click();
+              }
+            }}
             onDragOver={(e) => {
               e.preventDefault();
               setIsDragging(true);
@@ -2415,34 +2362,60 @@ export const MetaCleanerPro: React.FC = () => {
               setIsDragging(false);
               if (e.dataTransfer.files?.[0]) handleFileSelected(e.dataTransfer.files[0]);
             }}
-            className={`lg:col-span-7 border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition bg-slate-950/60 flex flex-col items-center justify-center gap-2.5 ${
-              isDragging ? 'border-emerald-500 bg-emerald-950/20' : 'border-slate-700 hover:border-emerald-500/70'
+            className={`lg:col-span-7 p-6 sm:p-8 text-center cursor-pointer transition-colors duration-150 flex flex-col items-center justify-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500 ${
+              isDragging
+                ? 'bg-emerald-950/25 border-b lg:border-b-0 lg:border-r border-emerald-500/40'
+                : 'hover:bg-slate-800/35 border-b lg:border-b-0 lg:border-r border-slate-800'
             }`}
           >
-            <div className="w-11 h-11 bg-emerald-500/15 text-emerald-400 rounded-full flex items-center justify-center">
+            <div
+              className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-colors duration-150 ${
+                isDragging
+                  ? 'bg-emerald-500/20 text-emerald-300'
+                  : 'bg-slate-800 text-emerald-400'
+              }`}
+            >
               <UploadCloud className="w-6 h-6" />
             </div>
-            <div className="space-y-1 max-w-full min-w-0">
-              <p className="text-xs sm:text-sm font-semibold text-slate-200 break-all sm:break-words">
-                {currentFile ? currentFile.name : 'Pilih atau Tarik Berkas Video ke Sini'}
+
+            <div className="space-y-1 max-w-md min-w-0">
+              <p className="text-sm font-semibold text-slate-100 break-all sm:break-words">
+                {currentFile ? currentFile.name : 'Pilih atau tarik video ke sini'}
               </p>
-              <p className="text-[11px] text-slate-400">
-                MP4, MOV, WebM, MKV — {currentFile ? `${(currentFile.size / (1024 * 1024)).toFixed(2)} MB • ` : ''}
-                <span className="text-emerald-400 font-semibold">{fileStatus.text}</span>
+              <p className="text-xs text-slate-400 tabular-nums">
+                <span>MP4, MOV, WebM, MKV</span>
+                {currentFile && (
+                  <>
+                    <span aria-hidden="true" className="mx-1.5 text-slate-600">·</span>
+                    <span>{(currentFile.size / (1024 * 1024)).toFixed(2)} MB</span>
+                  </>
+                )}
+                <span aria-hidden="true" className="mx-1.5 text-slate-600">·</span>
+                <span className="text-emerald-400 font-medium">{fileStatus.text}</span>
               </p>
             </div>
 
             {currentFile && uploadStatus === 'uploading' && (
-              <div className="w-full max-w-md bg-slate-900 border border-cyan-500/30 rounded-lg p-2.5 space-y-1.5 text-left" onClick={(e) => e.stopPropagation()}>
-                <div className="flex justify-between text-[10px] font-mono text-cyan-300">
-                  <span>Upload Server ({uploadChunkInfo?.current ?? 1}/{uploadChunkInfo?.total ?? 1})</span>
-                  <span className="font-bold tabular-nums">{uploadPercent}%</span>
+              <div
+                className="w-full max-w-sm pt-2 space-y-1.5 text-left"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex justify-between text-xs text-slate-300 tabular-nums">
+                  <span>
+                    Mengunggah ({uploadChunkInfo?.current ?? 1}/{uploadChunkInfo?.total ?? 1})
+                  </span>
+                  <span className="font-semibold text-emerald-400">{uploadPercent}%</span>
                 </div>
-                <div className="w-full h-1.5 bg-slate-950 rounded-full overflow-hidden">
-                  <div className="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all" style={{ width: `${uploadPercent}%` }} />
+                <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-500 transition-all duration-150"
+                    style={{ width: `${uploadPercent}%` }}
+                  />
                 </div>
-                <div className="text-[10px] font-mono text-slate-400 flex justify-between">
-                  <span>{(uploadedBytes / (1024 * 1024)).toFixed(2)} / {(currentFile.size / (1024 * 1024)).toFixed(2)} MB</span>
+                <div className="text-[11px] text-slate-400 flex justify-between gap-2 tabular-nums">
+                  <span>
+                    {(uploadedBytes / (1024 * 1024)).toFixed(2)} / {(currentFile.size / (1024 * 1024)).toFixed(2)} MB
+                  </span>
                   {uploadError && <span className="text-amber-300">{uploadError}</span>}
                 </div>
               </div>
@@ -2459,10 +2432,10 @@ export const MetaCleanerPro: React.FC = () => {
                     void runExternalProbe({ uploadId: upId, filename: currentFile.name }, 'before');
                   } catch {}
                 }}
-                className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[40px] px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs flex items-center gap-1.5 cursor-pointer transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
               >
-                <WifiOff className="w-3.5 h-3.5" />
-                <span>Lanjutkan Upload Tertunda</span>
+                <WifiOff className="w-3.5 h-3.5 shrink-0" />
+                <span>Lanjutkan Upload</span>
               </button>
             )}
 
@@ -2475,31 +2448,36 @@ export const MetaCleanerPro: React.FC = () => {
             />
           </div>
 
-          {/* 2 COMPACT AIO CONTROLS + 1-CLICK CTA */}
-          <div className="lg:col-span-5 flex flex-col justify-between gap-3 bg-slate-950 p-4 rounded-xl border border-slate-800">
-            <div className="space-y-3 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-400 font-semibold">Profil Kamera OEM</span>
+          {/* CONTROLS */}
+          <div className="lg:col-span-5 p-5 sm:p-6 flex flex-col justify-between gap-5">
+            <div className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3">
+                <label htmlFor="mc-camera-profile" className="text-xs font-medium text-slate-300 shrink-0">
+                  Profil Kamera
+                </label>
                 <select
+                  id="mc-camera-profile"
                   value={cameraProfile}
                   onChange={(e) => setCameraProfile(e.target.value as any)}
-                  className="bg-slate-900 border border-slate-700 text-cyan-300 text-[11px] font-bold rounded-lg px-2.5 py-1.5 outline-none focus:border-cyan-500 cursor-pointer"
+                  className="min-h-[40px] sm:max-w-[220px] w-full bg-slate-950 border border-slate-700/80 text-slate-100 text-xs font-medium rounded-lg px-3 py-2 outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 focus-visible:border-emerald-500 cursor-pointer transition-colors duration-150"
                 >
                   <option value="samsung">Samsung Galaxy S24 Ultra</option>
                   <option value="apple">Apple iPhone 15 Pro</option>
                   <option value="xiaomi">Xiaomi 14 Ultra</option>
-                  <option value="neutral">Netral Bitexact Clean</option>
+                  <option value="neutral">Netral</option>
                 </select>
               </div>
 
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-400 font-semibold">Resolusi Output</span>
-                <div className="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-lg p-0.5">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3">
+                <span className="text-xs font-medium text-slate-300 shrink-0">Resolusi Output</span>
+                <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 bg-slate-950 p-1 rounded-lg">
                   <button
                     type="button"
                     onClick={() => setUpscale1080p(true)}
-                    className={`px-2.5 py-1 rounded-md text-[10px] font-bold transition cursor-pointer ${
-                      upscale1080p ? 'bg-emerald-600/30 text-emerald-300 border border-emerald-500/40' : 'text-slate-400 hover:text-slate-200'
+                    className={`min-h-[34px] px-3 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
+                      upscale1080p
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : 'text-slate-400 hover:text-slate-200'
                     }`}
                   >
                     1080p Full-HD
@@ -2507,8 +2485,10 @@ export const MetaCleanerPro: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setUpscale1080p(false)}
-                    className={`px-2.5 py-1 rounded-md text-[10px] font-bold transition cursor-pointer ${
-                      !upscale1080p ? 'bg-cyan-600/30 text-cyan-300 border border-cyan-500/40' : 'text-slate-400 hover:text-slate-200'
+                    className={`min-h-[34px] px-3 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
+                      !upscale1080p
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : 'text-slate-400 hover:text-slate-200'
                     }`}
                   >
                     Resolusi Asli
@@ -2516,39 +2496,39 @@ export const MetaCleanerPro: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-400 font-semibold">Intensitas Scramble</span>
-                <div className="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-lg p-0.5">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3">
+                <span className="text-xs font-medium text-slate-300 shrink-0">Intensitas Proses</span>
+                <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 bg-slate-950 p-1 rounded-lg">
                   <button
                     type="button"
                     onClick={() => setSynthidScrambleMode('aggressive')}
-                    className={`px-2.5 py-1 rounded-md text-[10px] font-bold transition cursor-pointer ${
+                    className={`min-h-[34px] px-3 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
                       synthidScrambleMode === 'aggressive'
-                        ? 'bg-emerald-600/30 text-emerald-300 border border-emerald-500/40'
+                        ? 'bg-emerald-500/20 text-emerald-300'
                         : 'text-slate-400 hover:text-slate-200'
                     }`}
-                    title="Warp + scramble bitstream maksimal untuk video umum"
+                    title="Penyesuaian menyeluruh untuk video umum"
                   >
                     Maksimal
                   </button>
                   <button
                     type="button"
                     onClick={() => setSynthidScrambleMode('balanced')}
-                    className={`px-2.5 py-1 rounded-md text-[10px] font-bold transition cursor-pointer ${
+                    className={`min-h-[34px] px-3 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
                       synthidScrambleMode === 'balanced'
-                        ? 'bg-amber-600/25 text-amber-200 border border-amber-500/40'
+                        ? 'bg-amber-500/20 text-amber-200'
                         : 'text-slate-400 hover:text-slate-200'
                     }`}
-                    title="Warp lebih halus agar teks label kemasan kecil tetap tajam"
+                    title="Lebih halus agar teks label kemasan kecil tetap tajam"
                   >
                     Tajam Label
                   </button>
                 </div>
               </div>
 
-              <div className="p-2.5 rounded-lg bg-emerald-950/20 border border-emerald-900/40 text-[10px] font-mono text-emerald-300/90 leading-relaxed break-words whitespace-normal">
-                Otomatis Aktif v12.5: Natural Grain &amp; Bitrate • Neutral Skin Tone • TikTok Loudness (-16 dB) • OEM Handler • Sharp-MCFI De-Ghost • Zero-SEI/C2PA.
-              </div>
+              <p className="pt-3 border-t border-slate-800/80 text-xs text-slate-400 leading-relaxed">
+                Otomatis aktif: tekstur alami, warna kulit netral, volume audio seimbang, dan penghapusan metadata tersembunyi.
+              </p>
             </div>
 
             <button
@@ -2557,63 +2537,83 @@ export const MetaCleanerPro: React.FC = () => {
               disabled={!currentFile || isProcessing || uploadStatus === 'uploading'}
               className={
                 !currentFile || isProcessing || uploadStatus === 'uploading'
-                  ? 'w-full py-3 bg-slate-800 text-slate-500 font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-not-allowed'
-                  : 'w-full py-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs rounded-xl shadow-lg shadow-emerald-900/30 transition flex items-center justify-center gap-2 cursor-pointer'
+                  ? 'w-full min-h-[44px] py-2.5 px-5 bg-slate-800 text-slate-500 font-semibold text-sm rounded-xl flex items-center justify-center gap-2 cursor-not-allowed whitespace-nowrap'
+                  : 'w-full min-h-[44px] py-2.5 px-5 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm rounded-xl transition-colors duration-150 flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900'
               }
             >
               {isProcessing ? (
                 <>
-                  <Activity className="w-4 h-4 animate-spin" />
-                  <span>{progressText}</span>
+                  <Activity className="w-4 h-4 animate-spin shrink-0" />
+                  <span className="truncate">{progressText}</span>
                 </>
               ) : uploadStatus === 'uploading' ? (
                 <>
-                  <UploadCloud className="w-4 h-4 animate-pulse" />
-                  <span>Mengunggah ({uploadPercent}%)...</span>
+                  <UploadCloud className="w-4 h-4 shrink-0" />
+                  <span className="tabular-nums">Mengunggah ({uploadPercent}%)...</span>
                 </>
               ) : (
                 <>
-                  <ShieldCheck className="w-4 h-4" />
-                  <span>Bersihkan Video (All-in-One)</span>
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  <span>Bersihkan Video</span>
                 </>
               )}
             </button>
           </div>
         </div>
 
-        {/* LIVE CLOUD PROGRESS */}
+        {/* LIVE PROCESSING PROGRESS */}
         {(isProcessing || cloudProgress) && cloudProgress && (
-          <div className={`bg-slate-900 border rounded-2xl p-4 space-y-2.5 ${networkWarning ? 'border-amber-500/50' : 'border-indigo-500/30'}`}>
+          <div
+            className={`bg-slate-900 border rounded-2xl p-4 sm:p-5 space-y-3 ${
+              networkWarning ? 'border-amber-500/40' : 'border-slate-800'
+            }`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2">
-                <Cpu className={`w-4 h-4 ${cloudProgress.stage === 'failed' ? 'text-rose-400' : cloudProgress.stage === 'completed' ? 'text-emerald-400' : 'text-cyan-400 animate-pulse'}`} />
-                <span className="font-bold text-white">{cloudProgress.message}</span>
-              </div>
-              <div className="flex items-center gap-3 font-mono text-[11px] text-slate-400">
-                {cloudProgress.totalFrames > 0 && (
-                  <span>Frame {cloudProgress.frame}/{cloudProgress.totalFrames} • {cloudProgress.speed || '0x'}</span>
+              <div className="flex items-center gap-2 min-w-0">
+                {cloudProgress.stage === 'failed' ? (
+                  <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+                ) : cloudProgress.stage === 'completed' ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                ) : (
+                  <Activity className="w-4 h-4 text-emerald-400 animate-spin shrink-0" />
                 )}
-                <span className={`font-extrabold tabular-nums ${cloudProgress.stage === 'failed' ? 'text-rose-400' : cloudProgress.stage === 'completed' ? 'text-emerald-400' : 'text-cyan-400'}`}>
+                <span className="font-semibold text-slate-100">{cloudProgress.message}</span>
+              </div>
+              <div className="flex items-center gap-3 text-xs text-slate-400 tabular-nums shrink-0">
+                {cloudProgress.totalFrames > 0 && (
+                  <span className="font-mono">
+                    {cloudProgress.frame}/{cloudProgress.totalFrames} frame · {cloudProgress.speed || '0x'}
+                  </span>
+                )}
+                <span
+                  className={`font-semibold font-mono ${
+                    cloudProgress.stage === 'failed'
+                      ? 'text-rose-400'
+                      : cloudProgress.stage === 'completed'
+                        ? 'text-emerald-400'
+                        : 'text-emerald-300'
+                  }`}
+                >
                   {displayedPercent}%
                 </span>
               </div>
             </div>
 
-            <div className="w-full h-2 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+            <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
               <div
                 className={`h-full transition-all duration-150 ${
                   cloudProgress.stage === 'failed'
                     ? 'bg-rose-500'
                     : cloudProgress.stage === 'completed'
                       ? 'bg-emerald-500'
-                      : 'bg-gradient-to-r from-indigo-500 via-cyan-400 to-emerald-400'
+                      : 'bg-emerald-400'
                 }`}
                 style={{ width: `${Math.min(100, Math.max(0, displayedPercent))}%` }}
               />
             </div>
 
             {networkWarning && (
-              <div className="flex items-center gap-1.5 text-[11px] font-mono text-amber-300">
+              <div className="flex items-center gap-1.5 text-xs text-amber-300">
                 <WifiOff className="w-3.5 h-3.5 shrink-0" />
                 <span>{networkWarning}</span>
               </div>
@@ -2623,288 +2623,496 @@ export const MetaCleanerPro: React.FC = () => {
               <button
                 type="button"
                 onClick={() => executeAutoSanitization()}
-                className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-extrabold flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[38px] px-4 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors duration-150 whitespace-nowrap shrink-0"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Coba Proses Ulang</span>
+                <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                <span>Coba Lagi</span>
               </button>
             )}
           </div>
         )}
 
-        {/* REAL-TIME DEEP-SCAN METADATA & SEI PROGRESS BAR */}
+        {/* REAL-TIME DEEP-SCAN PROGRESS */}
         {deepScanActive && (
-          <div className="bg-slate-900/95 border border-cyan-500/40 rounded-2xl p-4 space-y-2.5 shadow-xl shadow-cyan-950/40 backdrop-blur-sm animate-in fade-in slide-in-from-top-2 duration-200">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2">
-                <div className="relative flex items-center justify-center">
-                  <FileSearch className="w-4 h-4 text-cyan-400 animate-pulse" />
-                  <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
-                </div>
-                <span className="font-extrabold text-white">
-                  Deep-Scan Metadata SEI &amp; Audit Forensik AI
-                </span>
-                <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-cyan-950/80 text-cyan-300 border border-cyan-800/50">
-                  {deepScanTarget === 'before' ? 'Target: Input Asli' : 'Target: Output Bersih'}
+              <div className="flex items-center gap-2 min-w-0">
+                <FileSearch className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span className="font-semibold text-slate-100">Memindai metadata dan audio-visual</span>
+                <span aria-hidden="true" className="text-slate-600">·</span>
+                <span className="text-slate-400">
+                  {deepScanTarget === 'before' ? 'Input asli' : 'Output bersih'}
                 </span>
               </div>
-              <div className="flex items-center gap-2 font-mono text-[11px] text-cyan-300 font-extrabold tabular-nums">
-                <span>{deepScanPercent}%</span>
-              </div>
+              <span className="font-mono font-semibold text-emerald-400 tabular-nums shrink-0">
+                {deepScanPercent}%
+              </span>
             </div>
 
-            <div className="w-full h-2.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800 p-0.5">
+            <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
               <div
-                className="h-full bg-gradient-to-r from-cyan-500 via-indigo-500 to-emerald-400 rounded-full transition-all duration-150 ease-out shadow-sm shadow-cyan-400/50"
+                className="h-full bg-emerald-400 rounded-full transition-all duration-150"
                 style={{ width: `${Math.min(100, Math.max(0, deepScanPercent))}%` }}
               />
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
-              <span className="break-words whitespace-normal text-slate-300 font-medium">{deepScanStage}</span>
-              <span className="text-cyan-400/80 font-bold shrink-0">Real-Time Probe</span>
-            </div>
+            <p className="text-xs text-slate-400 leading-relaxed">{deepScanStage}</p>
           </div>
         )}
 
-        {/* UNIFIED BEFORE VS AFTER RESULT CARDS */}
+        {/* BEFORE VS AFTER COMPARISON (SINGLE-ELEVATION HAIRLINE LAYOUT) */}
         {(currentFile || afterProbe || processedBlob || (lastJobId && !isServerCleanedUp)) && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* BEFORE CARD */}
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 flex flex-col min-w-0">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
-                <div className="flex items-center gap-2 text-xs font-extrabold text-rose-400 uppercase tracking-wider">
-                  <ShieldAlert className="w-4 h-4 shrink-0" />
-                  <span>Sebelum (Input Asli)</span>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+            {/* BEFORE */}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col gap-4 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
+                <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
+                  <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
+                  <span>Sebelum</span>
+                  <span aria-hidden="true" className="text-slate-600 font-normal">·</span>
+                  <span className="text-xs font-normal text-slate-400">Input Asli</span>
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex items-center gap-2 text-xs tabular-nums">
                   {beforeHumanReport && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-slate-800 text-slate-200 tabular-nums">
-                      Organik {beforeHumanReport.humanizationScore}%
-                    </span>
+                    <>
+                      <span className="text-slate-300 font-medium">
+                        Organik {beforeHumanReport.humanizationScore}%
+                      </span>
+                      <span aria-hidden="true" className="text-slate-600">·</span>
+                    </>
                   )}
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                    beforeState.badgeClean === null
-                      ? 'bg-slate-800 text-slate-400'
-                      : beforeState.badgeClean
-                        ? 'bg-emerald-500/15 text-emerald-400'
-                        : 'bg-rose-500/15 text-rose-400'
-                  }`}>
-                    {isProbingBefore ? 'MEMINDAI...' : beforeState.badgeText}
+                  <span
+                    className={`font-semibold ${
+                      beforeState.badgeClean === null
+                        ? 'text-slate-400'
+                        : beforeState.badgeClean
+                          ? 'text-emerald-400'
+                          : 'text-rose-400'
+                    }`}
+                  >
+                    {isProbingBefore ? 'Memindai...' : beforeState.badgeText}
                   </span>
                 </div>
               </div>
 
-              <div className="bg-slate-950 rounded-xl border border-slate-800 p-3 text-[11px] font-mono space-y-2.5 flex-1 min-w-0">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div className="p-2 rounded-lg bg-slate-900/80 border border-slate-800/80 space-y-0.5">
-                    <div className="text-[10px] text-slate-400">SEI / C2PA / UUID</div>
-                    <div className={`break-words whitespace-normal font-bold ${beforeState.seiClean && beforeState.c2paClean && beforeState.uuidClean ? 'text-emerald-400' : 'text-rose-400'}`}>
+              <div className="divide-y divide-slate-800/80 text-xs flex-1 min-w-0">
+                {/* Summary */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pb-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="text-[11px] text-slate-400">SEI, C2PA, UUID</div>
+                    <div
+                      className={`font-mono tabular-nums font-semibold break-words ${
+                        beforeState.seiClean && beforeState.c2paClean && beforeState.uuidClean
+                          ? 'text-emerald-400'
+                          : 'text-rose-400'
+                      }`}
+                    >
                       {beforeProbe
-                        ? `${beforeProbe.seiReport.totalSeiUnits} SEI • ${beforeProbe.jumbfManifests.length} C2PA • ${beforeProbe.uuidClaims.length} UUID`
+                        ? `${beforeProbe.seiReport.totalSeiUnits} SEI · ${beforeProbe.jumbfManifests.length} C2PA · ${beforeProbe.uuidClaims.length} UUID`
                         : `${beforeState.seiCount} SEI`}
                     </div>
                   </div>
-                  <div className="p-2 rounded-lg bg-slate-900/80 border border-slate-800/80 space-y-0.5">
-                    <div className="text-[10px] text-slate-400">Vendor / Container</div>
-                    <div className="text-slate-200 break-words whitespace-normal">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="text-[11px] text-slate-400">Kontainer &amp; Encoder</div>
+                    <div className="text-slate-200 font-mono text-[11px] break-words">
                       {beforeProbe
-                        ? `${beforeProbe.format.majorBrand} (${beforeProbe.format.compatibleBrands}) • ${beforeState.encoder}`
+                        ? `${beforeProbe.format.majorBrand} (${beforeProbe.format.compatibleBrands}) · ${beforeState.encoder}`
                         : beforeState.encoder}
                     </div>
                   </div>
                 </div>
 
                 {beforeProbe ? (
-                  <div className="space-y-2">
-                    <div className="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800/80 space-y-1">
-                      <div className="flex flex-wrap items-center justify-between gap-1">
-                        <span className="text-[10px] font-bold text-cyan-300">VISUAL &amp; KONTAINER</span>
-                        <span className={`text-[10px] font-bold ${beforeProbe.audioVisualForensics.visual.visualClean ? 'text-emerald-400' : 'text-amber-300'}`}>
-                          {beforeProbe.audioVisualForensics.visual.visualClean ? 'Organik' : 'Terdeteksi Sinyal AI'}
+                  <>
+                    {/* Visual */}
+                    <div className="py-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-slate-200">Visual &amp; Kontainer</span>
+                        <span
+                          className={`text-xs font-medium ${
+                            beforeProbe.audioVisualForensics.visual.visualClean
+                              ? 'text-emerald-400'
+                              : 'text-amber-300'
+                          }`}
+                        >
+                          {beforeProbe.audioVisualForensics.visual.visualClean ? 'Natural' : 'Terdeteksi Sinyal'}
                         </span>
                       </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-slate-300">
-                        <div className="break-words">Res/FPS: <strong className="text-white">{beforeProbe.audioVisualForensics.visual.width}x{beforeProbe.audioVisualForensics.visual.height} @ {beforeProbe.audioVisualForensics.visual.fps}fps</strong></div>
-                        <div className="break-words">Codec/B-Fr: <strong className="text-white">{beforeProbe.videoStream?.codecName ?? '-'} • bf={beforeProbe.videoStream?.hasBFrames ?? 0}</strong></div>
-                        <div className="break-words">CMOS Δ: <strong className="text-white">{beforeProbe.audioVisualForensics.visual.staticPatchTemporalDiff}</strong></div>
-                        <div className="break-words">Entropy Y/U: <strong className="text-white">{beforeProbe.audioVisualForensics.visual.lumaEntropyAvg} / {beforeProbe.audioVisualForensics.visual.chromaUEntropyAvg}</strong></div>
-                        <div className="break-words">Pulldown Dup: <strong className="text-white">{(beforeProbe.audioVisualForensics.visual.nearDuplicateFrameRatio * 100).toFixed(1)}%</strong></div>
-                        <div className="break-words">Tombstone Free: <strong className="text-white">{beforeProbe.audioVisualForensics.visual.moovFreeBoxCount} box ({beforeProbe.audioVisualForensics.visual.moovFreeBoxBytes}B)</strong></div>
-                        <div className="break-words">Bitrate/Dur: <strong className="text-white">{(beforeProbe.format.bitRate / 1_000_000).toFixed(2)} Mbps • {beforeProbe.format.durationSec.toFixed(2)}s</strong></div>
-                        <div className="break-words">Color: <strong className="text-white">{beforeProbe.audioVisualForensics.visual.colorSpace}</strong></div>
-                      </div>
-                      {beforeProbe.audioVisualForensics.visual.visualAiFlags.length > 0 && (
-                        <div className="pt-1 text-[10px] text-amber-300 break-words whitespace-normal">
-                          Flag Visual: {beforeProbe.audioVisualForensics.visual.visualAiFlags.join(' • ')}
+                      <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11px]">
+                        <div className="flex justify-between gap-2 min-w-0">
+                          <dt className="text-slate-400 truncate">Res / FPS</dt>
+                          <dd className="font-mono tabular-nums text-slate-200 shrink-0">
+                            {beforeProbe.audioVisualForensics.visual.width}x{beforeProbe.audioVisualForensics.visual.height} @ {beforeProbe.audioVisualForensics.visual.fps}
+                          </dd>
                         </div>
+                        <div className="flex justify-between gap-2 min-w-0">
+                          <dt className="text-slate-400 truncate">Codec / B-Frame</dt>
+                          <dd className="font-mono tabular-nums text-slate-200 shrink-0">
+                            {beforeProbe.videoStream?.codecName ?? '-'} · bf={beforeProbe.videoStream?.hasBFrames ?? 0}
+                          </dd>
+                        </div>
+                        <div className="flex justify-between gap-2 min-w-0">
+                          <dt className="text-slate-400 truncate">Tekstur Statis Δ</dt>
+                          <dd className="font-mono tabular-nums text-slate-200 shrink-0">
+                            {beforeProbe.audioVisualForensics.visual.staticPatchTemporalDiff}
+                          </dd>
+                        </div>
+                        <div className="flex justify-between gap-2 min-w-0">
+                          <dt className="text-slate-400 truncate">Entropi Y / U</dt>
+                          <dd className="font-mono tabular-nums text-slate-200 shrink-0">
+                            {beforeProbe.audioVisualForensics.visual.lumaEntropyAvg} / {beforeProbe.audioVisualForensics.visual.chromaUEntropyAvg}
+                          </dd>
+                        </div>
+                        <div className="flex justify-between gap-2 min-w-0">
+                          <dt className="text-slate-400 truncate">Duplikat Frame</dt>
+                          <dd className="font-mono tabular-nums text-slate-200 shrink-0">
+                            {(beforeProbe.audioVisualForensics.visual.nearDuplicateFrameRatio * 100).toFixed(1)}%
+                          </dd>
+                        </div>
+                        <div className="flex justify-between gap-2 min-w-0">
+                          <dt className="text-slate-400 truncate">Bitrate / Durasi</dt>
+                          <dd className="font-mono tabular-nums text-slate-200 shrink-0">
+                            {(beforeProbe.format.bitRate / 1_000_000).toFixed(2)} Mbps · {beforeProbe.format.durationSec.toFixed(1)}s
+                          </dd>
+                        </div>
+                        <div className="flex justify-between gap-2 min-w-0">
+                          <dt className="text-slate-400 truncate">Tombstone Free</dt>
+                          <dd className="font-mono tabular-nums text-slate-200 shrink-0">
+                            {beforeProbe.audioVisualForensics.visual.moovFreeBoxCount} ({beforeProbe.audioVisualForensics.visual.moovFreeBoxBytes}B)
+                          </dd>
+                        </div>
+                        <div className="flex justify-between gap-2 min-w-0">
+                          <dt className="text-slate-400 truncate">Ruang Warna</dt>
+                          <dd className="font-mono text-slate-200 truncate">
+                            {beforeProbe.audioVisualForensics.visual.colorSpace}
+                          </dd>
+                        </div>
+                      </dl>
+                      {beforeProbe.audioVisualForensics.visual.visualAiFlags.length > 0 && (
+                        <p className="text-[11px] text-amber-300 leading-relaxed pt-1">
+                          Temuan visual: {beforeProbe.audioVisualForensics.visual.visualAiFlags.join(' · ')}
+                        </p>
                       )}
                       {(beforeProbe.jumbfManifests.length > 0 || beforeProbe.uuidClaims.length > 0 || beforeProbe.seiReport.totalSeiUnits > 0) && (
-                        <div className="pt-1 text-[10px] text-amber-200/90 border-t border-amber-500/20 break-words whitespace-normal">
-                          Catatan: MetaCleaner menghapus 100% watermark metadata/C2PA/SynthID &amp; sidik jari encoder, tetapi tidak bisa menghapus visual AI yang sudah tercetak di gambar (mis. teks typo AI / gelembung infografik). Gunakan mode &quot;Pisah ke CapCut&quot; saat generate agar hasil terlihat natural.
-                        </div>
+                        <p className="text-[11px] text-slate-400 leading-relaxed pt-1">
+                          MetaCleaner menghapus metadata, C2PA, dan sidik jari encoder. Elemen visual yang sudah tercetak pada gambar tidak ikut diubah.
+                        </p>
                       )}
                     </div>
 
-                    <div className="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800/80 space-y-1">
-                      <div className="flex flex-wrap items-center justify-between gap-1">
-                        <span className="text-[10px] font-bold text-indigo-300">AUDIO &amp; SPEKTRUM</span>
-                        <span className={`text-[10px] font-bold ${beforeProbe.audioVisualForensics.audio.audioClean ? 'text-emerald-400' : 'text-amber-300'}`}>
+                    {/* Audio */}
+                    <div className="py-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-slate-200">Audio &amp; Spektrum</span>
+                        <span
+                          className={`text-xs font-medium ${
+                            beforeProbe.audioVisualForensics.audio.audioClean
+                              ? 'text-emerald-400'
+                              : 'text-amber-300'
+                          }`}
+                        >
                           {beforeProbe.audioVisualForensics.audio.hasAudio
-                            ? beforeProbe.audioVisualForensics.audio.audioClean ? 'Organik' : 'AI Audio'
+                            ? beforeProbe.audioVisualForensics.audio.audioClean
+                              ? 'Natural'
+                              : 'Perlu Perbaikan'
                             : 'Tanpa Audio'}
                         </span>
                       </div>
                       {beforeProbe.audioVisualForensics.audio.hasAudio ? (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-slate-300">
-                          <div className="break-words">RMS / Low &lt;4k: <strong className="text-white">{beforeProbe.audioVisualForensics.audio.overallRmsDb} / {beforeProbe.audioVisualForensics.audio.lowBandRmsDb} dB</strong></div>
-                          <div className="break-words">Noise Floor: <strong className="text-white">{beforeProbe.audioVisualForensics.audio.noiseFloorDb} dB</strong></div>
-                          <div className="break-words">Band &gt;14kHz: <strong className="text-white">{beforeProbe.audioVisualForensics.audio.highBand14kDb} dB</strong></div>
-                          <div className="break-words">Band &gt;17kHz: <strong className="text-white">{beforeProbe.audioVisualForensics.audio.highBand17kDb} dB (Cliff {beforeProbe.audioVisualForensics.audio.airCliffDb} dB)</strong></div>
-                          <div className="break-words">M/S Gap: <strong className="text-white">{beforeProbe.audioVisualForensics.audio.stereoSideGapDb} dB ({beforeProbe.audioVisualForensics.audio.channels}ch)</strong></div>
-                          <div className="break-words">Hening Digital: <strong className="text-white">{beforeProbe.audioVisualForensics.audio.digitalSilenceCount} seg ({beforeProbe.audioVisualForensics.audio.digitalSilenceSec}s)</strong></div>
-                        </div>
+                        <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11px]">
+                          <div className="flex justify-between gap-2 min-w-0">
+                            <dt className="text-slate-400 truncate">RMS / Low &lt;4k</dt>
+                            <dd className="font-mono tabular-nums text-slate-200 shrink-0">
+                              {beforeProbe.audioVisualForensics.audio.overallRmsDb} / {beforeProbe.audioVisualForensics.audio.lowBandRmsDb} dB
+                            </dd>
+                          </div>
+                          <div className="flex justify-between gap-2 min-w-0">
+                            <dt className="text-slate-400 truncate">Noise Floor</dt>
+                            <dd className="font-mono tabular-nums text-slate-200 shrink-0">
+                              {beforeProbe.audioVisualForensics.audio.noiseFloorDb} dB
+                            </dd>
+                          </div>
+                          <div className="flex justify-between gap-2 min-w-0">
+                            <dt className="text-slate-400 truncate">Band &gt;14 kHz</dt>
+                            <dd className="font-mono tabular-nums text-slate-200 shrink-0">
+                              {beforeProbe.audioVisualForensics.audio.highBand14kDb} dB
+                            </dd>
+                          </div>
+                          <div className="flex justify-between gap-2 min-w-0">
+                            <dt className="text-slate-400 truncate">Band &gt;17 kHz</dt>
+                            <dd className="font-mono tabular-nums text-slate-200 shrink-0">
+                              {beforeProbe.audioVisualForensics.audio.highBand17kDb} dB
+                            </dd>
+                          </div>
+                          <div className="flex justify-between gap-2 min-w-0">
+                            <dt className="text-slate-400 truncate">M/S Gap</dt>
+                            <dd className="font-mono tabular-nums text-slate-200 shrink-0">
+                              {beforeProbe.audioVisualForensics.audio.stereoSideGapDb} dB ({beforeProbe.audioVisualForensics.audio.channels}ch)
+                            </dd>
+                          </div>
+                          <div className="flex justify-between gap-2 min-w-0">
+                            <dt className="text-slate-400 truncate">Hening Digital</dt>
+                            <dd className="font-mono tabular-nums text-slate-200 shrink-0">
+                              {beforeProbe.audioVisualForensics.audio.digitalSilenceCount} seg ({beforeProbe.audioVisualForensics.audio.digitalSilenceSec}s)
+                            </dd>
+                          </div>
+                        </dl>
                       ) : (
-                        <div className="text-[10px] text-slate-400">Tidak ada stream audio.</div>
+                        <p className="text-xs text-slate-400">Tidak ada stream audio.</p>
                       )}
                       {beforeProbe.audioVisualForensics.audio.audioAiFlags.length > 0 && (
-                        <div className="pt-1 text-[10px] text-rose-300 break-words whitespace-normal">
-                          Flag Audio: {beforeProbe.audioVisualForensics.audio.audioAiFlags.join(' • ')}
-                        </div>
+                        <p className="text-[11px] text-rose-300 leading-relaxed pt-1">
+                          Temuan audio: {beforeProbe.audioVisualForensics.audio.audioAiFlags.join(' · ')}
+                        </p>
                       )}
                     </div>
-                  </div>
+                  </>
                 ) : (
-                  <div className="p-2.5 rounded-lg bg-slate-900/60 border border-slate-800/80 text-[10px] text-slate-400">
-                    {isProbingBefore ? 'Sedang menjalankan FFprobe & spektral analyzer...' : 'Menunggu hasil Probe Input dari server.'}
+                  <div className="py-5 text-xs text-slate-400">
+                    {isProbingBefore
+                      ? 'Sedang menganalisis metadata dan spektrum audio...'
+                      : 'Menunggu hasil pemindaian input dari server.'}
                   </div>
                 )}
 
-                <div className="p-2.5 rounded-lg bg-slate-900/90 border border-slate-800 space-y-1">
-                  <div className="text-[10px] text-slate-400">Status Detektor Input</div>
-                  <div className={`break-words whitespace-normal leading-relaxed ${beforeState.riskClean ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}`}>
+                {/* Verdict */}
+                <div className="pt-3 space-y-0.5">
+                  <div className="text-[11px] text-slate-400">Ringkasan Input</div>
+                  <div
+                    className={`text-xs font-medium leading-relaxed break-words ${
+                      beforeState.riskClean ? 'text-emerald-400' : 'text-rose-400'
+                    }`}
+                  >
                     {beforeState.riskText}
                   </div>
                 </div>
               </div>
 
               {previewUrlBefore && (
-                <video src={previewUrlBefore} controls playsInline className="w-full max-h-48 rounded-xl bg-black object-contain border border-slate-800" />
+                <video
+                  src={previewUrlBefore}
+                  controls
+                  playsInline
+                  className="w-full max-h-52 rounded-xl bg-black object-contain"
+                />
               )}
             </div>
 
-            {/* AFTER CARD */}
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 flex flex-col min-w-0">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
-                <div className="flex items-center gap-2 text-xs font-extrabold text-emerald-400 uppercase tracking-wider">
-                  <ShieldCheck className="w-4 h-4 shrink-0" />
-                  <span>Sesudah (Output AIO)</span>
+            {/* AFTER */}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col gap-4 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
+                <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
+                  <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>Sesudah</span>
+                  <span aria-hidden="true" className="text-slate-600 font-normal">·</span>
+                  <span className="text-xs font-normal text-slate-400">Output Bersih</span>
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex items-center gap-2 text-xs tabular-nums">
                   {afterHumanReport && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 tabular-nums">
-                      {beforeHumanReport ? `${beforeHumanReport.humanizationScore}% → ` : ''}
-                      {afterHumanReport.humanizationScore}%
-                    </span>
+                    <>
+                      <span className="text-emerald-300 font-medium">
+                        {beforeHumanReport ? `${beforeHumanReport.humanizationScore}% → ` : ''}
+                        {afterHumanReport.humanizationScore}%
+                      </span>
+                      <span aria-hidden="true" className="text-slate-600">·</span>
+                    </>
                   )}
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                    afterState.badgeClean === null
-                      ? 'bg-slate-800 text-slate-400'
-                      : afterState.badgeClean
-                        ? 'bg-emerald-500/20 border border-emerald-500/30 text-emerald-300'
-                        : 'bg-rose-500/20 text-rose-400'
-                  }`}>
-                    {isProbingAfter ? 'VERIFIKASI...' : afterState.badgeText}
+                  <span
+                    className={`font-semibold ${
+                      afterState.badgeClean === null
+                        ? 'text-slate-400'
+                        : afterState.badgeClean
+                          ? 'text-emerald-400'
+                          : 'text-rose-400'
+                    }`}
+                  >
+                    {isProbingAfter ? 'Memverifikasi...' : afterState.badgeText}
                   </span>
                 </div>
               </div>
 
-              <div className="bg-slate-950 rounded-xl border border-slate-800 p-3 text-[11px] font-mono space-y-2.5 flex-1 min-w-0">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div className="p-2 rounded-lg bg-slate-900/80 border border-slate-800/80 space-y-0.5">
-                    <div className="text-[10px] text-slate-400">SEI / C2PA / UUID</div>
-                    <div className={`break-words whitespace-normal font-bold ${afterState.seiClean && afterState.c2paClean && afterState.uuidClean ? 'text-emerald-400' : 'text-slate-300'}`}>
+              <div className="divide-y divide-slate-800/80 text-xs flex-1 min-w-0">
+                {/* Summary */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pb-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="text-[11px] text-slate-400">SEI, C2PA, UUID</div>
+                    <div
+                      className={`font-mono tabular-nums font-semibold break-words ${
+                        afterState.seiClean && afterState.c2paClean && afterState.uuidClean
+                          ? 'text-emerald-400'
+                          : 'text-slate-300'
+                      }`}
+                    >
                       {afterProbe
-                        ? `${afterProbe.seiReport.totalSeiUnits} SEI • ${afterProbe.jumbfManifests.length} C2PA • ${afterProbe.uuidClaims.length} UUID`
+                        ? `${afterProbe.seiReport.totalSeiUnits} SEI · ${afterProbe.jumbfManifests.length} C2PA · ${afterProbe.uuidClaims.length} UUID`
                         : afterState.sei}
                     </div>
                   </div>
-                  <div className="p-2 rounded-lg bg-slate-900/80 border border-slate-800/80 space-y-0.5">
-                    <div className="text-[10px] text-slate-400">Kamera OEM &amp; Brand</div>
-                    <div className="text-slate-200 break-words whitespace-normal">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="text-[11px] text-slate-400">Profil &amp; Brand MP4</div>
+                    <div className="text-slate-200 font-mono text-[11px] break-words">
                       {afterProbe
-                        ? `${afterProbe.format.majorBrand} (${afterProbe.format.compatibleBrands}) • ${afterState.encoder}`
+                        ? `${afterProbe.format.majorBrand} (${afterProbe.format.compatibleBrands}) · ${afterState.encoder}`
                         : afterState.encoder}
                     </div>
                   </div>
                 </div>
 
                 {afterProbe ? (
-                  <div className="space-y-2">
-                    <div className="p-2.5 rounded-lg bg-slate-900/70 border border-emerald-900/30 space-y-1">
-                      <div className="flex flex-wrap items-center justify-between gap-1">
-                        <span className="text-[10px] font-bold text-cyan-300">DATA VISUAL &amp; KONTAINER OUTPUT</span>
-                        <span className={`text-[10px] font-bold ${afterProbe.audioVisualForensics.visual.visualClean ? 'text-emerald-400' : 'text-amber-300'}`}>
-                          {afterProbe.audioVisualForensics.visual.visualClean ? 'Organik Lolos' : 'Perlu Cek'}
+                  <>
+                    {/* Visual */}
+                    <div className="py-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-slate-200">Visual &amp; Kontainer Output</span>
+                        <span
+                          className={`text-xs font-medium ${
+                            afterProbe.audioVisualForensics.visual.visualClean
+                              ? 'text-emerald-400'
+                              : 'text-amber-300'
+                          }`}
+                        >
+                          {afterProbe.audioVisualForensics.visual.visualClean ? 'Lolos' : 'Perlu Cek'}
                         </span>
                       </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-slate-300">
-                        <div className="break-words">Res/FPS: <strong className="text-white">{afterProbe.audioVisualForensics.visual.width}x{afterProbe.audioVisualForensics.visual.height} @ {afterProbe.audioVisualForensics.visual.fps}fps</strong></div>
-                        <div className="break-words">Codec/B-Fr: <strong className="text-white">{afterProbe.videoStream?.codecName ?? '-'} ({afterProbe.videoStream?.profile ?? '-'}) • bf={afterProbe.videoStream?.hasBFrames ?? 0}</strong></div>
-                        <div className="break-words">CMOS Static Δ: <strong className="text-emerald-300">{afterProbe.audioVisualForensics.visual.staticPatchTemporalDiff}</strong></div>
-                        <div className="break-words">Entropy Y/U: <strong className="text-white">{afterProbe.audioVisualForensics.visual.lumaEntropyAvg} / {afterProbe.audioVisualForensics.visual.chromaUEntropyAvg}</strong></div>
-                        <div className="break-words">Pulldown Dup: <strong className="text-white">{(afterProbe.audioVisualForensics.visual.nearDuplicateFrameRatio * 100).toFixed(1)}%</strong></div>
-                        <div className="break-words">Tombstone Free: <strong className="text-emerald-300">{afterProbe.audioVisualForensics.visual.moovFreeBoxCount} box ({afterProbe.audioVisualForensics.visual.moovFreeBoxBytes}B)</strong></div>
-                        <div className="break-words">Bitrate/Dur: <strong className="text-white">{(afterProbe.format.bitRate / 1_000_000).toFixed(2)} Mbps • {afterProbe.format.durationSec.toFixed(2)}s</strong></div>
-                        <div className="break-words">Color/Start: <strong className="text-white">{afterProbe.audioVisualForensics.visual.colorSpace} • {afterProbe.audioVisualForensics.visual.startTimeSec}s</strong></div>
-                      </div>
-                      <div className="pt-1 text-[10px] text-slate-400 break-words whitespace-normal">
-                        Atom MP4: {afterProbe.boxTreeSummary.map((b) => `${b.type}(${(b.size / 1024).toFixed(b.size > 102400 ? 0 : 1)}KB)`).join(' → ')}
-                      </div>
-                      {afterProbe.audioVisualForensics.visual.visualAiFlags.length > 0 && (
-                        <div className="pt-1 text-[10px] text-amber-300 break-words whitespace-normal">
-                          Flag Visual: {afterProbe.audioVisualForensics.visual.visualAiFlags.join(' • ')}
+                      <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11px]">
+                        <div className="flex justify-between gap-2 min-w-0">
+                          <dt className="text-slate-400 truncate">Res / FPS</dt>
+                          <dd className="font-mono tabular-nums text-slate-200 shrink-0">
+                            {afterProbe.audioVisualForensics.visual.width}x{afterProbe.audioVisualForensics.visual.height} @ {afterProbe.audioVisualForensics.visual.fps}
+                          </dd>
                         </div>
+                        <div className="flex justify-between gap-2 min-w-0">
+                          <dt className="text-slate-400 truncate">Codec / B-Frame</dt>
+                          <dd className="font-mono tabular-nums text-slate-200 shrink-0">
+                            {afterProbe.videoStream?.codecName ?? '-'} · bf={afterProbe.videoStream?.hasBFrames ?? 0}
+                          </dd>
+                        </div>
+                        <div className="flex justify-between gap-2 min-w-0">
+                          <dt className="text-slate-400 truncate">Tekstur Statis Δ</dt>
+                          <dd className="font-mono tabular-nums text-emerald-300 shrink-0">
+                            {afterProbe.audioVisualForensics.visual.staticPatchTemporalDiff}
+                          </dd>
+                        </div>
+                        <div className="flex justify-between gap-2 min-w-0">
+                          <dt className="text-slate-400 truncate">Entropi Y / U</dt>
+                          <dd className="font-mono tabular-nums text-slate-200 shrink-0">
+                            {afterProbe.audioVisualForensics.visual.lumaEntropyAvg} / {afterProbe.audioVisualForensics.visual.chromaUEntropyAvg}
+                          </dd>
+                        </div>
+                        <div className="flex justify-between gap-2 min-w-0">
+                          <dt className="text-slate-400 truncate">Duplikat Frame</dt>
+                          <dd className="font-mono tabular-nums text-slate-200 shrink-0">
+                            {(afterProbe.audioVisualForensics.visual.nearDuplicateFrameRatio * 100).toFixed(1)}%
+                          </dd>
+                        </div>
+                        <div className="flex justify-between gap-2 min-w-0">
+                          <dt className="text-slate-400 truncate">Bitrate / Durasi</dt>
+                          <dd className="font-mono tabular-nums text-slate-200 shrink-0">
+                            {(afterProbe.format.bitRate / 1_000_000).toFixed(2)} Mbps · {afterProbe.format.durationSec.toFixed(1)}s
+                          </dd>
+                        </div>
+                        <div className="flex justify-between gap-2 min-w-0">
+                          <dt className="text-slate-400 truncate">Tombstone Free</dt>
+                          <dd className="font-mono tabular-nums text-emerald-300 shrink-0">
+                            {afterProbe.audioVisualForensics.visual.moovFreeBoxCount} ({afterProbe.audioVisualForensics.visual.moovFreeBoxBytes}B)
+                          </dd>
+                        </div>
+                        <div className="flex justify-between gap-2 min-w-0">
+                          <dt className="text-slate-400 truncate">Warna / Mulai</dt>
+                          <dd className="font-mono tabular-nums text-slate-200 truncate">
+                            {afterProbe.audioVisualForensics.visual.colorSpace} · {afterProbe.audioVisualForensics.visual.startTimeSec}s
+                          </dd>
+                        </div>
+                      </dl>
+                      <p className="text-[11px] font-mono text-slate-400 break-words pt-1">
+                        Atom: {afterProbe.boxTreeSummary.map((b) => `${b.type}(${(b.size / 1024).toFixed(b.size > 102400 ? 0 : 1)}KB)`).join(' → ')}
+                      </p>
+                      {afterProbe.audioVisualForensics.visual.visualAiFlags.length > 0 && (
+                        <p className="text-[11px] text-amber-300 leading-relaxed pt-1">
+                          Temuan visual: {afterProbe.audioVisualForensics.visual.visualAiFlags.join(' · ')}
+                        </p>
                       )}
                     </div>
 
-                    <div className="p-2.5 rounded-lg bg-slate-900/70 border border-emerald-900/30 space-y-1">
-                      <div className="flex flex-wrap items-center justify-between gap-1">
-                        <span className="text-[10px] font-bold text-indigo-300">DATA AUDIO &amp; SPEKTRUM OUTPUT</span>
-                        <span className={`text-[10px] font-bold ${afterProbe.audioVisualForensics.audio.audioClean ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    {/* Audio */}
+                    <div className="py-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-slate-200">Audio &amp; Spektrum Output</span>
+                        <span
+                          className={`text-xs font-medium ${
+                            afterProbe.audioVisualForensics.audio.audioClean
+                              ? 'text-emerald-400'
+                              : 'text-rose-400'
+                          }`}
+                        >
                           {afterProbe.audioVisualForensics.audio.hasAudio
-                            ? afterProbe.audioVisualForensics.audio.audioClean ? 'Organik Lolos' : 'AI Audio'
+                            ? afterProbe.audioVisualForensics.audio.audioClean
+                              ? 'Lolos'
+                              : 'Perlu Cek'
                             : 'Tanpa Audio'}
                         </span>
                       </div>
                       {afterProbe.audioVisualForensics.audio.hasAudio ? (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-slate-300">
-                          <div className="break-words">RMS / Low &lt;4k: <strong className="text-white">{afterProbe.audioVisualForensics.audio.overallRmsDb} / {afterProbe.audioVisualForensics.audio.lowBandRmsDb} dB</strong></div>
-                          <div className="break-words">Noise Floor: <strong className="text-emerald-300">{afterProbe.audioVisualForensics.audio.noiseFloorDb} dB</strong></div>
-                          <div className="break-words">Band &gt;14kHz: <strong className="text-emerald-300">{afterProbe.audioVisualForensics.audio.highBand14kDb} dB</strong></div>
-                          <div className="break-words">Band &gt;17kHz: <strong className="text-emerald-300">{afterProbe.audioVisualForensics.audio.highBand17kDb} dB (Cliff {afterProbe.audioVisualForensics.audio.airCliffDb} dB)</strong></div>
-                          <div className="break-words">Mid / Side / Gap: <strong className="text-white">{afterProbe.audioVisualForensics.audio.midRmsDb} / {afterProbe.audioVisualForensics.audio.sideRmsDb} / {afterProbe.audioVisualForensics.audio.stereoSideGapDb} dB</strong></div>
-                          <div className="break-words">Rate / Hening: <strong className="text-white">{afterProbe.audioVisualForensics.audio.sampleRateHz}Hz • {afterProbe.audioVisualForensics.audio.digitalSilenceCount} seg ({afterProbe.audioVisualForensics.audio.digitalSilenceSec}s)</strong></div>
-                        </div>
+                        <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11px]">
+                          <div className="flex justify-between gap-2 min-w-0">
+                            <dt className="text-slate-400 truncate">RMS / Low &lt;4k</dt>
+                            <dd className="font-mono tabular-nums text-slate-200 shrink-0">
+                              {afterProbe.audioVisualForensics.audio.overallRmsDb} / {afterProbe.audioVisualForensics.audio.lowBandRmsDb} dB
+                            </dd>
+                          </div>
+                          <div className="flex justify-between gap-2 min-w-0">
+                            <dt className="text-slate-400 truncate">Noise Floor</dt>
+                            <dd className="font-mono tabular-nums text-emerald-300 shrink-0">
+                              {afterProbe.audioVisualForensics.audio.noiseFloorDb} dB
+                            </dd>
+                          </div>
+                          <div className="flex justify-between gap-2 min-w-0">
+                            <dt className="text-slate-400 truncate">Band &gt;14 kHz</dt>
+                            <dd className="font-mono tabular-nums text-emerald-300 shrink-0">
+                              {afterProbe.audioVisualForensics.audio.highBand14kDb} dB
+                            </dd>
+                          </div>
+                          <div className="flex justify-between gap-2 min-w-0">
+                            <dt className="text-slate-400 truncate">Band &gt;17 kHz</dt>
+                            <dd className="font-mono tabular-nums text-emerald-300 shrink-0">
+                              {afterProbe.audioVisualForensics.audio.highBand17kDb} dB
+                            </dd>
+                          </div>
+                          <div className="flex justify-between gap-2 min-w-0">
+                            <dt className="text-slate-400 truncate">M/S Gap</dt>
+                            <dd className="font-mono tabular-nums text-slate-200 shrink-0">
+                              {afterProbe.audioVisualForensics.audio.stereoSideGapDb} dB ({afterProbe.audioVisualForensics.audio.channels}ch)
+                            </dd>
+                          </div>
+                          <div className="flex justify-between gap-2 min-w-0">
+                            <dt className="text-slate-400 truncate">Hening Digital</dt>
+                            <dd className="font-mono tabular-nums text-slate-200 shrink-0">
+                              {afterProbe.audioVisualForensics.audio.digitalSilenceCount} seg ({afterProbe.audioVisualForensics.audio.digitalSilenceSec}s)
+                            </dd>
+                          </div>
+                        </dl>
                       ) : (
-                        <div className="text-[10px] text-slate-400">Tidak ada stream audio.</div>
+                        <p className="text-xs text-slate-400">Tidak ada stream audio.</p>
                       )}
                       {afterProbe.audioVisualForensics.audio.audioAiFlags.length > 0 && (
-                        <div className="pt-1 text-[10px] text-rose-300 break-words whitespace-normal">
-                          Flag Audio: {afterProbe.audioVisualForensics.audio.audioAiFlags.join(' • ')}
-                        </div>
+                        <p className="text-[11px] text-rose-300 leading-relaxed pt-1">
+                          Temuan audio: {afterProbe.audioVisualForensics.audio.audioAiFlags.join(' · ')}
+                        </p>
                       )}
                     </div>
-                  </div>
+                  </>
                 ) : (
-                  <div className="p-2.5 rounded-lg bg-slate-900/60 border border-slate-800/80 text-[10px] text-slate-400">
-                    {isProbingAfter ? 'Memindai data spektral & bitstream output...' : 'Menunggu proses & verifikasi probe output.'}
+                  <div className="py-5 text-xs text-slate-400">
+                    {isProbingAfter
+                      ? 'Memverifikasi bitstream dan spektrum audio output...'
+                      : 'Menunggu hasil pemrosesan dan verifikasi output.'}
                   </div>
                 )}
 
-                <div className="p-2.5 rounded-lg bg-slate-900/90 border border-slate-800 space-y-1">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[10px] text-slate-400">Ukuran &amp; Verdict Probe Output</span>
+                {/* Verdict & re-probe */}
+                <div className="pt-3 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-400">Ukuran &amp; Hasil Akhir</span>
                     {((lastJobId && !isServerCleanedUp) || processedBlob) && (
                       <button
                         type="button"
@@ -2914,60 +3122,76 @@ export const MetaCleanerPro: React.FC = () => {
                             ? void runExternalProbe({ jobId: lastJobId, filename: getOutputFileName() }, 'after', { openAudit: true })
                             : processedBlob && void runExternalProbe({ blob: processedBlob, filename: getOutputFileName() }, 'after', { openAudit: true })
                         }
-                        className="px-2 py-0.5 rounded bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/30 text-[10px] font-bold text-emerald-300 flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                        className="text-[11px] font-medium text-emerald-400 hover:text-emerald-300 flex items-center gap-1 cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0"
                       >
-                        <RefreshCw className={`w-2.5 h-2.5 ${isProbingAfter ? 'animate-spin' : ''}`} />
-                        <span>Probe Lengkap</span>
+                        <RefreshCw className={`w-3 h-3 ${isProbingAfter ? 'animate-spin' : ''}`} />
+                        <span>Periksa Ulang</span>
                       </button>
                     )}
                   </div>
-                  <div className={`break-words whitespace-normal leading-relaxed ${afterState.riskClean ? 'text-emerald-400 font-bold' : 'text-slate-300'}`}>
+                  <div
+                    className={`text-xs font-medium leading-relaxed tabular-nums break-words ${
+                      afterState.riskClean ? 'text-emerald-400' : 'text-slate-300'
+                    }`}
+                  >
                     {outBytes > 0 && currentFile?.size
-                      ? `${(currentFile.size / (1024 * 1024)).toFixed(2)} MB → ${(outBytes / (1024 * 1024)).toFixed(2)} MB • ${afterProbe ? `Risk ${afterProbe.audioVisualForensics.aiRiskScore}/100 (${afterProbe.audioVisualForensics.aiVerdict})` : afterState.riskText}`
+                      ? `${(currentFile.size / (1024 * 1024)).toFixed(2)} MB → ${(outBytes / (1024 * 1024)).toFixed(2)} MB · ${
+                          afterProbe
+                            ? `Skor Risiko ${afterProbe.audioVisualForensics.aiRiskScore}/100 (${afterProbe.audioVisualForensics.aiVerdict})`
+                            : afterState.riskText
+                        }`
                       : afterState.riskText}
                   </div>
                 </div>
               </div>
 
               {previewUrlAfter && (!isServerCleanedUp || previewUrlAfter.startsWith('blob:')) && (
-                <video src={previewUrlAfter} controls playsInline className="w-full max-h-48 rounded-xl bg-black object-contain border border-emerald-800/40" />
+                <video
+                  src={previewUrlAfter}
+                  controls
+                  playsInline
+                  className="w-full max-h-52 rounded-xl bg-black object-contain"
+                />
               )}
 
               {(lastJobId || isServerCleanedUp) && (
-                <div className={`px-3 py-2 rounded-xl border text-[11px] font-mono flex flex-wrap items-center justify-between gap-2 ${
-                  isServerCleanedUp ? 'bg-emerald-950/25 border-emerald-500/30 text-emerald-300' : 'bg-amber-950/25 border-amber-500/35 text-amber-200'
-                }`}>
+                <div className="pt-3 border-t border-slate-800/80 text-xs flex flex-wrap items-center justify-between gap-2 tabular-nums">
                   {!isServerCleanedUp && autoCleanExpiresAt ? (
                     <>
-                      <span className="flex items-center gap-1.5">
-                        <Clock className="w-3.5 h-3.5 text-amber-400" />
-                        Auto-Clean <strong className="tabular-nums">{formatCountdown(autoCleanRemainingSec)}</strong>
+                      <span className="flex items-center gap-1.5 text-amber-300">
+                        <Clock className="w-3.5 h-3.5 shrink-0" />
+                        <span>Hapus otomatis dalam {formatCountdown(autoCleanRemainingSec)}</span>
                       </span>
                       <button
                         type="button"
                         disabled={isCleaningServerNow}
                         onClick={() => void cleanupServerFilesNow()}
-                        className="px-2 py-1 rounded-md bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 font-bold text-[10px] flex items-center gap-1 cursor-pointer"
+                        className="min-h-[32px] px-2.5 py-1 rounded-md text-rose-300 hover:bg-rose-500/15 font-medium text-xs flex items-center gap-1 cursor-pointer transition-colors duration-150 whitespace-nowrap shrink-0"
                       >
-                        <Trash2 className="w-3 h-3" />
-                        <span>{isCleaningServerNow ? 'Menghapus...' : 'Hapus Server'}</span>
+                        <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>{isCleaningServerNow ? 'Menghapus...' : 'Hapus Sekarang'}</span>
                       </button>
                     </>
                   ) : (
-                    <span>✓ File server telah dibersihkan (Auto-Clean 5m).</span>
+                    <span className="flex items-center gap-1.5 text-emerald-400">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>File sementara di server sudah dibersihkan.</span>
+                    </span>
                   )}
                 </div>
               )}
 
-              <div className="space-y-2">
+              <div className="space-y-2 pt-1">
                 {serverDownloadUrl && lastJobId && !isServerCleanedUp ? (
                   <a
                     href={serverDownloadUrl}
                     download={getOutputFileName()}
-                    className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl transition flex items-center justify-center gap-2 shadow-lg shadow-emerald-900/40"
+                    className="w-full min-h-[42px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm rounded-xl transition-colors duration-150 flex items-center justify-center gap-2 whitespace-nowrap tabular-nums"
                   >
-                    <Download className="w-4 h-4" />
-                    <span>Unduh Video Bersih ({outBytes > 0 ? `${(outBytes / (1024 * 1024)).toFixed(2)} MB` : getOutputFileName()})</span>
+                    <Download className="w-4 h-4 shrink-0" />
+                    <span>
+                      Unduh Video ({outBytes > 0 ? `${(outBytes / (1024 * 1024)).toFixed(2)} MB` : 'MP4'})
+                    </span>
                   </a>
                 ) : (
                   <button
@@ -2976,12 +3200,16 @@ export const MetaCleanerPro: React.FC = () => {
                     onClick={downloadFromMemoryBlob}
                     className={
                       processedBlob
-                        ? 'w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl transition flex items-center justify-center gap-2 cursor-pointer'
-                        : 'w-full py-2.5 bg-slate-800 text-slate-500 font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-not-allowed'
+                        ? 'w-full min-h-[42px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm rounded-xl transition-colors duration-150 flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap tabular-nums'
+                        : 'w-full min-h-[42px] py-2.5 px-4 bg-slate-800 text-slate-500 font-semibold text-sm rounded-xl flex items-center justify-center gap-2 cursor-not-allowed whitespace-nowrap'
                     }
                   >
-                    <Download className="w-4 h-4" />
-                    <span>{processedBlob ? `Unduh Video Bersih (${(processedBlob.size / (1024 * 1024)).toFixed(2)} MB)` : 'Menunggu Hasil Proses'}</span>
+                    <Download className="w-4 h-4 shrink-0" />
+                    <span>
+                      {processedBlob
+                        ? `Unduh Video (${(processedBlob.size / (1024 * 1024)).toFixed(2)} MB)`
+                        : 'Menunggu Hasil Proses'}
+                    </span>
                   </button>
                 )}
 
@@ -2990,19 +3218,19 @@ export const MetaCleanerPro: React.FC = () => {
                     <button
                       type="button"
                       onClick={downloadFromMemoryBlob}
-                      className="flex-1 py-1.5 px-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold text-[11px] rounded-lg flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="flex-1 min-h-[38px] py-2 px-3 bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-xs rounded-lg flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-150 whitespace-nowrap"
                     >
-                      <Download className="w-3.5 h-3.5 text-cyan-400" />
-                      <span>Simpan Offline</span>
+                      <Download className="w-3.5 h-3.5 shrink-0" />
+                      <span>Simpan Salinan</span>
                     </button>
                     {supportsNativeShare && (
                       <button
                         type="button"
                         onClick={shareCleanFileMobile}
-                        className="flex-1 py-1.5 px-3 bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-300 font-bold text-[11px] rounded-lg flex items-center justify-center gap-1.5 cursor-pointer"
+                        className="flex-1 min-h-[38px] py-2 px-3 bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-xs rounded-lg flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-150 whitespace-nowrap"
                       >
-                        <Share2 className="w-3.5 h-3.5" />
-                        <span>Bagikan (HP)</span>
+                        <Share2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>Bagikan</span>
                       </button>
                     )}
                   </div>
@@ -3012,22 +3240,26 @@ export const MetaCleanerPro: React.FC = () => {
           </div>
         )}
 
-        {/* COLLAPSIBLE FORENSIC AUDIT & LOG DRAWER (COLLAPSED BY DEFAULT) */}
+        {/* COLLAPSIBLE FORENSIC AUDIT & LOG DRAWER */}
         <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-          <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
             <button
               type="button"
               onClick={() => setShowAuditDrawer((v) => !v)}
-              className="flex items-center gap-2 text-xs font-bold text-slate-200 hover:text-white cursor-pointer"
+              className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-semibold text-slate-200 hover:text-white cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 rounded-md"
             >
-              {showAuditDrawer ? <ChevronUp className="w-4 h-4 text-cyan-400" /> : <ChevronDown className="w-4 h-4 text-cyan-400" />}
-              <FileSearch className="w-4 h-4 text-cyan-400" />
+              {showAuditDrawer ? (
+                <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+              )}
               <span>Audit Forensik &amp; Log</span>
               {activeAuditProbe && (
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-slate-200 break-words whitespace-normal">
+                <span className="text-xs font-normal text-slate-400 tabular-nums">
+                  <span aria-hidden="true" className="mr-2 text-slate-600">·</span>
                   {activeAuditProbe.cleanliness.overallClean
-                    ? `Risk ${activeAuditProbe.audioVisualForensics.aiRiskScore}/100 • 0 SEI • Δ${activeAuditProbe.audioVisualForensics.visual.staticPatchTemporalDiff}${activeAuditProbe.audioVisualForensics.audio.hasAudio ? ` • >17k ${activeAuditProbe.audioVisualForensics.audio.highBand17kDb}dB` : ''}`
-                    : `Risk ${activeAuditProbe.audioVisualForensics.aiRiskScore}/100 • ${activeAuditProbe.ffprobeDiagnostic?.aiTriggerChecklist.length ?? 0} Pemicu AI`}
+                    ? `Risiko ${activeAuditProbe.audioVisualForensics.aiRiskScore}/100 · 0 SEI`
+                    : `Risiko ${activeAuditProbe.audioVisualForensics.aiRiskScore}/100 · ${activeAuditProbe.ffprobeDiagnostic?.aiTriggerChecklist.length ?? 0} temuan`}
                 </span>
               )}
             </button>
@@ -3046,10 +3278,10 @@ export const MetaCleanerPro: React.FC = () => {
                       { openAudit: true }
                     )
                   }
-                  className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-slate-300 flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                  className="min-h-[34px] px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5 cursor-pointer disabled:opacity-40 transition-colors duration-150 whitespace-nowrap shrink-0"
                 >
-                  <RefreshCw className={`w-3 h-3 ${isProbingBefore ? 'animate-spin' : ''}`} />
-                  <span>Probe Input</span>
+                  <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isProbingBefore ? 'animate-spin' : ''}`} />
+                  <span>Periksa Input</span>
                 </button>
               )}
               {((lastJobId && !isServerCleanedUp) || processedBlob) && (
@@ -3061,49 +3293,49 @@ export const MetaCleanerPro: React.FC = () => {
                       ? void runExternalProbe({ jobId: lastJobId, filename: getOutputFileName() }, 'after', { openAudit: true })
                       : processedBlob && void runExternalProbe({ blob: processedBlob, filename: getOutputFileName() }, 'after', { openAudit: true })
                   }
-                  className="px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-[10px] font-bold text-emerald-300 flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                  className="min-h-[34px] px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-xs font-medium text-emerald-300 flex items-center gap-1.5 cursor-pointer disabled:opacity-40 transition-colors duration-150 whitespace-nowrap shrink-0"
                 >
-                  <RefreshCw className={`w-3 h-3 ${isProbingAfter ? 'animate-spin' : ''}`} />
-                  <span>Probe Output</span>
+                  <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isProbingAfter ? 'animate-spin' : ''}`} />
+                  <span>Periksa Output</span>
                 </button>
               )}
               <button
                 type="button"
                 disabled={isSweepingDormant}
                 onClick={() => void sweepDormantServerNow()}
-                className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-bold text-slate-300 flex items-center gap-1 cursor-pointer disabled:opacity-40"
-                title="Bersihkan sisa file temporary dormant di server"
+                className="min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 hover:bg-slate-800 flex items-center gap-1.5 cursor-pointer disabled:opacity-40 transition-colors duration-150 whitespace-nowrap shrink-0"
+                title="Bersihkan sisa file sementara di server"
               >
-                <Trash2 className={`w-3 h-3 text-amber-400 ${isSweepingDormant ? 'animate-pulse' : ''}`} />
+                <Trash2 className="w-3.5 h-3.5 shrink-0" />
                 <span>{isSweepingDormant ? 'Membersihkan...' : 'Bersihkan Server'}</span>
               </button>
             </div>
           </div>
 
           {showAuditDrawer && (
-            <div className="border-t border-slate-800 p-4 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap gap-1.5">
+            <div className="border-t border-slate-800 p-5 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+                <div className="flex items-center gap-1 overflow-x-auto max-w-full">
                   {(
                     [
                       {
                         id: 'triggers',
-                        label: `Pemicu AI (${activeAuditProbe?.ffprobeDiagnostic?.aiTriggerChecklist?.length ?? 0})`,
+                        label: `Temuan AI (${activeAuditProbe?.ffprobeDiagnostic?.aiTriggerChecklist?.length ?? 0})`,
                       },
                       { id: 'av', label: 'Skor & Audio-Visual' },
                       { id: 'diag', label: 'SEI & Atom MP4' },
                       { id: 'heatmap', label: 'Heatmap Noise' },
-                      { id: 'logs', label: `Log Server (${logs.length})` },
+                      { id: 'logs', label: `Log (${logs.length})` },
                     ] as const
                   ).map((tab) => (
                     <button
                       key={tab.id}
                       type="button"
                       onClick={() => setAuditTab(tab.id)}
-                      className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                      className={`min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 ${
                         auditTab === tab.id
-                          ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
-                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                          ? 'bg-emerald-500/15 text-emerald-300'
+                          : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
                       }`}
                     >
                       {tab.label}
@@ -3112,13 +3344,13 @@ export const MetaCleanerPro: React.FC = () => {
                 </div>
 
                 {(auditTab === 'triggers' || auditTab === 'av' || auditTab === 'diag') && (beforeProbe || afterProbe) && (
-                  <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
+                  <div className="inline-flex items-center gap-1 bg-slate-950 p-1 rounded-lg shrink-0">
                     <button
                       type="button"
                       disabled={!beforeProbe}
                       onClick={() => setDiagTarget('before')}
-                      className={`px-2.5 py-1 rounded text-[10px] font-bold cursor-pointer disabled:opacity-40 ${
-                        diagTarget === 'before' ? 'bg-rose-500/20 text-rose-300' : 'text-slate-400'
+                      className={`min-h-[30px] px-3 py-1 rounded-md text-xs font-medium cursor-pointer disabled:opacity-40 whitespace-nowrap ${
+                        diagTarget === 'before' ? 'bg-slate-800 text-rose-300' : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
                       Input
@@ -3127,8 +3359,8 @@ export const MetaCleanerPro: React.FC = () => {
                       type="button"
                       disabled={!afterProbe}
                       onClick={() => setDiagTarget('after')}
-                      className={`px-2.5 py-1 rounded text-[10px] font-bold cursor-pointer disabled:opacity-40 ${
-                        diagTarget === 'after' ? 'bg-emerald-500/20 text-emerald-300' : 'text-slate-400'
+                      className={`min-h-[30px] px-3 py-1 rounded-md text-xs font-medium cursor-pointer disabled:opacity-40 whitespace-nowrap ${
+                        diagTarget === 'after' ? 'bg-slate-800 text-emerald-300' : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
                       Output
@@ -3139,28 +3371,28 @@ export const MetaCleanerPro: React.FC = () => {
 
               {auditTab === 'triggers' && (
                 <div className="space-y-4">
-                  {/* Status Bar & Category Filter */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-950 border border-slate-800">
-                    <div className="flex items-center gap-2">
-                      <ShieldAlert className={`w-4 h-4 ${diagTarget === 'after' && afterProbe?.cleanliness.overallClean ? 'text-emerald-400' : 'text-rose-400'}`} />
-                      <div className="text-xs font-bold text-slate-200">
-                        Pemicu AI ({diagTarget === 'after' && afterProbe ? 'Output Bersih' : 'Input Asli'})
-                      </div>
-                      <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full font-bold ${
-                        (activeAuditProbe?.ffprobeDiagnostic?.aiTriggerChecklist?.length ?? 0) === 0
-                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                          : 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                      }`}>
+                  {/* Status & Category Filter */}
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="font-semibold text-slate-200">
+                        Temuan pada {diagTarget === 'after' && afterProbe ? 'Output Bersih' : 'Input Asli'}
+                      </span>
+                      <span aria-hidden="true" className="text-slate-600">·</span>
+                      <span
+                        className={`font-medium tabular-nums ${
+                          (activeAuditProbe?.ffprobeDiagnostic?.aiTriggerChecklist?.length ?? 0) === 0
+                            ? 'text-emerald-400'
+                            : 'text-rose-400'
+                        }`}
+                      >
                         {(activeAuditProbe?.ffprobeDiagnostic?.aiTriggerChecklist?.length ?? 0) === 0
-                          ? '0% Deteksi AI (Bebas Watermark)'
-                          : `${activeAuditProbe?.ffprobeDiagnostic?.aiTriggerChecklist?.length ?? 0} Indikator Terdeteksi`}
+                          ? 'Bersih (0 temuan)'
+                          : `${activeAuditProbe?.ffprobeDiagnostic?.aiTriggerChecklist?.length ?? 0} indikator terdeteksi`}
                       </span>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1">
-                      <span className="text-[10px] text-slate-500 flex items-center gap-1 mr-1">
-                        <Filter className="w-3 h-3" /> Filter:
-                      </span>
+                      <Filter className="w-3.5 h-3.5 text-slate-500 mr-1 shrink-0" />
                       {(
                         [
                           { id: 'all', label: 'Semua' },
@@ -3174,10 +3406,10 @@ export const MetaCleanerPro: React.FC = () => {
                           key={f.id}
                           type="button"
                           onClick={() => setTriggerFilter(f.id)}
-                          className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold transition cursor-pointer ${
+                          className={`min-h-[30px] px-2.5 py-1 rounded-md text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 ${
                             triggerFilter === f.id
-                              ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
-                              : 'bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-200'
+                              ? 'bg-slate-800 text-emerald-300'
+                              : 'text-slate-400 hover:text-slate-200'
                           }`}
                         >
                           {f.label}
@@ -3187,43 +3419,43 @@ export const MetaCleanerPro: React.FC = () => {
                   </div>
 
                   {!activeAuditProbe ? (
-                    <div className="text-xs text-slate-500 py-6 text-center bg-slate-950/60 rounded-xl border border-slate-800/80">
-                      Unggah video atau lakukan probe untuk memindai pemicu watermark AI dan metadata SEI tersembunyi.
+                    <div className="text-xs text-slate-400 py-8 text-center">
+                      Unggah video untuk memindai metadata dan indikator audio-visual.
                     </div>
                   ) : activeAuditProbe.ffprobeDiagnostic?.aiTriggerChecklist.length === 0 ? (
-                    <div className="p-4 rounded-xl bg-emerald-950/20 border border-emerald-500/30 space-y-3">
-                      <div className="flex items-center gap-2.5 text-emerald-300">
-                        <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-400" />
+                    <div className="py-4 space-y-3 border-t border-slate-800/80">
+                      <div className="flex items-start gap-2.5 text-emerald-300">
+                        <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-400 mt-0.5" />
                         <div>
-                          <div className="text-xs font-extrabold uppercase tracking-wide">
-                            Bebas Watermark AI &amp; Metadata SEI (Tingkat Deteksi 0%)
+                          <div className="text-sm font-semibold">
+                            Bersih dari metadata dan penanda sintetik
                           </div>
-                          <div className="text-[11px] text-emerald-400/80 font-normal mt-0.5">
-                            Bitstream video dan kontainer MP4 bersih menyeluruh dari jejak sintetik difusi AI.
+                          <div className="text-xs text-slate-400 mt-0.5">
+                            Bitstream video dan kontainer MP4 tidak menyisakan penanda SEI, C2PA, atau UUID.
                           </div>
                         </div>
                       </div>
-                      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 pt-2 border-t border-emerald-900/30 font-mono text-[10px]">
-                        <div className="bg-emerald-950/30 p-2 rounded-lg border border-emerald-900/40">
-                          <span className="text-slate-400 block">SEI NAL Units:</span>
-                          <span className="text-emerald-300 font-bold">0 Unit (100% Zero-SEI)</span>
+                      <dl className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-2 text-xs">
+                        <div>
+                          <dt className="text-slate-400">SEI NAL Units</dt>
+                          <dd className="text-emerald-300 font-mono tabular-nums font-medium mt-0.5">0 unit</dd>
                         </div>
-                        <div className="bg-emerald-950/30 p-2 rounded-lg border border-emerald-900/40">
-                          <span className="text-slate-400 block">C2PA / JUMBF:</span>
-                          <span className="text-emerald-300 font-bold">0 Manifest (Clean)</span>
+                        <div>
+                          <dt className="text-slate-400">C2PA / JUMBF</dt>
+                          <dd className="text-emerald-300 font-mono tabular-nums font-medium mt-0.5">0 manifest</dd>
                         </div>
-                        <div className="bg-emerald-950/30 p-2 rounded-lg border border-emerald-900/40">
-                          <span className="text-slate-400 block">Box UUID Kustom:</span>
-                          <span className="text-emerald-300 font-bold">0 Box (Bebas Klaim)</span>
+                        <div>
+                          <dt className="text-slate-400">Box UUID</dt>
+                          <dd className="text-emerald-300 font-mono tabular-nums font-medium mt-0.5">0 box</dd>
                         </div>
-                        <div className="bg-emerald-950/30 p-2 rounded-lg border border-emerald-900/40">
-                          <span className="text-slate-400 block">Vendor Tag:</span>
-                          <span className="text-emerald-300 font-bold">VideoHandle (OEM Bebas Lavf)</span>
+                        <div>
+                          <dt className="text-slate-400">Handler</dt>
+                          <dd className="text-emerald-300 font-mono font-medium mt-0.5">VideoHandle</dd>
                         </div>
-                      </div>
+                      </dl>
                     </div>
                   ) : (
-                    <div className="space-y-2.5 max-h-96 overflow-y-auto pr-1">
+                    <div className="divide-y divide-slate-800/80 max-h-96 overflow-y-auto pr-1">
                       {activeAuditProbe.ffprobeDiagnostic.aiTriggerChecklist
                         .filter((t) => {
                           if (triggerFilter === 'sei') {
@@ -3249,81 +3481,65 @@ export const MetaCleanerPro: React.FC = () => {
                           const isCritical = t.severity === 'critical';
                           const isWarning = t.severity === 'warning';
                           return (
-                            <div
-                              key={t.id}
-                              className={`p-3 rounded-xl border text-xs space-y-2 font-mono ${
-                                isCritical
-                                  ? 'bg-rose-950/20 border-rose-900/50'
-                                  : isWarning
-                                    ? 'bg-amber-950/20 border-amber-900/50'
-                                    : 'bg-slate-950 border-slate-800'
-                              }`}
-                            >
-                              <div className="flex flex-wrap items-center justify-between gap-1.5 pb-1 border-b border-slate-800/80">
-                                <div className="flex items-center gap-1.5 font-bold">
+                            <div key={t.id} className="py-3.5 text-xs space-y-2">
+                              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                <div className="flex flex-wrap items-baseline gap-2">
                                   <span
-                                    className={`px-1.5 py-0.5 rounded text-[9px] uppercase font-extrabold tracking-wider ${
+                                    className={`text-[11px] font-semibold ${
                                       isCritical
-                                        ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                                        ? 'text-rose-400'
                                         : isWarning
-                                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                                          : 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+                                          ? 'text-amber-300'
+                                          : 'text-slate-300'
                                     }`}
                                   >
-                                    {isCritical ? 'KRITIS' : isWarning ? 'PERINGATAN' : 'INFO'}
+                                    {isCritical ? 'Kritis' : isWarning ? 'Peringatan' : 'Info'}
                                   </span>
-                                  <span className="text-[10px] text-slate-400">[{t.layer}]</span>
-                                  <span className={isCritical ? 'text-rose-200' : isWarning ? 'text-amber-200' : 'text-slate-200'}>
-                                    {t.title}
-                                  </span>
+                                  <span aria-hidden="true" className="text-slate-600">·</span>
+                                  <span className="font-semibold text-slate-100">{t.title}</span>
+                                  <span className="text-[11px] text-slate-500 font-mono">{t.layer}</span>
                                 </div>
-                                <div className="flex items-center gap-2 text-[10px] text-slate-400">
-                                  {t.offsetHex && <span>Offset: <strong className="text-slate-300">{t.offsetHex}</strong></span>}
+                                <div className="flex items-center gap-2 text-[11px] font-mono text-slate-400 tabular-nums">
+                                  {t.offsetHex && <span>Offset {t.offsetHex}</span>}
                                   {t.sizeBytes !== undefined && <span>({t.sizeBytes}B)</span>}
                                 </div>
                               </div>
 
-                              <div className="text-[11px] text-slate-300 font-sans leading-relaxed">
-                                {t.detail}
-                              </div>
+                              <p className="text-xs text-slate-300 leading-relaxed">{t.detail}</p>
 
                               {(t.hexPreview || t.decodedPreview) && (
-                                <div className="bg-slate-950/90 rounded-lg p-2 border border-slate-800/80 text-[10px] space-y-1">
+                                <div className="bg-slate-950 rounded-lg p-2.5 text-[11px] font-mono space-y-1">
                                   {t.hexPreview && (
-                                    <div className="flex items-center gap-2 text-slate-400">
-                                      <span className="text-slate-500 shrink-0">Hex Preview:</span>
-                                      <code className="text-cyan-300 break-all">{t.hexPreview}</code>
+                                    <div className="flex items-start gap-2 text-slate-400">
+                                      <span className="text-slate-500 shrink-0">Hex:</span>
+                                      <code className="text-emerald-300 break-all">{t.hexPreview}</code>
                                     </div>
                                   )}
                                   {t.decodedPreview && (
-                                    <div className="flex items-center gap-2 text-slate-400">
-                                      <span className="text-slate-500 shrink-0">ASCII/Text:</span>
+                                    <div className="flex items-start gap-2 text-slate-400">
+                                      <span className="text-slate-500 shrink-0">ASCII:</span>
                                       <code className="text-slate-200 break-all">{t.decodedPreview}</code>
                                     </div>
                                   )}
                                 </div>
                               )}
 
-                              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1 text-[10px] font-sans">
-                                {t.impactReason && (
-                                  <div className="bg-rose-950/30 rounded-lg p-2 border border-rose-900/40 space-y-0.5">
-                                    <span className="font-bold text-rose-300 flex items-center gap-1">
-                                      <AlertTriangle className="w-3 h-3 shrink-0" />
-                                      <span>Mengapa Terdeteksi AI?</span>
-                                    </span>
-                                    <p className="text-slate-300 leading-normal">{t.impactReason}</p>
-                                  </div>
-                                )}
-                                {t.remedyAction && (
-                                  <div className="bg-emerald-950/30 rounded-lg p-2 border border-emerald-900/40 space-y-0.5">
-                                    <span className="font-bold text-emerald-300 flex items-center gap-1">
-                                      <CheckCircle2 className="w-3 h-3 shrink-0" />
-                                      <span>Solusi MetaCleaner AIO:</span>
-                                    </span>
-                                    <p className="text-slate-300 leading-normal">{t.remedyAction}</p>
-                                  </div>
-                                )}
-                              </div>
+                              {(t.impactReason || t.remedyAction) && (
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1 text-[11px]">
+                                  {t.impactReason && (
+                                    <div className="space-y-0.5">
+                                      <span className="font-semibold text-rose-300">Penyebab terdeteksi</span>
+                                      <p className="text-slate-400 leading-relaxed">{t.impactReason}</p>
+                                    </div>
+                                  )}
+                                  {t.remedyAction && (
+                                    <div className="space-y-0.5">
+                                      <span className="font-semibold text-emerald-300">Tindakan perbaikan</span>
+                                      <p className="text-slate-400 leading-relaxed">{t.remedyAction}</p>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
                             </div>
                           );
                         })}
@@ -3333,66 +3549,80 @@ export const MetaCleanerPro: React.FC = () => {
               )}
 
               {auditTab === 'av' && (
-                <div className="space-y-4">
+                <div className="space-y-5">
                   {(probeErrorBefore || probeErrorAfter) && (
-                    <div className="p-2.5 rounded-lg bg-rose-950/30 border border-rose-500/30 text-[11px] text-rose-300">
+                    <div className="text-xs text-rose-300 bg-rose-950/30 border border-rose-500/25 rounded-xl px-4 py-2.5">
                       {probeErrorAfter || probeErrorBefore}
                     </div>
                   )}
+
                   {activeHumanReport ? (
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+                    <dl className="grid grid-cols-2 md:grid-cols-4 gap-4 pb-4 border-b border-slate-800/80">
                       {Object.entries(activeHumanReport.breakdown).map(([k, v]) => (
-                        <div key={k} className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 space-y-1">
-                          <div className="text-[10px] font-mono text-slate-400 uppercase">{k}</div>
-                          <div className="text-sm font-extrabold text-slate-100">{v} / 25</div>
+                        <div key={k} className="space-y-0.5">
+                          <dt className="text-xs text-slate-400 capitalize">{k}</dt>
+                          <dd className="text-base font-semibold font-mono tabular-nums text-slate-100">
+                            {v} <span className="text-xs font-normal text-slate-500">/ 25</span>
+                          </dd>
                         </div>
                       ))}
-                    </div>
+                    </dl>
                   ) : (
-                    <div className="text-xs text-slate-500 py-4 text-center">Unggah video untuk melihat rincian forensik.</div>
+                    <div className="text-xs text-slate-400 py-6 text-center">
+                      Unggah video untuk melihat rincian skor dan audio-visual.
+                    </div>
                   )}
 
                   {activeAuditProbe && (
-                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-[11px] font-mono">
-                      <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-1.5 min-w-0">
-                        <div className="font-bold text-cyan-300 flex items-center gap-1.5 pb-1 border-b border-slate-800">
-                          <Eye className="w-3.5 h-3.5 shrink-0" />
-                          <span>Forensik Visual Lengkap ({diagTarget === 'after' && afterProbe ? 'Output' : 'Input'})</span>
+                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 text-xs">
+                      <div className="space-y-2.5 min-w-0">
+                        <div className="font-semibold text-slate-200 flex items-center gap-1.5 pb-2 border-b border-slate-800">
+                          <Eye className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <span>Visual ({diagTarget === 'after' && afterProbe ? 'Output' : 'Input'})</span>
                         </div>
-                        <div className="flex flex-col sm:flex-row sm:justify-between gap-0.5"><span className="text-slate-500">Resolusi &amp; Cadence:</span><span className="text-slate-200 break-words">{activeAuditProbe.audioVisualForensics.visual.width}x{activeAuditProbe.audioVisualForensics.visual.height} • {activeAuditProbe.audioVisualForensics.visual.fps}fps ({activeAuditProbe.audioVisualForensics.visual.frameRateStr})</span></div>
-                        <div className="flex flex-col sm:flex-row sm:justify-between gap-0.5"><span className="text-slate-500">Codec / Profile / Refs:</span><span className="text-slate-200 break-words">{activeAuditProbe.videoStream?.codecName ?? '-'} • {activeAuditProbe.videoStream?.profile ?? '-'} • bf={activeAuditProbe.videoStream?.hasBFrames ?? 0} • refs={activeAuditProbe.audioVisualForensics.visual.refsCount}</span></div>
-                        <div className="flex flex-col sm:flex-row sm:justify-between gap-0.5"><span className="text-slate-500">CMOS Grain Static Δ:</span><span className={activeAuditProbe.audioVisualForensics.visual.isPlasticZeroGrain ? 'text-rose-400 font-bold' : 'text-emerald-300'}>{activeAuditProbe.audioVisualForensics.visual.staticPatchTemporalDiff} {activeAuditProbe.audioVisualForensics.visual.isPlasticZeroGrain ? '(Plastik AI)' : '(Natural)'}</span></div>
-                        <div className="flex flex-col sm:flex-row sm:justify-between gap-0.5"><span className="text-slate-500">Entropy Luma / Chroma U:</span><span className="text-slate-200">{activeAuditProbe.audioVisualForensics.visual.lumaEntropyAvg} / {activeAuditProbe.audioVisualForensics.visual.chromaUEntropyAvg} bit</span></div>
-                        <div className="flex flex-col sm:flex-row sm:justify-between gap-0.5"><span className="text-slate-500">Duplikat Pulldown:</span><span className="text-slate-200">{activeAuditProbe.audioVisualForensics.visual.nearDuplicateFrameCount} frame ({((activeAuditProbe.audioVisualForensics.visual.nearDuplicateFrameRatio ?? 0) * 100).toFixed(1)}%)</span></div>
-                        <div className="flex flex-col sm:flex-row sm:justify-between gap-0.5"><span className="text-slate-500">Color / Start PTS:</span><span className="text-slate-200 break-words">{activeAuditProbe.audioVisualForensics.visual.colorSpace} / {activeAuditProbe.audioVisualForensics.visual.colorPrimaries} • {activeAuditProbe.audioVisualForensics.visual.startTimeSec}s</span></div>
+                        <dl className="space-y-1.5 text-[11px]">
+                          <div className="flex justify-between gap-2"><dt className="text-slate-400">Resolusi &amp; FPS</dt><dd className="font-mono tabular-nums text-slate-200 text-right">{activeAuditProbe.audioVisualForensics.visual.width}x{activeAuditProbe.audioVisualForensics.visual.height} · {activeAuditProbe.audioVisualForensics.visual.fps}fps</dd></div>
+                          <div className="flex justify-between gap-2"><dt className="text-slate-400">Codec / Profile</dt><dd className="font-mono tabular-nums text-slate-200 text-right">{activeAuditProbe.videoStream?.codecName ?? '-'} · {activeAuditProbe.videoStream?.profile ?? '-'}</dd></div>
+                          <div className="flex justify-between gap-2"><dt className="text-slate-400">B-Frame / Refs</dt><dd className="font-mono tabular-nums text-slate-200 text-right">bf={activeAuditProbe.videoStream?.hasBFrames ?? 0} · refs={activeAuditProbe.audioVisualForensics.visual.refsCount}</dd></div>
+                          <div className="flex justify-between gap-2"><dt className="text-slate-400">Tekstur Statis Δ</dt><dd className={`font-mono tabular-nums text-right ${activeAuditProbe.audioVisualForensics.visual.isPlasticZeroGrain ? 'text-rose-400 font-semibold' : 'text-emerald-300'}`}>{activeAuditProbe.audioVisualForensics.visual.staticPatchTemporalDiff} {activeAuditProbe.audioVisualForensics.visual.isPlasticZeroGrain ? '(Terlalu halus)' : '(Natural)'}</dd></div>
+                          <div className="flex justify-between gap-2"><dt className="text-slate-400">Entropi Y / U</dt><dd className="font-mono tabular-nums text-slate-200 text-right">{activeAuditProbe.audioVisualForensics.visual.lumaEntropyAvg} / {activeAuditProbe.audioVisualForensics.visual.chromaUEntropyAvg} bit</dd></div>
+                          <div className="flex justify-between gap-2"><dt className="text-slate-400">Duplikat Frame</dt><dd className="font-mono tabular-nums text-slate-200 text-right">{activeAuditProbe.audioVisualForensics.visual.nearDuplicateFrameCount} ({((activeAuditProbe.audioVisualForensics.visual.nearDuplicateFrameRatio ?? 0) * 100).toFixed(1)}%)</dd></div>
+                          <div className="flex justify-between gap-2"><dt className="text-slate-400">Warna / Start</dt><dd className="font-mono tabular-nums text-slate-200 text-right truncate">{activeAuditProbe.audioVisualForensics.visual.colorSpace} · {activeAuditProbe.audioVisualForensics.visual.startTimeSec}s</dd></div>
+                        </dl>
                       </div>
 
-                      <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-1.5 min-w-0">
-                        <div className="font-bold text-indigo-300 flex items-center gap-1.5 pb-1 border-b border-slate-800">
-                          <Volume2 className="w-3.5 h-3.5 shrink-0" />
-                          <span>Forensik Audio &amp; Spektrum ({diagTarget === 'after' && afterProbe ? 'Output' : 'Input'})</span>
+                      <div className="space-y-2.5 min-w-0">
+                        <div className="font-semibold text-slate-200 flex items-center gap-1.5 pb-2 border-b border-slate-800">
+                          <Volume2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <span>Audio &amp; Spektrum ({diagTarget === 'after' && afterProbe ? 'Output' : 'Input'})</span>
                         </div>
-                        <div className="flex flex-col sm:flex-row sm:justify-between gap-0.5"><span className="text-slate-500">Overall / Low &lt;4kHz:</span><span className="text-slate-200">{activeAuditProbe.audioVisualForensics.audio.overallRmsDb} dB / {activeAuditProbe.audioVisualForensics.audio.lowBandRmsDb} dB</span></div>
-                        <div className="flex flex-col sm:flex-row sm:justify-between gap-0.5"><span className="text-slate-500">High Band &gt;14kHz / &gt;17kHz:</span><span className="text-emerald-300">{activeAuditProbe.audioVisualForensics.audio.highBand14kDb} dB / {activeAuditProbe.audioVisualForensics.audio.highBand17kDb} dB</span></div>
-                        <div className="flex flex-col sm:flex-row sm:justify-between gap-0.5"><span className="text-slate-500">Air Roll-Off Cliff:</span><span className="text-slate-200">{activeAuditProbe.audioVisualForensics.audio.airCliffDb} dB</span></div>
-                        <div className="flex flex-col sm:flex-row sm:justify-between gap-0.5"><span className="text-slate-500">Mid / Side / M-S Gap:</span><span className="text-slate-200">{activeAuditProbe.audioVisualForensics.audio.midRmsDb} / {activeAuditProbe.audioVisualForensics.audio.sideRmsDb} / {activeAuditProbe.audioVisualForensics.audio.stereoSideGapDb} dB</span></div>
-                        <div className="flex flex-col sm:flex-row sm:justify-between gap-0.5"><span className="text-slate-500">Noise Floor / Rate:</span><span className="text-slate-200">{activeAuditProbe.audioVisualForensics.audio.noiseFloorDb} dB • {activeAuditProbe.audioVisualForensics.audio.sampleRateHz}Hz ({activeAuditProbe.audioVisualForensics.audio.channels}ch)</span></div>
-                        <div className="flex flex-col sm:flex-row sm:justify-between gap-0.5"><span className="text-slate-500">Jeda Hening Digital:</span><span className="text-slate-200">{activeAuditProbe.audioVisualForensics.audio.digitalSilenceCount} segmen ({activeAuditProbe.audioVisualForensics.audio.digitalSilenceSec}s)</span></div>
+                        <dl className="space-y-1.5 text-[11px]">
+                          <div className="flex justify-between gap-2"><dt className="text-slate-400">Overall / &lt;4 kHz</dt><dd className="font-mono tabular-nums text-slate-200 text-right">{activeAuditProbe.audioVisualForensics.audio.overallRmsDb} / {activeAuditProbe.audioVisualForensics.audio.lowBandRmsDb} dB</dd></div>
+                          <div className="flex justify-between gap-2"><dt className="text-slate-400">Band &gt;14 / &gt;17 kHz</dt><dd className="font-mono tabular-nums text-emerald-300 text-right">{activeAuditProbe.audioVisualForensics.audio.highBand14kDb} / {activeAuditProbe.audioVisualForensics.audio.highBand17kDb} dB</dd></div>
+                          <div className="flex justify-between gap-2"><dt className="text-slate-400">Air Roll-Off</dt><dd className="font-mono tabular-nums text-slate-200 text-right">{activeAuditProbe.audioVisualForensics.audio.airCliffDb} dB</dd></div>
+                          <div className="flex justify-between gap-2"><dt className="text-slate-400">Mid / Side / Gap</dt><dd className="font-mono tabular-nums text-slate-200 text-right">{activeAuditProbe.audioVisualForensics.audio.midRmsDb} / {activeAuditProbe.audioVisualForensics.audio.sideRmsDb} / {activeAuditProbe.audioVisualForensics.audio.stereoSideGapDb} dB</dd></div>
+                          <div className="flex justify-between gap-2"><dt className="text-slate-400">Noise Floor</dt><dd className="font-mono tabular-nums text-slate-200 text-right">{activeAuditProbe.audioVisualForensics.audio.noiseFloorDb} dB</dd></div>
+                          <div className="flex justify-between gap-2"><dt className="text-slate-400">Sample Rate</dt><dd className="font-mono tabular-nums text-slate-200 text-right">{activeAuditProbe.audioVisualForensics.audio.sampleRateHz} Hz ({activeAuditProbe.audioVisualForensics.audio.channels}ch)</dd></div>
+                          <div className="flex justify-between gap-2"><dt className="text-slate-400">Jeda Hening</dt><dd className="font-mono tabular-nums text-slate-200 text-right">{activeAuditProbe.audioVisualForensics.audio.digitalSilenceCount} seg ({activeAuditProbe.audioVisualForensics.audio.digitalSilenceSec}s)</dd></div>
+                        </dl>
                       </div>
 
-                      <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-1.5 min-w-0">
-                        <div className="font-bold text-emerald-300 flex items-center gap-1.5 pb-1 border-b border-slate-800">
-                          <Layers className="w-3.5 h-3.5 shrink-0" />
-                          <span>Kontainer MP4, Muxer &amp; Provenance</span>
+                      <div className="space-y-2.5 min-w-0">
+                        <div className="font-semibold text-slate-200 flex items-center gap-1.5 pb-2 border-b border-slate-800">
+                          <Layers className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <span>Kontainer &amp; Atom MP4</span>
                         </div>
-                        <div className="flex flex-col sm:flex-row sm:justify-between gap-0.5"><span className="text-slate-500">Major / Comp Brand:</span><span className="text-slate-200 break-words">{activeAuditProbe.format.majorBrand} ({activeAuditProbe.format.compatibleBrands})</span></div>
-                        <div className="flex flex-col sm:flex-row sm:justify-between gap-0.5"><span className="text-slate-500">Durasi / Bitrate / Size:</span><span className="text-slate-200">{activeAuditProbe.format.durationSec.toFixed(2)}s • {(activeAuditProbe.format.bitRate / 1_000_000).toFixed(2)} Mbps • {(activeAuditProbe.fileSizeBytes / (1024 * 1024)).toFixed(2)} MB</span></div>
-                        <div className="flex flex-col sm:flex-row sm:justify-between gap-0.5"><span className="text-slate-500">SEI / C2PA / UUID:</span><span className="text-slate-200">{activeAuditProbe.seiReport.totalSeiUnits} SEI • {activeAuditProbe.jumbfManifests.length} C2PA • {activeAuditProbe.uuidClaims.length} UUID</span></div>
-                        <div className="flex flex-col sm:flex-row sm:justify-between gap-0.5"><span className="text-slate-500">Moov Free Tombstone:</span><span className="text-slate-200">{activeAuditProbe.audioVisualForensics.visual.moovFreeBoxCount} box ({activeAuditProbe.audioVisualForensics.visual.moovFreeBoxBytes}B)</span></div>
-                        <div className="flex flex-col sm:flex-row sm:justify-between gap-0.5"><span className="text-slate-500">Skor Risiko AI:</span><span className={activeAuditProbe.cleanliness.overallClean ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>{activeAuditProbe.audioVisualForensics.aiRiskScore}/100 ({activeAuditProbe.audioVisualForensics.aiVerdict})</span></div>
-                        <div className="pt-1 border-t border-slate-800/80 text-[10px] text-slate-400 break-words whitespace-normal">
-                          Atom Box Tree: {activeAuditProbe.boxTreeSummary.map((b) => `${b.type}(${(b.size / 1024).toFixed(b.size > 102400 ? 0 : 1)}KB)`).join(' → ')}
-                        </div>
+                        <dl className="space-y-1.5 text-[11px]">
+                          <div className="flex justify-between gap-2"><dt className="text-slate-400">Brand</dt><dd className="font-mono text-slate-200 text-right break-words">{activeAuditProbe.format.majorBrand} ({activeAuditProbe.format.compatibleBrands})</dd></div>
+                          <div className="flex justify-between gap-2"><dt className="text-slate-400">Durasi / Bitrate</dt><dd className="font-mono tabular-nums text-slate-200 text-right">{activeAuditProbe.format.durationSec.toFixed(2)}s · {(activeAuditProbe.format.bitRate / 1_000_000).toFixed(2)} Mbps</dd></div>
+                          <div className="flex justify-between gap-2"><dt className="text-slate-400">Ukuran File</dt><dd className="font-mono tabular-nums text-slate-200 text-right">{(activeAuditProbe.fileSizeBytes / (1024 * 1024)).toFixed(2)} MB</dd></div>
+                          <div className="flex justify-between gap-2"><dt className="text-slate-400">SEI / C2PA / UUID</dt><dd className="font-mono tabular-nums text-slate-200 text-right">{activeAuditProbe.seiReport.totalSeiUnits} · {activeAuditProbe.jumbfManifests.length} · {activeAuditProbe.uuidClaims.length}</dd></div>
+                          <div className="flex justify-between gap-2"><dt className="text-slate-400">Moov Free</dt><dd className="font-mono tabular-nums text-slate-200 text-right">{activeAuditProbe.audioVisualForensics.visual.moovFreeBoxCount} ({activeAuditProbe.audioVisualForensics.visual.moovFreeBoxBytes}B)</dd></div>
+                          <div className="flex justify-between gap-2"><dt className="text-slate-400">Skor Risiko</dt><dd className={`font-mono tabular-nums font-semibold text-right ${activeAuditProbe.cleanliness.overallClean ? 'text-emerald-400' : 'text-rose-400'}`}>{activeAuditProbe.audioVisualForensics.aiRiskScore}/100 ({activeAuditProbe.audioVisualForensics.aiVerdict})</dd></div>
+                        </dl>
+                        <p className="pt-2 border-t border-slate-800/80 text-[11px] font-mono text-slate-400 break-words">
+                          {activeAuditProbe.boxTreeSummary.map((b) => `${b.type}(${(b.size / 1024).toFixed(b.size > 102400 ? 0 : 1)}KB)`).join(' → ')}
+                        </p>
                       </div>
                     </div>
                   )}
@@ -3400,13 +3630,13 @@ export const MetaCleanerPro: React.FC = () => {
               )}
 
               {auditTab === 'diag' && activeAuditProbe?.ffprobeDiagnostic && (
-                <div className="space-y-3 text-xs">
+                <div className="space-y-4 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 font-mono text-[11px]">
-                      <Bug className="w-4 h-4 text-amber-400" />
+                    <div className="flex items-center gap-2 text-slate-300 tabular-nums">
+                      <Bug className="w-4 h-4 text-slate-400 shrink-0" />
                       <span>
-                        {activeAuditProbe.ffprobeDiagnostic.aiTriggerChecklist.length} Pemicu AI •{' '}
-                        {activeAuditProbe.ffprobeDiagnostic.isolatedSeiUnits.length} SEI •{' '}
+                        {activeAuditProbe.ffprobeDiagnostic.aiTriggerChecklist.length} temuan ·{' '}
+                        {activeAuditProbe.ffprobeDiagnostic.isolatedSeiUnits.length} SEI ·{' '}
                         {activeAuditProbe.ffprobeDiagnostic.isolatedMetadataBlocks.length} C2PA/UUID
                       </span>
                     </div>
@@ -3414,9 +3644,9 @@ export const MetaCleanerPro: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setShowRawProbeJson((v) => !v)}
-                        className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-cyan-300 cursor-pointer"
+                        className="min-h-[32px] px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 cursor-pointer transition-colors duration-150 whitespace-nowrap"
                       >
-                        {showRawProbeJson ? 'Tutup JSON' : 'Lihat Raw JSON'}
+                        {showRawProbeJson ? 'Tutup JSON' : 'Lihat JSON'}
                       </button>
                       <button
                         type="button"
@@ -3427,38 +3657,38 @@ export const MetaCleanerPro: React.FC = () => {
                             setTimeout(() => setCopiedDiag(false), 1500);
                           } catch {}
                         }}
-                        className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-slate-200 flex items-center gap-1 cursor-pointer"
+                        className="min-h-[32px] px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5 cursor-pointer transition-colors duration-150 whitespace-nowrap"
                       >
-                        {copiedDiag ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                        {copiedDiag ? <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> : <Copy className="w-3.5 h-3.5 shrink-0" />}
                         <span>{copiedDiag ? 'Tersalin' : 'Salin Laporan'}</span>
                       </button>
                     </div>
                   </div>
 
                   {activeAuditProbe.ffprobeDiagnostic.aiTriggerChecklist.length === 0 ? (
-                    <div className="p-3 rounded-xl bg-emerald-950/25 border border-emerald-500/30 text-emerald-300 flex items-center gap-2 text-xs">
+                    <div className="py-3 text-emerald-400 flex items-center gap-2 text-xs border-t border-slate-800/80">
                       <CheckCircle2 className="w-4 h-4 shrink-0" />
-                      <span>0 pemicu AI, 0 SEI NAL Unit, dan 0 blok provenance C2PA/UUID.</span>
+                      <span>Tidak ditemukan penanda SEI NAL, C2PA, maupun UUID.</span>
                     </div>
                   ) : (
-                    <div className="space-y-1.5 max-h-60 overflow-y-auto">
+                    <div className="divide-y divide-slate-800/80 max-h-64 overflow-y-auto border-t border-slate-800/80">
                       {activeAuditProbe.ffprobeDiagnostic.aiTriggerChecklist.map((t) => (
-                        <div key={t.id} className="p-2.5 rounded-lg bg-slate-950 border border-rose-900/40 text-[11px] font-mono">
-                          <div className="font-bold text-rose-300">{t.title}</div>
-                          <div className="text-slate-400">{t.detail}</div>
+                        <div key={t.id} className="py-2.5 text-xs space-y-0.5">
+                          <div className="font-semibold text-rose-300">{t.title}</div>
+                          <div className="text-slate-400 leading-relaxed">{t.detail}</div>
                         </div>
                       ))}
                     </div>
                   )}
 
                   {activeAuditProbe.ffprobeDiagnostic.isolatedSeiUnits.length > 0 && (
-                    <div className="space-y-1 max-h-48 overflow-y-auto">
-                      <div className="text-[11px] font-bold text-slate-300 flex items-center gap-1">
-                        <Layers className="w-3.5 h-3.5 text-cyan-400" />
+                    <div className="space-y-1.5 max-h-48 overflow-y-auto pt-2 border-t border-slate-800/80">
+                      <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                        <Layers className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                         <span>Unit SEI Terisolasi</span>
                       </div>
                       {activeAuditProbe.ffprobeDiagnostic.isolatedSeiUnits.map((u) => (
-                        <div key={`${u.index}-${u.source}`} className="p-2 rounded bg-slate-950 border border-slate-800 text-[10px] font-mono text-slate-300">
+                        <div key={`${u.index}-${u.source}`} className="py-1.5 text-[11px] font-mono text-slate-300 break-words">
                           SEI #{u.index} Type {u.nalUnitType} ({u.payloadTypeLabel}): {u.decodedAscii}
                         </div>
                       ))}
@@ -3466,7 +3696,7 @@ export const MetaCleanerPro: React.FC = () => {
                   )}
 
                   {showRawProbeJson && (
-                    <pre className="bg-slate-950 border border-slate-800 rounded-xl p-3 text-[10px] font-mono text-slate-300 max-h-56 overflow-auto">
+                    <pre className="bg-slate-950 rounded-xl p-3.5 text-[11px] font-mono text-slate-300 max-h-64 overflow-auto">
                       {JSON.stringify(activeAuditProbe, null, 2)}
                     </pre>
                   )}
@@ -3482,35 +3712,37 @@ export const MetaCleanerPro: React.FC = () => {
                     afterFileName={currentFile ? getOutputFileName() : undefined}
                   />
                 ) : (
-                  <div className="text-xs text-slate-500 py-4 text-center">Unggah video untuk memindai heatmap noise watermark.</div>
+                  <div className="text-xs text-slate-400 py-8 text-center">
+                    Unggah video untuk melihat perbandingan heatmap.
+                  </div>
                 )
               )}
 
               {auditTab === 'logs' && (
                 <div
                   ref={terminalRef}
-                  className="bg-slate-950 border border-slate-800 rounded-xl p-3.5 font-mono text-[11px] text-slate-300 h-52 overflow-y-auto space-y-1 leading-relaxed"
+                  className="bg-slate-950 rounded-xl p-4 font-mono text-[11px] text-slate-300 h-56 overflow-y-auto space-y-1 leading-relaxed tabular-nums"
                 >
-                  <div className="flex items-center gap-1.5 text-slate-500 pb-1 border-b border-slate-800/80 mb-1">
-                    <Terminal className="w-3.5 h-3.5" />
-                    <span>Log Eksekusi MetaCleaner AIO</span>
+                  <div className="flex items-center gap-1.5 text-slate-400 pb-2 border-b border-slate-800/80 mb-2 font-sans text-xs font-medium">
+                    <Terminal className="w-3.5 h-3.5 shrink-0" />
+                    <span>Log Aktivitas</span>
                   </div>
                   {logs.map((entry) => (
                     <div
                       key={entry.id}
                       className={
                         entry.color === 'emerald'
-                          ? 'text-emerald-400 font-bold'
+                          ? 'text-emerald-400'
                           : entry.color === 'indigo'
-                            ? 'text-indigo-400'
+                            ? 'text-slate-200'
                             : entry.color === 'amber'
                               ? 'text-amber-300'
                               : entry.color === 'rose'
-                                ? 'text-rose-400 font-bold'
+                                ? 'text-rose-400'
                                 : 'text-slate-300'
                       }
                     >
-                      <span className="text-slate-600">[{entry.time}]</span> {entry.text}
+                      <span className="text-slate-500">[{entry.time}]</span> {entry.text}
                     </div>
                   ))}
                 </div>
