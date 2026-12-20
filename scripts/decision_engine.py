@@ -146,9 +146,9 @@ def _compute_curve_outputs(metrics: dict[str, Any]) -> dict[str, float]:
     curves = policy.get("curves", {})
     target_fps = float(policy.get("thresholds", {}).get("video", {}).get("targetFps", 30))
 
-    avg_luma = float(metrics.get("avg_luma") or 120.0)
-    entropy_y = float(metrics.get("entropy_y") or 0.85)
-    avg_tdiff = float(metrics.get("avg_temporal_diff") or 1.5)
+    avg_luma = float(metrics.get("avg_luma") if metrics.get("avg_luma") is not None else 120.0)
+    entropy_y = float(metrics.get("entropy_y") if metrics.get("entropy_y") is not None else 0.85)
+    avg_tdiff = float(metrics.get("avg_temporal_diff") if metrics.get("avg_temporal_diff") is not None else 1.5)
     src_fps = float(metrics.get("src_fps") or target_fps)
     audio_nf_db = float(metrics.get("audio_nf_db") if metrics.get("audio_nf_db") is not None else -60.0)
     audio_mean_db = float(metrics.get("audio_mean_db") if metrics.get("audio_mean_db") is not None else -22.0)
@@ -191,27 +191,31 @@ def build_deterministic_profile(
     synthid_scramble: str = "aggressive",
     humanization_preset: str = "full_human",
     fingerprint: str = "",
+    camera_profile: str = "apple",
 ) -> dict[str, Any]:
     """
     Build a deterministic, curve-interpolated camera/ISP/GOP profile.
-    No random.SystemRandom(): identical input metrics + fingerprint always produce identical parameters.
+    Incorporates camera_profile (apple/samsung/xiaomi/neutral) into ISP curves, GOP structure,
+    timescale, AAC bitrate, and PRNG seed basis so switching profiles leaves zero cross-profile residue.
     """
     policy = load_policy()
     m = metrics or {}
     vt = policy["thresholds"]["video"]
     vd = policy["videoDefaults"]
     cv = _compute_curve_outputs(m)
+    cam_key = str(camera_profile or "apple").lower()
+    cam_spec = get_container_spec(cam_key)
 
-    avg_luma = float(m.get("avg_luma") or 120.0)
-    entropy_y = float(m.get("entropy_y") or 0.85)
-    avg_tdiff = float(m.get("avg_temporal_diff") or 1.5)
+    avg_luma = float(m.get("avg_luma") if m.get("avg_luma") is not None else 120.0)
+    entropy_y = float(m.get("entropy_y") if m.get("entropy_y") is not None else 0.85)
+    avg_tdiff = float(m.get("avg_temporal_diff") if m.get("avg_temporal_diff") is not None else 1.5)
     duration_sec = float(m.get("duration_sec") or 0.0)
     src_fps = float(m.get("src_fps") or 0.0)
 
     is_dark = avg_luma < float(vt["darkLumaMax"])
     is_bright = avg_luma > float(vt["brightLumaMin"])
-    is_plastic = (0.0 < entropy_y < float(vt["plasticEntropyMax"])) or (
-        0.0 < avg_tdiff < float(vt["plasticTemporalDiffMax"])
+    is_plastic = (0.0 <= entropy_y < float(vt["plasticEntropyMax"])) or (
+        0.0 <= avg_tdiff < float(vt["plasticTemporalDiffMax"])
     )
     is_high_motion = avg_tdiff >= float(vt["highMotionTemporalDiffMin"])
 
@@ -220,11 +224,11 @@ def build_deterministic_profile(
         + ("plastic" if is_plastic else "motion" if is_high_motion else "standard")
     )
 
-    seed_basis = fingerprint or (
+    raw_basis = fingerprint or (
         f"{m.get('width', 0)}x{m.get('height', 0)}:{duration_sec:.3f}:{src_fps:.3f}:"
         f"{avg_luma:.1f}:{entropy_y:.4f}:{avg_tdiff:.3f}:{synthid_scramble}:{humanization_preset}"
     )
-    dg = _det_digest(f"mc_v2|{seed_basis}")
+    dg = _det_digest(f"mc_v3|{cam_key}|{raw_basis}")
 
     is_agg = synthid_scramble == "aggressive"
     has_grain = humanization_preset in ("grain", "full_human")
@@ -239,36 +243,52 @@ def build_deterministic_profile(
     if abs(pitch_ratio - 1.0) < 0.002:
         pitch_ratio = 0.996 if sign < 0 else 1.004
 
-    keyint = max(36, min(90, int(round(cv["keyint"]))))
+    keyint = max(36, min(90, int(round(cv["keyint"] + float(cam_spec.get("keyintBias", 0))))))
     min_keyint = max(12, min(24, int(round(keyint * 0.28))))
-    bframes = int(vd.get("bframes", 2))
-    refs = int(vd.get("refs", 3))
+    bframes = int(cam_spec.get("bframes", vd.get("bframes", 3)))
+    refs = int(cam_spec.get("refs", vd.get("refs", 3)))
     aq_mode = int(vd.get("aqMode", 3))
-    crf_val = str(vd.get("crf", "21"))
-    deblock = str(vd.get("deblock", "-2,-2"))
+    crf_val = str(vd.get("crf", "20"))
+    deblock = str(vd.get("deblock", "-1,-1"))
 
-    # Continuous curve-driven warp, grain, sharpening, and AQ
+    # Continuous curve-driven warp, grain, sharpening, and AQ shaped by camera ISP signature
     scramble_mult = 1.08 if is_agg else (0.94 if synthid_scramble == "balanced" else 0.0)
     warp_mag = round(max(0.0, cv["effective_warp_px"] * scramble_mult), 2)
     warp_ax = round(sign * warp_mag, 2)
     warp_ay = round(sign * warp_mag * 0.88, 2)
 
-    low_entropy = 0.0 < entropy_y < float(vt["lowEntropyMax"])
-    base_grain = (1.35 if has_grain else 1.0) * cv["grain_bias"]
+    low_entropy = 0.0 <= entropy_y < float(vt["lowEntropyMax"])
+    cam_grain_mult = float(cam_spec.get("grainMult", 1.0))
+    base_grain = (1.35 if has_grain else 1.0) * cv["grain_bias"] * cam_grain_mult
     noise_y = max(1, min(3, int(round(base_grain))))
-    post_noise_y = max(2, min(4, int(round(base_grain + (0.9 if (is_plastic or low_entropy) else 0.65)))))
-    cas_strength = cv["cas_strength"]
-    unsharp_luma = round(max(0.07, min(0.09, 0.065 + (cas_strength - 0.075) * 0.55)), 2)
+    post_noise_y = max(2, min(5, int(round(base_grain + (1.25 if (is_plastic or low_entropy) else 0.75)))))
+    cas_strength = round(max(0.075, min(0.12, cv["cas_strength"] * float(cam_spec.get("casScale", 1.0)))), 3)
+    unsharp_luma = round(max(0.07, min(0.09, (0.065 + (cas_strength - 0.075) * 0.55) * float(cam_spec.get("unsharpScale", 1.0)))), 2)
     unsharp_chroma = 0.04 if (is_plastic or low_entropy) else 0.03
 
     cycles = vd.get("warpCycles", [[3, 7], [4, 9], [5, 8]])
     k1_cyc, k2_cyc = cycles[dg[5] % len(cycles)]
 
-    aq_strength_f = cv["aq_strength"]
+    aq_floor = 1.18 if (is_plastic or low_entropy) else cv["aq_strength"]
+    aq_strength_f = round(min(1.28, max(cv["aq_strength"], aq_floor) + float(cam_spec.get("aqBias", 0.0))), 2)
     echo_d1 = 7 if is_high_motion else 8
     echo_d2 = 16 if is_high_motion else 17
     echo_d3 = 27 if is_high_motion else 29
     ctime_offset_sec = 3600 + (int.from_bytes(dg[8:12], "big") % 39600)
+
+    cam_contrast = round(max(0.99, min(1.03, 1.010 + float(cam_spec.get("contrastOffset", 0.0)))), 3)
+    cam_sat_base = 0.978 if has_warmth else 0.970
+    cam_saturation = round(max(0.94, min(1.03, cam_sat_base * float(cam_spec.get("saturationMult", 1.0)))), 3)
+    cam_gamma = round(max(0.985, min(1.02, 1.003 + float(cam_spec.get("gammaOffset", 0.0)))), 3)
+    cam_wb_r = round((1.004 if has_warmth else 1.001) * float(cam_spec.get("wbRMult", 1.0)), 4)
+    cam_wb_g = round(1.001 * float(cam_spec.get("wbGMult", 1.0)), 4)
+    cam_wb_b = round((0.998 if has_warmth else 1.001) * float(cam_spec.get("wbBMult", 1.0)), 4)
+    cam_vignette = round(float(cam_spec.get("vignetteAngle", 0.088)), 3)
+    cam_psy = (
+        ("1.24,0.24" if cam_key == "samsung" else "1.22,0.22")
+        if (is_plastic or low_entropy)
+        else ("1.20,0.20" if cam_key == "samsung" else "1.18,0.18")
+    )
 
     return {
         "trim_start": 0.008,
@@ -301,7 +321,7 @@ def build_deterministic_profile(
         "trem_f": 0.29,
         "air_trem_f": 0.37,
         "crop_ratio": 0.872 if is_agg else 0.886,
-        "vignette_angle": 0.088,
+        "vignette_angle": cam_vignette,
         "chroma_dx": -1 if (dg[1] & 1) else 1,
         "chroma_dy": -1 if (dg[2] & 1) else 1,
         "cas_strength": cas_strength,
@@ -313,13 +333,13 @@ def build_deterministic_profile(
         "post_noise_c": 1,
         "hue_amp1": round(sign * 0.68, 3),
         "hue_amp2": round(-sign * 0.52, 3),
-        "contrast": 1.010,
-        "saturation": 0.978 if has_warmth else 0.970,
-        "gamma": 1.003,
-        "wb_r": 1.004 if has_warmth else 1.001,
-        "wb_g": 1.001,
-        "wb_b": 0.998 if has_warmth else 1.001,
-        "psy_rd": "1.14,0.13",
+        "contrast": cam_contrast,
+        "saturation": cam_saturation,
+        "gamma": cam_gamma,
+        "wb_r": cam_wb_r,
+        "wb_g": cam_wb_g,
+        "wb_b": cam_wb_b,
+        "psy_rd": cam_psy,
         "aq_mode": aq_mode,
         "aq_strength": f"{aq_strength_f:.2f}",
         "deblock": deblock,
@@ -328,6 +348,10 @@ def build_deterministic_profile(
         "bframes": bframes,
         "refs": refs,
         "crf": crf_val,
+        "camera_profile": cam_key,
+        "video_timescale": int(cam_spec.get("videoTimescale", 90000)),
+        "aac_bitrate": str(cam_spec.get("aacBitrate", "192k")),
+        "audio_warmth_tilt_db": float(cam_spec.get("audioWarmthTiltDb", 0.0)),
         "pitch_ratio": pitch_ratio,
         "eq_g1": 0.95,
         "eq_g2": -0.75,
@@ -391,14 +415,15 @@ def build_decision_plan(
 
     cv = _compute_curve_outputs(metrics)
     matched_ref = match_reference_profile(metrics)
+    cam_key = str(camera_profile or "apple").lower()
     profile = job_profile if job_profile is not None else build_deterministic_profile(
-        metrics, synthid_scramble=synthid_scramble, humanization_preset=humanization_preset
+        metrics, synthid_scramble=synthid_scramble, humanization_preset=humanization_preset, camera_profile=cam_key
     )
-    container = get_container_spec(camera_profile)
+    container = get_container_spec(cam_key)
 
-    avg_luma = float(metrics.get("avg_luma") or 120.0)
-    entropy_y = float(metrics.get("entropy_y") or 0.85)
-    avg_tdiff = float(metrics.get("avg_temporal_diff") or 1.5)
+    avg_luma = float(metrics.get("avg_luma") if metrics.get("avg_luma") is not None else 120.0)
+    entropy_y = float(metrics.get("entropy_y") if metrics.get("entropy_y") is not None else 0.85)
+    avg_tdiff = float(metrics.get("avg_temporal_diff") if metrics.get("avg_temporal_diff") is not None else 1.5)
     audio_nf_db = float(metrics.get("audio_nf_db") if metrics.get("audio_nf_db") is not None else -60.0)
     audio_hi14_db = float(metrics.get("audio_hi14_db") if metrics.get("audio_hi14_db") is not None else -65.0)
     audio_hi17_db = float(metrics.get("audio_hi17_db") if metrics.get("audio_hi17_db") is not None else -80.0)
@@ -412,8 +437,8 @@ def build_decision_plan(
 
     is_dark = avg_luma < float(vt["darkLumaMax"])
     is_bright = avg_luma > float(vt["brightLumaMin"])
-    is_plastic = (0.0 < entropy_y < float(vt["plasticEntropyMax"])) or (
-        0.0 < avg_tdiff < float(vt["plasticTemporalDiffMax"])
+    is_plastic = (0.0 <= entropy_y < float(vt["plasticEntropyMax"])) or (
+        0.0 <= avg_tdiff < float(vt["plasticTemporalDiffMax"])
     )
     is_high_motion = avg_tdiff >= float(vt["highMotionTemporalDiffMin"])
 
@@ -501,7 +526,9 @@ def build_decision_plan(
     if audio_ms_gap >= float(at.get("pseudoMonoMsGapMin", 26.0)):
         reasons.append(f"audio:pseudo_mono_widen(ms={audio_ms_gap:.1f}dB,w={cv['stereo_width_factor']:.2f})")
     reasons.append(f"ref:{matched_ref['id']}(sim={matched_ref['similarity']:.2f})")
-    reasons.append(f"container:{container['majorBrand']}:{container['videoHandler']}")
+    reasons.append(
+        f"cam:{cam_key}({container['majorBrand']}/{container['videoHandler']}/ts={container.get('videoTimescale', 90000)}/refs={container.get('refs', 3)})"
+    )
 
     archetype = (
         ("dark_" if is_dark else "bright_" if is_bright else "balanced_")
@@ -519,6 +546,7 @@ def build_decision_plan(
         "confidence": confidence,
         "reasons": reasons,
         "mode": mode,
+        "camera_profile": cam_key,
         "archetype": archetype,
         "audio_archetype": audio_route,
         "audio_route": audio_route,

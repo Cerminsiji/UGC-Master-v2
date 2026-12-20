@@ -340,6 +340,7 @@ int main(int argc, char **argv) {
 
     /* Fixed per-sensor PRNU pattern (correlated 2x2 Bayer micro-footprint) */
     int8_t *prnu = (int8_t *)calloc((size_t)(w * h), 1);
+    int8_t *prnu_c = (int8_t *)calloc((size_t)(hw * hh), 1);
     /* Smooth warp spatial envelope precomputed for zero-border-crop warp */
     float *env_x = (float *)malloc((size_t)w * sizeof(float));
     float *env_y = (float *)malloc((size_t)h * sizeof(float));
@@ -367,6 +368,11 @@ int main(int argc, char **argv) {
                 prnu[(y + 1) * w + x] = base;
                 if (x + 1 < w) prnu[(y + 1) * w + x + 1] = base;
             }
+            int cy_i = y >> 1, cx_i = x >> 1;
+            if (cy_i < hh && cx_i < hw) {
+                uint32_t rc = xorshift32(&rng) & 255U;
+                prnu_c[cy_i * hw + cx_i] = (rc < 24U) ? -1 : ((rc > 231U) ? 1 : 0);
+            }
         }
     }
 
@@ -380,16 +386,19 @@ int main(int argc, char **argv) {
     int eof = (rcnt < 3);
     int last_direct_idx = -1;
     int consec_blend_drop = 0;
+    int consec_dup_drop = 0;
 
     while (1) {
         int keep = 1;
         double dm0 = 0.0, dp0 = 0.0;
         check_frame_pair(k0, win[1], dw, dh, &dm0, &dp0);
-        if (dm0 < 0.72 && dp0 < 2.8) {
+        if (dm0 < 0.14 && dp0 <= 1.0 && consec_dup_drop < 2) {
             keep = 0;
             dropped_dup++;
+            consec_dup_drop++;
             consec_blend_drop = 0;
         } else if (!eof) {
+            consec_dup_drop = 0;
             double mind = 0.0;
             /* Always compare candidate against k0 (last KEPT sharp frame), never a dropped ghost! */
             double br = check_blend_ratio(k0, win[1], win[2], dw, dh, &mind);
@@ -407,6 +416,7 @@ int main(int argc, char **argv) {
                 consec_blend_drop = 0;
             }
         } else {
+            consec_dup_drop = 0;
             consec_blend_drop = 0;
         }
 
@@ -421,8 +431,8 @@ int main(int argc, char **argv) {
                 if (alpha > 1.0f) alpha = 1.0f;
 
                 /* Handheld organic micro-drift + zero-border-crop sub-pixel smooth warp */
-                float jx = 0.26f * sinf((float)(out_ts * 2.31)) + 0.14f * cosf((float)(out_ts * 5.73));
-                float jy = 0.22f * cosf((float)(out_ts * 1.87)) + 0.13f * sinf((float)(out_ts * 4.91));
+                float jx = 0.42f * sinf((float)(out_ts * 2.13)) + 0.24f * cosf((float)(out_ts * 5.31)) + 0.11f * sinf((float)(out_ts * 8.47));
+                float jy = 0.36f * cosf((float)(out_ts * 1.79)) + 0.21f * sinf((float)(out_ts * 4.67)) + 0.10f * cosf((float)(out_ts * 7.23));
                 float wt1 = sinf((float)(2.0 * M_PI * out_ts / p1));
                 float wt2 = cosf((float)(2.0 * M_PI * out_ts / p2));
 
@@ -448,7 +458,7 @@ int main(int argc, char **argv) {
                     last_direct_idx = -1;
                 }
 
-                /* Emit Luma with smooth bilinear warp + razor-sharp MCFI (zero double-exposure averaging) + PRNU + Bayer 2x2 shot noise */
+                /* Emit Luma with smooth bicubic warp + occlusion-aware MCFI + PRNU + Bayer 2x2 unit-variance CMOS shot/read grain */
                 for (int y = 0; y < h; y++) {
                     float ey = env_y[y];
                     float cy = cos_y[y];
@@ -481,64 +491,92 @@ int main(int argc, char **argv) {
                                      + dx_b * (1.0f - dy_b) * mvy[by0 * bw + bx1]
                                      + (1.0f - dx_b) * dy_b * mvy[by1 * bw + bx0]
                                      + dx_b * dy_b * mvy[by1 * bw + bx1];
-                            /* Forward-pull MV sign: feature at (x,y) in k0 moves to (x+vx,y+vy) in k1.
-                             * At intermediate time alpha, pull k0 from (x - alpha*vx, y - alpha*vy)
-                             * and k1 from (x + (1-alpha)*vx, y + (1-alpha)*vy) with Catmull-Rom sharpness. */
                             float src_x0 = (float)x - alpha * vx + wdx;
                             float src_y0 = (float)y - alpha * vy + wdy;
                             float src_x1 = (float)x + (1.0f - alpha) * vx + wdx;
                             float src_y1 = (float)y + (1.0f - alpha) * vy + wdy;
-                            uint8_t p0 = sample_bicubic(k0->y, w, h, src_x0, src_y0);
-                            uint8_t p1s = sample_bicubic(k1->y, w, h, src_x1, src_y1);
-                            if (alpha < 0.5f) {
-                                base_v = (abs((int)p0 - (int)p1s) <= 1) ? (0.85f * (float)p0 + 0.15f * (float)p1s) : (float)p0;
+                            float p0 = (float)sample_bicubic(k0->y, w, h, src_x0, src_y0);
+                            float p1s = (float)sample_bicubic(k1->y, w, h, src_x1, src_y1);
+                            float adiff = fabsf(p0 - p1s);
+                            float blend_v = (1.0f - alpha) * p0 + alpha * p1s;
+                            float nearest_v = (alpha < 0.5f) ? p0 : p1s;
+                            if (adiff <= 16.0f) {
+                                base_v = blend_v;
+                            } else if (adiff >= 40.0f) {
+                                base_v = nearest_v;
                             } else {
-                                base_v = (abs((int)p0 - (int)p1s) <= 1) ? (0.15f * (float)p0 + 0.85f * (float)p1s) : (float)p1s;
+                                float w_occ = (40.0f - adiff) / 24.0f;
+                                base_v = w_occ * blend_v + (1.0f - w_occ) * nearest_v;
                             }
                         }
 
-                        /* Luma-coupled Poisson shot noise with gentle 2x2 Bayer spatial correlation */
+                        /* Unit-variance luma-coupled Poisson shot + read noise with 2x2 Bayer micro-correlation */
                         float u1 = ((float)(xorshift32(&rng) & 0xFFFFU) / 32768.0f) - 1.0f;
                         float u2 = ((float)(xorshift32(&rng) & 0xFFFFU) / 32768.0f) - 1.0f;
-                        float raw_n = 0.5f * (u1 + u2);
-                        float corr_n = 0.56f * raw_n + 0.24f * prev_n + 0.20f * shot_row[x];
+                        float raw_n = (u1 + u2) * 1.224745f;
+                        float corr_n = (0.72f * raw_n + 0.36f * prev_n + 0.34f * shot_row[x]) * 1.144f;
                         prev_n = raw_n;
                         shot_row[x] = raw_n;
-                        float sigma = grain_amp * (0.55f + 0.55f * sqrtf(fmaxf(0.05f, base_v / 255.0f)));
+                        float sigma = grain_amp * (0.42f + 0.68f * sqrtf(fmaxf(0.04f, base_v / 255.0f)));
                         int iv = (int)(base_v + sigma * corr_n + 0.5f) + prnu[y * w + x];
                         oy[y * w + x] = (uint8_t)(iv < 0 ? 0 : (iv > 255 ? 255 : iv));
                     }
                 }
 
-                /* Emit Chroma U/V along same motion + warp */
+                /* Emit Chroma U/V along same motion + occlusion-aware blend + subtle Bayer chroma PRNU & shot jitter */
                 for (int y = 0; y < hh; y++) {
                     int fy = y * 2;
                     float ey = env_y[fy < h ? fy : h - 1];
                     float cy = cos_y[fy < h ? fy : h - 1];
-                    int by = fy / 16;
-                    if (by >= bh) by = bh - 1;
+                    float fby = (fy / 16.0f) - 0.5f;
+                    if (fby < 0.0f) fby = 0.0f;
+                    if (fby > (float)(bh - 1) - 0.001f) fby = (float)(bh - 1) - 0.001f;
+                    int by0 = (int)fby, by1 = (by0 + 1 < bh) ? (by0 + 1) : by0;
+                    float dy_b = fby - by0;
+
                     for (int x = 0; x < hw; x++) {
                         int fx = x * 2;
                         float env = env_x[fx < w ? fx : w - 1] * ey;
                         float wdx = 0.5f * (jx * env + warp_ax * env * (0.65f * sin_x[fx < w ? fx : w - 1] * wt1 + 0.35f * cy * wt2));
                         float wdy = 0.5f * (jy * env + warp_ay * env * (0.65f * cy * wt2 + 0.35f * sin_x[fx < w ? fx : w - 1] * wt1));
 
+                        float cu, cv;
                         if (is_direct) {
-                            ou[y * hw + x] = sample_bilinear(direct_src->u, hw, hh, (float)x + wdx, (float)y + wdy);
-                            ov[y * hw + x] = sample_bilinear(direct_src->v, hw, hh, (float)x + wdx, (float)y + wdy);
+                            cu = (float)sample_bilinear(direct_src->u, hw, hh, (float)x + wdx, (float)y + wdy);
+                            cv = (float)sample_bilinear(direct_src->v, hw, hh, (float)x + wdx, (float)y + wdy);
                         } else {
-                            int bx = fx / 16;
-                            if (bx >= bw) bx = bw - 1;
-                            float vx = 0.5f * (float)mvx[by * bw + bx];
-                            float vy = 0.5f * (float)mvy[by * bw + bx];
-                            if (alpha < 0.5f) {
-                                ou[y * hw + x] = sample_bilinear(k0->u, hw, hh, (float)x - alpha * vx + wdx, (float)y - alpha * vy + wdy);
-                                ov[y * hw + x] = sample_bilinear(k0->v, hw, hh, (float)x - alpha * vx + wdx, (float)y - alpha * vy + wdy);
+                            float fbx = (fx / 16.0f) - 0.5f;
+                            if (fbx < 0.0f) fbx = 0.0f;
+                            if (fbx > (float)(bw - 1) - 0.001f) fbx = (float)(bw - 1) - 0.001f;
+                            int bx0 = (int)fbx, bx1 = (bx0 + 1 < bw) ? (bx0 + 1) : bx0;
+                            float dx_b = fbx - bx0;
+                            float vx = 0.5f * ((1.0f - dx_b) * (1.0f - dy_b) * mvx[by0 * bw + bx0]
+                                             + dx_b * (1.0f - dy_b) * mvx[by0 * bw + bx1]
+                                             + (1.0f - dx_b) * dy_b * mvx[by1 * bw + bx0]
+                                             + dx_b * dy_b * mvx[by1 * bw + bx1]);
+                            float vy = 0.5f * ((1.0f - dx_b) * (1.0f - dy_b) * mvy[by0 * bw + bx0]
+                                             + dx_b * (1.0f - dy_b) * mvy[by0 * bw + bx1]
+                                             + (1.0f - dx_b) * dy_b * mvy[by1 * bw + bx0]
+                                             + dx_b * dy_b * mvy[by1 * bw + bx1]);
+                            float u0 = (float)sample_bilinear(k0->u, hw, hh, (float)x - alpha * vx + wdx, (float)y - alpha * vy + wdy);
+                            float u1c = (float)sample_bilinear(k1->u, hw, hh, (float)x + (1.0f - alpha) * vx + wdx, (float)y + (1.0f - alpha) * vy + wdy);
+                            float v0 = (float)sample_bilinear(k0->v, hw, hh, (float)x - alpha * vx + wdx, (float)y - alpha * vy + wdy);
+                            float v1c = (float)sample_bilinear(k1->v, hw, hh, (float)x + (1.0f - alpha) * vx + wdx, (float)y + (1.0f - alpha) * vy + wdy);
+                            float cdiff = fabsf(u0 - u1c) + fabsf(v0 - v1c);
+                            if (cdiff <= 14.0f) {
+                                cu = (1.0f - alpha) * u0 + alpha * u1c;
+                                cv = (1.0f - alpha) * v0 + alpha * v1c;
                             } else {
-                                ou[y * hw + x] = sample_bilinear(k1->u, hw, hh, (float)x + (1.0f - alpha) * vx + wdx, (float)y + (1.0f - alpha) * vy + wdy);
-                                ov[y * hw + x] = sample_bilinear(k1->v, hw, hh, (float)x + (1.0f - alpha) * vx + wdx, (float)y + (1.0f - alpha) * vy + wdy);
+                                cu = (alpha < 0.5f) ? u0 : u1c;
+                                cv = (alpha < 0.5f) ? v0 : v1c;
                             }
                         }
+                        uint32_t rc = xorshift32(&rng) & 255U;
+                        int8_t pc = prnu_c[y * hw + x];
+                        int ju = (int)(cu + 0.5f) + pc + ((rc < 34U) ? -1 : ((rc > 221U) ? 1 : 0));
+                        int jv = (int)(cv + 0.5f) - pc + ((rc >= 96U && rc < 130U) ? 1 : ((rc >= 130U && rc < 164U) ? -1 : 0));
+                        ou[y * hw + x] = (uint8_t)(ju < 16 ? 16 : (ju > 240 ? 240 : ju));
+                        ov[y * hw + x] = (uint8_t)(jv < 16 ? 16 : (jv > 240 ? 240 : jv));
                     }
                 }
 
@@ -569,6 +607,6 @@ int main(int argc, char **argv) {
     free_frame(win[0]); free_frame(win[1]); free_frame(win[2]);
     free_frame(k0); free_frame(k1);
     free(mvx); free(mvy); free(oy); free(ou); free(ov);
-    free(prnu); free(env_x); free(env_y); free(sin_x); free(cos_y); free(shot_row);
+    free(prnu); free(prnu_c); free(env_x); free(env_y); free(sin_x); free(cos_y); free(shot_row);
     return 0;
 }

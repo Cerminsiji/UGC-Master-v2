@@ -226,6 +226,7 @@ def generate_organic_job_profile(
     humanization_preset: str = "full_human",
     metrics: dict | None = None,
     fingerprint: str = "",
+    camera_profile: str = "apple",
 ) -> dict:
     """Deterministic, evidence-bounded profile from shared data/metacleaner-policy.json (zero random.SystemRandom)."""
     return _de_build_profile(
@@ -233,6 +234,7 @@ def generate_organic_job_profile(
         synthid_scramble=synthid_scramble,
         humanization_preset=humanization_preset,
         fingerprint=fingerprint,
+        camera_profile=camera_profile,
     )
 
 
@@ -363,7 +365,7 @@ def build_safe_mode_video_filter(
         f"unsharp=luma_msize_x=3:luma_msize_y=3:luma_amount={min(0.09, max(0.07, p.get('unsharp_luma', 0.08))):.2f}:chroma_msize_x=3:chroma_msize_y=3:chroma_amount={min(0.04, max(0.03, p.get('unsharp_chroma', 0.03))):.2f},"
         f"cas=strength={min(0.12, max(0.08, float(p['cas_strength']))):.2f},"
         f"{pre_noise_step}"
-        f"noise=c0s={max(1, min(3, int(p['post_noise_y'])))}:c1s={max(0, min(1, int(p['post_noise_c'])))}:c2s={max(0, min(1, int(p['post_noise_c'])))}:allf=t:all_seed={p['seed_v_post']},"
+        f"noise=c0s={max(2, min(5, int(p['post_noise_y'])))}:c1s={max(1, min(2, int(p['post_noise_c'])))}:c2s={max(1, min(2, int(p['post_noise_c'])))}:allf=t:all_seed={p['seed_v_post']},"
         "setsar=1"
     )
     if prep_has_label:
@@ -443,7 +445,7 @@ def build_unified_video_filter(
         f"unsharp=luma_msize_x=3:luma_msize_y=3:luma_amount={min(0.09, max(0.07, p.get('unsharp_luma', 0.08))):.2f}:chroma_msize_x=3:chroma_msize_y=3:chroma_amount={min(0.04, max(0.03, p.get('unsharp_chroma', 0.03))):.2f},"
         f"cas=strength={min(0.12, max(0.08, float(p['cas_strength']))):.2f},"
         f"{pre_noise_step}"
-        f"noise=c0s={max(1, min(3, int(p['post_noise_y'])))}:c1s={max(0, min(1, int(p['post_noise_c'])))}:c2s={max(0, min(1, int(p['post_noise_c'])))}:allf=t:all_seed={p['seed_v_post']},"
+        f"noise=c0s={max(2, min(5, int(p['post_noise_y'])))}:c1s={max(1, min(2, int(p['post_noise_c'])))}:c2s={max(1, min(2, int(p['post_noise_c'])))}:allf=t:all_seed={p['seed_v_post']},"
         "setsar=1"
     )
     if prep_has_label:
@@ -549,6 +551,14 @@ def _build_organic_room_and_voice_chain(
     else:
         room_nodes = ""
         mix_tail = "[voice]"
+    echo_gain = 0.98
+    comp_makeup = 1.4 if (not suppress_hf_hiss and expected_voice_db < -15.5) else 0.0
+    warmth_tilt = float(p.get("audio_warmth_tilt_db", 0.0) or 0.0)
+    tilt_step = (
+        f"equalizer=f=320:t=q:w=0.9:g={warmth_tilt:.2f},equalizer=f=6800:t=q:w=1.0:g={-warmth_tilt * 0.75:.2f},"
+        if abs(warmth_tilt) >= 0.05
+        else ""
+    )
     return (
         f"{room_nodes}"
         f"{voice_prefix}aresample=48000:async=1:first_pts=0,"
@@ -558,6 +568,7 @@ def _build_organic_room_and_voice_chain(
         f"{gain_step}"
         f"asetrate=48000*{p['pitch_ratio']},aresample=48000:resampler=soxr,atempo={atempo_val},"
         "highpass=f=72:poles=2,"
+        f"{tilt_step}"
         f"{hi14_tame}"
         f"equalizer=f=500:t=q:w=1.2:g={eq_g1:.2f},"
         f"equalizer=f=1500:t=q:w=1.3:g={eq_g2:.2f},"
@@ -570,15 +581,15 @@ def _build_organic_room_and_voice_chain(
         f"allpass=f={p['ap_f4']}:width_type=q:width=0.80,"
         f"allpass=f={p['ap_f5']}:width_type=q:width=0.90,"
         f"{exciter_step}"
-        f"aecho=0.96:0.94:{echo_delays}:{echo_decays},"
+        f"aecho={echo_gain:.2f}:0.96:{echo_delays}:{echo_decays},"
         "channelsplit=channel_layout=stereo[vL0][vR0];"
-        f"[vL0]allpass=f={ap_side_l}:width_type=q:width=0.42,equalizer=f=2850:t=q:w=0.9:g=0.60,equalizer=f=5200:t=q:w=1.0:g=-0.60,aecho=0.96:0.94:11|23:0.048|0.024[vL1];"
-        f"[vR0]allpass=f={ap_side_r}:width_type=q:width=0.42,equalizer=f=2850:t=q:w=0.9:g=-0.60,equalizer=f=5200:t=q:w=1.0:g=0.60,aecho=0.96:0.94:12|25:0.044|0.021[vR1];"
+        f"[vL0]allpass=f={ap_side_l}:width_type=q:width=0.42,equalizer=f=2850:t=q:w=0.9:g=0.60,equalizer=f=5200:t=q:w=1.0:g=-0.60,aecho={echo_gain:.2f}:0.96:11|23:0.048|0.024[vL1];"
+        f"[vR0]allpass=f={ap_side_r}:width_type=q:width=0.42,equalizer=f=2850:t=q:w=0.9:g=-0.60,equalizer=f=5200:t=q:w=1.0:g=0.60,aecho={echo_gain:.2f}:0.96:12|25:0.044|0.021[vR1];"
         "[vL1][vR1]amerge=inputs=2,"
-        "acompressor=threshold=-15dB:ratio=1.18:attack=10:release=130:makeup=0dB,"
+        f"acompressor=threshold=-16dB:ratio=1.24:attack=10:release=130:makeup={comp_makeup:.1f}dB,"
         f"{apad_filter}[voice];"
         f"{mix_tail}"
-        f"highpass=f=30:poles=2,alimiter=limit=0.92:level=0,afade=t=in:st=0:d=0.003,asetpts=PTS-STARTPTS{out_label}"
+        f"highpass=f=30:poles=2,alimiter=limit=0.93:level=0,afade=t=in:st=0:d=0.003,asetpts=PTS-STARTPTS{out_label}"
     )
 
 
@@ -719,7 +730,7 @@ def _audit_wav_forensics(wav_path: str, max_dur: float = 18.0) -> dict | None:
 
 
 def _audit_output_visual_forensics(video_path: str) -> dict | None:
-    """Measure output visual AI forensics matching probeVideoFile (static CMOS delta, entropy, duplicate frames, cadence)."""
+    """Measure output visual AI forensics matching probeVideoFile (static CMOS delta, entropy, duplicate frames, B-frame GOP presence)."""
     try:
         v_res = subprocess.run(
             [
@@ -752,10 +763,38 @@ def _audit_output_visual_forensics(video_path: str) -> dict | None:
         d_vals = [float(x) for x in re.findall(r"lavfi\.signalstats\.YAVG=([\d.]+)", ed_text)]
         luma_entropy = round(sum(y_ents) / len(y_ents), 4) if y_ents else 0.85
         dup_ratio = round(sum(1 for v in d_vals if v < 0.5) / len(d_vals), 4) if d_vals else 0.0
+
+        has_b_frames = 0
+        b_frame_count = 0
+        sampled_frames = 0
+        try:
+            bf_res = subprocess.run(
+                [
+                    FFPROBE_BIN, "-v", "error", "-select_streams", "v:0",
+                    "-show_entries", "stream=has_b_frames:frame=pict_type",
+                    "-show_streams", "-show_frames", "-read_intervals", "%+#36",
+                    "-of", "json", video_path,
+                ],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=8,
+            )
+            if bf_res.returncode == 0 and bf_res.stdout.strip():
+                bf_data = json.loads(bf_res.stdout)
+                streams_bf = bf_data.get("streams") or []
+                if streams_bf:
+                    has_b_frames = int(streams_bf[0].get("has_b_frames") or 0)
+                frames_bf = bf_data.get("frames") or []
+                sampled_frames = len(frames_bf)
+                b_frame_count = sum(1 for fr in frames_bf if str(fr.get("pict_type", "")).upper() == "B")
+        except Exception:
+            pass
+
         return {
             "static_delta": static_delta,
             "luma_entropy": luma_entropy,
             "near_dup_ratio": dup_ratio,
+            "has_b_frames": has_b_frames,
+            "b_frame_count": b_frame_count,
+            "sampled_frames": sampled_frames,
         }
     except Exception:
         return None
@@ -1180,11 +1219,11 @@ def probe_stream_metrics(input_file: str) -> dict:
                         else:
                             mono_bonus = 2.8 if info["channels"] == 1 else 0.0
                             cur_nf = float(info.get("audio_nf_db") or -60.0)
-                            peak_headroom = max(0.0, (-1.2) - audio_max_db)
+                            peak_headroom = max(0.0, (-0.4) - audio_max_db)
                             eff_nf = max(-75.0, cur_nf - 9.5) if (cur_nf > -45.5 and info["audio_silence_cnt"] == 0) else cur_nf
                             nf_headroom = max(0.0, (-44.0) - eff_nf) if eff_nf > -75.0 else 26.0
-                            if -62.0 <= mean_db < -18.5:
-                                raw_gain = min(26.0, -16.5 - mean_db + mono_bonus)
+                            if -62.0 <= mean_db < -18.0:
+                                raw_gain = min(26.0, -16.2 - mean_db + mono_bonus)
                                 info["speech_gain_db"] = round(max(0.0, min(raw_gain, peak_headroom, nf_headroom)), 2)
                             elif -13.5 < mean_db <= -1.0:
                                 info["speech_gain_db"] = round(max(-12.0, -15.5 - mean_db + mono_bonus), 2)
@@ -1458,6 +1497,7 @@ def run_frame_humanized_pipe_encode(
     expected_duration: float,
     expected_frames: int,
     prefix: str,
+    aac_bitrate: str = "192k",
 ) -> tuple[int, str, dict | None]:
     """
     3-Stage Streaming Pipe:
@@ -1493,10 +1533,11 @@ def run_frame_humanized_pipe_encode(
         "-r", str(out_fps),
         "-i", "-",
     ]
+    eff_aac_br = str(aac_bitrate or "192k")
     if audio_input_path:
-        enc_cmd.extend(["-i", audio_input_path, "-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "224k", "-ar", "48000", "-cutoff", "22050"])
+        enc_cmd.extend(["-i", audio_input_path, "-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", eff_aac_br, "-ar", "48000", "-cutoff", "22050"])
     elif audio_fc_fallback:
-        enc_cmd.extend(["-i", input_path, "-filter_complex", audio_fc_fallback, "-map", "0:v:0", "-map", "[aout]", "-c:a", "aac", "-b:a", "224k", "-ar", "48000", "-cutoff", "22050"])
+        enc_cmd.extend(["-i", input_path, "-filter_complex", audio_fc_fallback, "-map", "0:v:0", "-map", "[aout]", "-c:a", "aac", "-b:a", eff_aac_br, "-ar", "48000", "-cutoff", "22050"])
     else:
         enc_cmd.extend(["-map", "0:v:0", "-an"])
     enc_cmd.extend(enc_tail_args)
@@ -1743,36 +1784,83 @@ def compact_mp4_remove_free_boxes(data: bytes) -> bytes:
     return bytes(rebuilt)
 
 
-def sanitize_binary_boxes_in_place(file_path: str) -> int:
+def _shift_chunk_offsets_in_place(buf: bytearray, delta: int) -> None:
+    """Adjust all stco/co64 chunk offsets by -delta after resizing the leading ftyp box."""
+    if delta == 0:
+        return
+    import struct
+    container_types = {b"moov", b"trak", b"mdia", b"minf", b"stbl", b"edts", b"dinf"}
+
+    def walk(start: int, end: int, depth: int) -> None:
+        if depth > 7:
+            return
+        pos = start
+        while pos + 8 <= end:
+            sz = struct.unpack(">I", buf[pos:pos + 4])[0]
+            tp = bytes(buf[pos + 4:pos + 8])
+            hdr = 8
+            if sz == 1 and pos + 16 <= end:
+                sz = struct.unpack(">Q", buf[pos + 8:pos + 16])[0]
+                hdr = 16
+            elif sz == 0:
+                sz = end - pos
+            if sz < hdr or pos + sz > end:
+                break
+            if tp == b"stco" and pos + hdr + 8 <= pos + sz:
+                cnt = struct.unpack(">I", buf[pos + hdr + 4:pos + hdr + 8])[0]
+                for i in range(cnt):
+                    off_pos = pos + hdr + 8 + i * 4
+                    if off_pos + 4 > pos + sz:
+                        break
+                    val = struct.unpack(">I", buf[off_pos:off_pos + 4])[0]
+                    new_val = max(0, val - delta)
+                    buf[off_pos:off_pos + 4] = struct.pack(">I", new_val)
+            elif tp == b"co64" and pos + hdr + 8 <= pos + sz:
+                cnt = struct.unpack(">I", buf[pos + hdr + 4:pos + hdr + 8])[0]
+                for i in range(cnt):
+                    off_pos = pos + hdr + 8 + i * 8
+                    if off_pos + 8 > pos + sz:
+                        break
+                    val = struct.unpack(">Q", buf[off_pos:off_pos + 8])[0]
+                    new_val = max(0, val - delta)
+                    buf[off_pos:off_pos + 8] = struct.pack(">Q", new_val)
+            elif tp in container_types:
+                walk(pos + hdr, pos + sz, depth + 1)
+            pos += sz
+
+    walk(0, len(buf), 0)
+
+
+def sanitize_binary_boxes_in_place(file_path: str, camera_profile: str = "apple") -> int:
+    import struct
     sanitized_count = 0
-    bad_markers = (
-        "c2pa",
-        "jumb",
-        "synthid",
-        "watermark",
-        "adobe",
-        "google",
-        "iso media file produced by",
-        "created on:",
-        "mdta",
-        "lavf",
-        "lavc",
-        "ffmpeg",
-        "libav",
-        "x264",
-        "shopee",
-        "s264",
-        "garena",
-        "live-tech",
-        "sora",
-        "veo",
-        "kling",
-        "runway",
-        "seedance",
-        "elevenlabs",
-    )
     container_boxes = ("moov", "trak", "mdia", "minf", "stbl", "edts", "dinf")
-    det_off = 3600 + (int.from_bytes(hashlib.sha256(os.path.basename(file_path).encode("utf-8")).digest()[:4], "big") % 39600)
+    cam_key = str(camera_profile or "apple").lower()
+    c_spec = _de_get_container_spec(cam_key)
+    major_str = (str(c_spec.get("majorBrand", "mp42")) + "    ")[:4]
+    major_b = major_str.encode("ascii", errors="ignore")
+    try:
+        minor_i = int(c_spec.get("minorVersion", "0") or 0)
+    except Exception:
+        minor_i = 0
+    compat_str = str(c_spec.get("compatibleBrands", "mp42isom"))
+    compat_tokens = [
+        compat_str[i:i + 4].encode("ascii", errors="ignore").ljust(4, b" ")[:4]
+        for i in range(0, len(compat_str) - (len(compat_str) % 4), 4)
+        if len(compat_str[i:i + 4]) == 4
+    ]
+    if not compat_tokens:
+        compat_tokens = [major_b, b"isom"]
+    target_ftyp = (
+        struct.pack(">I", 16 + len(compat_tokens) * 4)
+        + b"ftyp"
+        + major_b
+        + struct.pack(">I", minor_i)
+        + b"".join(compat_tokens)
+    )
+
+    seed_tag = f"{cam_key}:{os.path.basename(file_path)}".encode("utf-8")
+    det_off = 3600 + (int.from_bytes(hashlib.sha256(seed_tag).digest()[:4], "big") % 39600)
     mac_epoch_ctime = int(time.time()) + 2082844800 - det_off
     mac_epoch_mtime = mac_epoch_ctime + 1
     ctime_32 = mac_epoch_ctime.to_bytes(4, byteorder="big")
@@ -1804,27 +1892,7 @@ def sanitize_binary_boxes_in_place(file_path: str) -> int:
                     if size < hdr or offset + size > end:
                         break
 
-                    if box_type == "ftyp" and offset + size >= offset + 16:
-                        data[offset+12:offset+16] = b"\x00\x00\x00\x00"
-                        major_b = bytes(data[offset+8:offset+12])
-                        if size == 32 and offset + 32 <= end:
-                            # Strip FFmpeg avc1/mp41 compatible brand pair by turning bytes 24..32 into a removable free box
-                            data[offset:offset+4] = (24).to_bytes(4, byteorder="big")
-                            data[offset+16:offset+20] = b"isom"
-                            data[offset+20:offset+24] = b"iso5" if major_b == b"isom" else b"mp42"
-                            data[offset+24:offset+28] = (8).to_bytes(4, byteorder="big")
-                            data[offset+28:offset+32] = b"free"
-                            sanitized_count += 1
-                            offset += 24
-                            continue
-                        bpos = offset + 16
-                        while bpos + 4 <= offset + size:
-                            if data[bpos:bpos+4] in (b"iso2", b"avc1"):
-                                data[bpos:bpos+4] = b"isom"
-                            elif data[bpos:bpos+4] == b"mp41":
-                                data[bpos:bpos+4] = b"mp42"
-                            bpos += 4
-                    elif box_type in ("mvhd", "tkhd", "mdhd") and offset + hdr + 12 <= offset + size:
+                    if box_type in ("mvhd", "tkhd", "mdhd") and offset + hdr + 12 <= offset + size:
                         ver = data[offset + hdr]
                         if ver == 0 and offset + hdr + 12 <= offset + size:
                             data[offset+hdr+4:offset+hdr+8] = ctime_32
@@ -1856,6 +1924,16 @@ def sanitize_binary_boxes_in_place(file_path: str) -> int:
                     offset += size
 
             walk_and_clean(0, length, 0)
+            # Rewrite top-level ftyp atom to the canonical profile-exact signature (no FFmpeg iso2/avc1/mp41 residue)
+            if len(data) >= 16 and data[4:8] == b"ftyp":
+                orig_ftyp_sz = struct.unpack(">I", data[0:4])[0]
+                if 16 <= orig_ftyp_sz <= len(data) and bytes(data[0:orig_ftyp_sz]) != target_ftyp:
+                    delta = orig_ftyp_sz - len(target_ftyp)
+                    data = bytearray(target_ftyp) + data[orig_ftyp_sz:]
+                    if delta != 0:
+                        _shift_chunk_offsets_in_place(data, delta)
+                    sanitized_count += 1
+
             compacted = compact_mp4_remove_free_boxes(bytes(data))
             if len(compacted) < length:
                 sanitized_count += 1
@@ -2253,8 +2331,9 @@ def process_video(
         humanization_preset=humanization_preset,
         metrics=metrics,
         fingerprint=f"{os.path.basename(input_path)}:{vid_w}x{vid_h}:{duration_sec:.3f}",
+        camera_profile=camera_profile,
     )
-    use_upscale = upscale_1080p and camera_profile != "neutral"
+    use_upscale = upscale_1080p
     adaptive_plan = resolve_adaptive_cleaning_plan(
         metrics, job_profile, mode, synthid_scramble, humanization_preset, use_upscale, camera_profile=camera_profile
     )
@@ -2269,10 +2348,23 @@ def process_video(
     maxrate_k = f"{max(2000, target_max_bps // 1000)}k"
     bufsize_k = f"{max(4000, (target_max_bps * 2) // 1000)}k"
 
+    c_spec = _de_get_container_spec(camera_profile)
+    camera_brand = str(c_spec.get("majorBrand", "mp42"))
+    v_handler = str(c_spec.get("videoHandler", "VideoHandler"))
+    a_handler = str(c_spec.get("audioHandler", "SoundHandler"))
+    if "core media" in v_handler.lower() and camera_brand.strip().lower() != "qt":
+        v_handler = "VideoHandler"
+    if "core media" in a_handler.lower() and camera_brand.strip().lower() != "qt":
+        a_handler = "SoundHandler"
+    v_timescale = str(int(job_profile.get("video_timescale", c_spec.get("videoTimescale", 90000))))
+    aac_bitrate = str(job_profile.get("aac_bitrate", c_spec.get("aacBitrate", "192k")))
+    lang_tag = str(c_spec.get("language") or ("und" if camera_profile == "neutral" else "eng"))
+
     plan_msg = (
         f"   -> [DECISION ENGINE {adaptive_plan.get('policy_version', 'v1')}] "
-        f"Profil={adaptive_plan['archetype']}/{adaptive_plan['audio_route']} (conf={adaptive_plan.get('confidence', 0):.2f}) "
+        f"Cam={camera_profile.upper()} Profil={adaptive_plan['archetype']}/{adaptive_plan['audio_route']} (conf={adaptive_plan.get('confidence', 0):.2f}) "
         f"| Y={metrics.get('avg_luma', 120)} Ent={metrics.get('entropy_y', 0.85)} TDiff={metrics.get('avg_temporal_diff', 1.5)} "
+        f"| Refs={job_profile['refs']} TS={v_timescale} AAC={aac_bitrate} "
         f"| Warp=({job_profile['warp_ax']},{job_profile['warp_ay']})px Grain=({job_profile['noise_y']}/{job_profile['post_noise_y']}) "
         f"| RoomScale={adaptive_plan['base_pink_scale']:.2f} Exciter={adaptive_plan.get('enable_exciter', False)} Denoise={adaptive_plan['use_adaptive_denoise']}"
     )
@@ -2328,15 +2420,6 @@ def process_video(
         ds_msg = f"[DEEP SCAN AI BITSTREAM] Byte-level scan aktif (Preset: {humanization_preset.upper()}, Scramble: {synthid_scramble.upper()})."
         logs.append(ds_msg)
         tracker.push_log(ds_msg)
-
-    c_spec = _de_get_container_spec(camera_profile)
-    camera_brand = str(c_spec.get("majorBrand", "mp42"))
-    v_handler = str(c_spec.get("videoHandler", "VideoHandler"))
-    a_handler = str(c_spec.get("audioHandler", "SoundHandler"))
-    if "core media" in v_handler.lower() and camera_brand.strip().lower() != "qt":
-        v_handler = "VideoHandler"
-    if "core media" in a_handler.lower() and camera_brand.strip().lower() != "qt":
-        a_handler = "SoundHandler"
 
     cam_meta: list[str] = []
     encode_preset = "faster"
@@ -2394,7 +2477,7 @@ def process_video(
         x264_params = (
             f"ref={job_profile['refs']}:bframes={job_profile['bframes']}:b-adapt={b_adapt_mode}:b-pyramid=normal:rc-lookahead=30:weightp=2:"
             f"psy-rd={job_profile['psy_rd']}:aq-mode={job_profile['aq_mode']}:aq-strength={job_profile['aq_strength']}:"
-            f"deblock={job_profile['deblock']}:trellis=1:me=umh:subme=8:no-dct-decimate=1:no-fast-pskip=1:deadzone-inter=4:deadzone-intra=4:pbratio=1.18:"
+            f"deblock={job_profile['deblock']}:trellis=1:me=umh:subme=8:no-dct-decimate=1:no-fast-pskip=1:deadzone-inter=3:deadzone-intra=3:pbratio=1.18:"
             f"nal-hrd=none:force-cfr=1:"
             f"open-gop=0:scenecut=40:keyint={job_profile['keyint']}:min-keyint={job_profile['min_keyint']}"
         )
@@ -2454,13 +2537,12 @@ def process_video(
             logs.append(aio_msg)
             tracker.push_log(aio_msg)
 
-            lang_tag = "und" if camera_profile == "neutral" else "eng"
             aio_common_tail = [
                 "-dn",
                 "-sn",
                 "-r", str(out_fps),
                 "-fps_mode", "cfr",
-                "-video_track_timescale", "90000",
+                "-video_track_timescale", v_timescale,
                 "-c:v", "libx264",
                 "-preset", encode_preset,
                 "-threads", CLOUD_ENC_THREADS,
@@ -2556,7 +2638,7 @@ def process_video(
                         "-map", "[vout]",
                         "-map", f"{audio_in_idx}:a:0",
                         "-c:a", "aac",
-                        "-b:a", "224k",
+                        "-b:a", aac_bitrate,
                         "-ar", "48000",
                         "-cutoff", "22050",
                     ])
@@ -2571,7 +2653,7 @@ def process_video(
                         "-map", "[vout]",
                         "-map", "[aout]",
                         "-c:a", "aac",
-                        "-b:a", "224k",
+                        "-b:a", aac_bitrate,
                         "-ar", "48000",
                         "-cutoff", "22050",
                     ])
@@ -2607,9 +2689,10 @@ def process_video(
             rc_aio, err_aio = (1, "")
             aio_ok = False
             pass1_has_audio = False
-            fh_grain_amp = max(0.65, min(1.35, 0.38 * float(job_profile.get("post_noise_y", 2))))
-            fh_warp_x = abs(float(job_profile.get("warp_ax", 2.4))) * (0.0 if synthid_scramble == "off" else 0.72)
-            fh_warp_y = abs(float(job_profile.get("warp_ay", 2.0))) * (0.0 if synthid_scramble == "off" else 0.72)
+            is_plastic_clip = bool(adaptive_plan.get("is_plastic"))
+            fh_grain_amp = max(1.45, min(2.65, 0.62 * float(job_profile.get("post_noise_y", 3)) + (0.28 if is_plastic_clip else 0.0)))
+            fh_warp_x = abs(float(job_profile.get("warp_ax", 2.4))) * (0.0 if synthid_scramble == "off" else 0.78)
+            fh_warp_y = abs(float(job_profile.get("warp_ay", 2.0))) * (0.0 if synthid_scramble == "off" else 0.78)
             fh_in_fps = (src_fps if src_fps >= 8.0 else 30.0) / float(eff_speed_pts or 1.0)
             fh_enc_tail = [
                 "-vf", "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,setsar=1",
@@ -2636,6 +2719,7 @@ def process_video(
                         stage="pass1_reencode",
                         stage_label="Pass 1/2 V12.5: Natural Finish + PRNU + Clean Audio",
                         start_pct=10, end_pct=80, expected_duration=expected_out_dur, expected_frames=expected_frames, prefix="ffmpeg-all-in-one",
+                        aac_bitrate=aac_bitrate,
                     )
                 else:
                     rc_aio, err_aio = run_ffmpeg_streaming(
@@ -2664,7 +2748,15 @@ def process_video(
 
             if not aio_ok:
                 if use_fh_pipe and fh_bin:
-                    fh_enc_vonly = [x for x in fh_enc_tail if not str(x).startswith("handler_name=Sound") and x != f"language={lang_tag}"]
+                    fh_enc_vonly = [
+                        "-vf", "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,setsar=1",
+                        *aio_common_tail,
+                        "-brand", camera_brand,
+                        "-fflags", "+genpts+bitexact",
+                        "-flags:v", "+bitexact",
+                        "-flags:a", "+bitexact",
+                        "-shortest",
+                    ]
                     rc_aio, err_aio, fh_stats_final = run_frame_humanized_pipe_encode(
                         effective_input_path, fh_bin, pre_fh_vf, target_w, target_h, fh_in_fps, out_fps,
                         fh_warp_x, fh_warp_y, fh_grain_amp, int(job_profile["seed_v_post"]),
@@ -2672,6 +2764,7 @@ def process_video(
                         stage="pass1_reencode",
                         stage_label="Pass 1/2 V12.5: Natural Finish Video-Only",
                         start_pct=10, end_pct=80, expected_duration=expected_out_dur, expected_frames=expected_frames, prefix="ffmpeg-all-in-one-v",
+                        aac_bitrate=aac_bitrate,
                     )
                 else:
                     rc_aio, err_aio = run_ffmpeg_streaming(
@@ -2705,7 +2798,7 @@ def process_video(
             logs.extend(extract_ffmpeg_telemetry(err_aio, "ffmpeg-all-in-one"))
             done_p1 = (
                 f"✓ [PASS 1/2 SELESAI] {fps_mode_label} + Frame-by-Frame De-Ghost/MCFI + Sub-Pixel PRNU "
-                "+ AAC 224k Downward-Air & Harmonic BWE selesai — melanjutkan Pass 2 Zero-SEI Remuxing..."
+                f"+ AAC {aac_bitrate} Downward-Air & Harmonic BWE selesai — melanjutkan Pass 2 Zero-SEI Remuxing..."
             )
             logs.append(done_p1)
             tracker.push_log(done_p1)
@@ -2858,7 +2951,7 @@ def process_video(
                             "-map", "[vout]",
                             "-map", f"{audio_in_idx}:a:0",
                             "-c:a", "aac",
-                            "-b:a", "224k",
+                            "-b:a", aac_bitrate,
                             "-ar", "48000",
                             "-cutoff", "22050",
                         ])
@@ -2875,7 +2968,7 @@ def process_video(
                             "-map", "[vout]",
                             "-map", "[aout]",
                             "-c:a", "aac",
-                            "-b:a", "224k",
+                            "-b:a", aac_bitrate,
                             "-ar", "48000",
                             "-cutoff", "22050",
                         ])
@@ -2896,7 +2989,7 @@ def process_video(
                     cmd.extend([
                         "-r", str(out_fps),
                         "-fps_mode", "cfr",
-                        "-video_track_timescale", "90000",
+                        "-video_track_timescale", v_timescale,
                         "-c:v", "libx264",
                         "-preset", encode_preset,
                         "-profile:v", "high",
@@ -2924,13 +3017,14 @@ def process_video(
 
                 rc1, err1 = (1, "")
                 p1_ok = False
-                fh_grain_safe = max(0.65, min(1.35, 0.38 * float(job_profile.get("post_noise_y", 2))))
-                fh_warp_sx = abs(float(job_profile.get("warp_ax", 2.2))) * (0.0 if synthid_scramble == "off" else 0.72)
-                fh_warp_sy = abs(float(job_profile.get("warp_ay", 1.9))) * (0.0 if synthid_scramble == "off" else 0.72)
+                is_plastic_safe = bool(adaptive_plan.get("is_plastic"))
+                fh_grain_safe = max(1.45, min(2.65, 0.62 * float(job_profile.get("post_noise_y", 3)) + (0.28 if is_plastic_safe else 0.0)))
+                fh_warp_sx = abs(float(job_profile.get("warp_ax", 2.2))) * (0.0 if synthid_scramble == "off" else 0.78)
+                fh_warp_sy = abs(float(job_profile.get("warp_ay", 1.9))) * (0.0 if synthid_scramble == "off" else 0.78)
                 fh_in_fps_safe = src_fps if src_fps >= 8.0 else 30.0
                 safe_enc_tail = [
                     "-vf", "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,setsar=1",
-                    "-r", str(out_fps), "-fps_mode", "cfr", "-video_track_timescale", "90000",
+                    "-r", str(out_fps), "-fps_mode", "cfr", "-video_track_timescale", v_timescale,
                     "-c:v", "libx264", "-preset", encode_preset, "-profile:v", "high", "-level", "4.1",
                     "-crf", job_profile["crf"], "-maxrate", maxrate_k, "-bufsize", bufsize_k,
                     "-bf", str(job_profile["bframes"]), "-pix_fmt", "yuv420p", *keyframe_flags,
@@ -2953,6 +3047,7 @@ def process_video(
                             aud_in_s, aud_fc_s, safe_enc_tail, pass1_path, tracker,
                             stage="pass1_reencode", stage_label=p1_label, start_pct=10, end_pct=82,
                             expected_duration=expected_out_dur, expected_frames=expected_frames, prefix=p1_prefix,
+                            aac_bitrate=aac_bitrate,
                         )
                     else:
                         rc1, err1 = run_ffmpeg_streaming(
@@ -2985,6 +3080,7 @@ def process_video(
                             None, None, safe_enc_tail, pass1_path, tracker,
                             stage="pass1_reencode", stage_label=f"{p1_label} (Video-Only)", start_pct=10, end_pct=82,
                             expected_duration=expected_out_dur, expected_frames=expected_frames, prefix=p1_prefix,
+                            aac_bitrate=aac_bitrate,
                         )
                     else:
                         rc1, err1 = run_ffmpeg_streaming(
@@ -3036,13 +3132,13 @@ def process_video(
                     pass1_kf_cmd.extend(["-map", "0:a:0?", "-c:a", "copy"])
                 else:
                     pass1_kf_cmd.append("-an")
-                lang_tag = "und" if camera_profile == "neutral" else "eng"
                 pass1_kf_cmd.extend([
                     "-map", "-0:d",
                     "-map", "-0:s",
                     "-map", "-0:t",
                     "-dn",
                     "-sn",
+                    "-video_track_timescale", v_timescale,
                     "-c:v", "libx264",
                     "-preset", encode_preset,
                     "-profile:v", "high",
@@ -3123,12 +3219,12 @@ def process_video(
                 "-write_tmcd", "0",
                 *cam_meta,
                 "-metadata:s:v:0", f"handler_name={v_handler}",
-                "-metadata:s:v:0", f"language={'und' if camera_profile == 'neutral' else 'eng'}",
+                "-metadata:s:v:0", f"language={lang_tag}",
             ])
             if has_audio:
                 pass2_cmd.extend([
                     "-metadata:s:a:0", f"handler_name={a_handler}",
-                    "-metadata:s:a:0", f"language={'und' if camera_profile == 'neutral' else 'eng'}",
+                    "-metadata:s:a:0", f"language={lang_tag}",
                 ])
 
             pass2_cmd.extend([
@@ -3174,7 +3270,7 @@ def process_video(
             message="Eksisi box C2PA/UUID/JUMBF & kompaksi atom free...",
             percent=92,
         )
-        sanitized_boxes = sanitize_binary_boxes_in_place(output_path)
+        sanitized_boxes = sanitize_binary_boxes_in_place(output_path, camera_profile=camera_profile)
         tracker.update(
             force=True,
             stage="binary_sanitize",
@@ -3189,51 +3285,57 @@ def process_video(
                 def _visual_violation_score(va: dict) -> int:
                     sc = 0
                     sd = float(va.get("static_delta", -1.0))
-                    if 0.0 <= sd < 0.25:
+                    if 0.0 <= sd < 0.35:
                         sc += 25
-                    elif 0.0 <= sd < 0.30:
-                        sc += 10
+                    elif 0.0 <= sd < 0.42:
+                        sc += 15
                     if float(va.get("luma_entropy", 0.85)) < 0.74:
                         sc += 15
                     if float(va.get("near_dup_ratio", 0.0)) >= 0.09:
                         sc += 20
+                    hb = int(va.get("has_b_frames", 0) or 0)
+                    bc = int(va.get("b_frame_count", 0) or 0)
+                    sf = int(va.get("sampled_frames", 0) or 0)
+                    if hb <= 0 or (sf >= 8 and bc == 0):
+                        sc += 35
                     return sc
 
                 if _visual_violation_score(vis_audit) >= 15:
                     heal_v_mp4 = os.path.join(temp_dir, "final_v_heal.mp4")
-                    heal_ny = max(3, min(4, int(job_profile["post_noise_y"]) + 1))
+                    heal_ny = max(3, min(5, int(job_profile["post_noise_y"]) + 1))
                     heal_nc = 1
                     heal_v_vf = (
                         f"fps={out_fps},"
                         f"noise=c0s={heal_ny}:c1s={heal_nc}:c2s={heal_nc}:allf=t:all_seed={int(job_profile['seed_v_post']) + 71},"
                         "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,setsar=1"
                     )
+                    heal_bframes = max(3, int(job_profile.get("bframes", 3)))
+                    heal_aq = max(float(job_profile.get("aq_strength", 1.15)), 1.18)
                     heal_x264 = (
-                        f"ref={job_profile['refs']}:bframes={job_profile['bframes']}:b-adapt=2:b-pyramid=normal:rc-lookahead=30:weightp=2:"
-                        f"psy-rd=1.12,0.14:aq-mode=3:aq-strength=1.18:deblock=-1,-1:trellis=1:me=umh:subme=8:"
-                        "no-dct-decimate=1:no-fast-pskip=1:deadzone-inter=5:deadzone-intra=5:pbratio=1.18:"
+                        f"ref={job_profile['refs']}:bframes={heal_bframes}:b-adapt=2:b-pyramid=normal:rc-lookahead=30:weightp=2:"
+                        f"psy-rd={job_profile.get('psy_rd', '1.20,0.20')}:aq-mode=3:aq-strength={heal_aq:.2f}:deblock=-1,-1:trellis=1:me=umh:subme=8:"
+                        "no-dct-decimate=1:no-fast-pskip=1:deadzone-inter=3:deadzone-intra=3:pbratio=1.18:"
                         f"nal-hrd=none:force-cfr=1:open-gop=0:scenecut=40:keyint={job_profile['keyint']}:min-keyint={job_profile['min_keyint']}"
                     )
-                    lang_tag_vh = "und" if camera_profile == "neutral" else "eng"
                     hv_cmd = [
                         FFMPEG_BIN, "-nostdin", "-y", "-threads", CLOUD_ENC_THREADS, "-i", output_path,
-                        "-vf", heal_v_vf, "-r", str(out_fps), "-fps_mode", "cfr", "-video_track_timescale", "90000",
+                        "-vf", heal_v_vf, "-r", str(out_fps), "-fps_mode", "cfr", "-video_track_timescale", v_timescale,
                         "-c:v", "libx264", "-preset", encode_preset, "-threads", CLOUD_ENC_THREADS,
-                        "-profile:v", "high", "-level", "4.1", "-crf", "21",
-                        "-maxrate", maxrate_k, "-bufsize", bufsize_k, "-bf", str(job_profile["bframes"]),
+                        "-profile:v", "high", "-level", "4.1", "-crf", "20",
+                        "-maxrate", maxrate_k, "-bufsize", bufsize_k, "-bf", str(heal_bframes),
                         "-pix_fmt", "yuv420p", *keyframe_flags, "-x264-params", heal_x264,
                         "-bsf:v", "filter_units=remove_types=6",
                         *(["-c:a", "copy"] if has_audio else ["-an"]),
                         "-map_metadata", "-1", "-map_metadata:g", "-1", "-map_metadata:s:v", "-1", "-map_metadata:s:a", "-1",
                         "-map_chapters", "-1", "-write_tmcd", "0",
-                        "-metadata:s:v:0", f"handler_name={v_handler}", "-metadata:s:v:0", f"language={lang_tag_vh}",
-                        *(["-metadata:s:a:0", f"handler_name={a_handler}", "-metadata:s:a:0", f"language={lang_tag_vh}"] if has_audio else []),
+                        "-metadata:s:v:0", f"handler_name={v_handler}", "-metadata:s:v:0", f"language={lang_tag}",
+                        *(["-metadata:s:a:0", f"handler_name={a_handler}", "-metadata:s:a:0", f"language={lang_tag}"] if has_audio else []),
                         "-brand", camera_brand, "-fflags", "+genpts+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact",
                         "-movflags", movflags_str, "-shortest", heal_v_mp4,
                     ]
                     hv_rc = subprocess.run(hv_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180).returncode
                     if hv_rc == 0 and os.path.isfile(heal_v_mp4) and os.path.getsize(heal_v_mp4) > 16384:
-                        sanitize_binary_boxes_in_place(heal_v_mp4)
+                        sanitize_binary_boxes_in_place(heal_v_mp4, camera_profile=camera_profile)
                         h_vis_audit = _audit_output_visual_forensics(heal_v_mp4)
                         if h_vis_audit and (
                             _visual_violation_score(h_vis_audit) < _visual_violation_score(vis_audit)
@@ -3245,14 +3347,16 @@ def process_video(
                             shutil.move(heal_v_mp4, output_path)
                             vis_audit = h_vis_audit
                             vheal_msg = (
-                                f"✓ [AUTO-HEAL VISUAL CMOS] Grain latar diperkuat "
-                                f"(StaticDelta={vis_audit['static_delta']:.3f}, Entropy={vis_audit['luma_entropy']:.3f}, Dup={vis_audit['near_dup_ratio']:.3f})."
+                                f"✓ [AUTO-HEAL VISUAL CMOS] Grain & B-frame GOP diperkuat "
+                                f"(StaticDelta={vis_audit['static_delta']:.3f}, Entropy={vis_audit['luma_entropy']:.3f}, "
+                                f"Dup={vis_audit['near_dup_ratio']:.3f}, B={vis_audit.get('b_frame_count', 0)}/{vis_audit.get('sampled_frames', 0)})."
                             )
                             logs.append(vheal_msg)
                             tracker.push_log(vheal_msg, force=False)
                 vis_sum = (
                     f"✓ [FINAL VISUAL AUDIT] StaticDelta={vis_audit['static_delta']:.3f} | "
-                    f"Entropy={vis_audit['luma_entropy']:.3f} | NearDup={vis_audit['near_dup_ratio']:.3f}"
+                    f"Entropy={vis_audit['luma_entropy']:.3f} | NearDup={vis_audit['near_dup_ratio']:.3f} | "
+                    f"BFrames={vis_audit.get('b_frame_count', 0)}/{vis_audit.get('sampled_frames', 0)} (has_b={vis_audit.get('has_b_frames', 0)})"
                 )
                 logs.append(vis_sum)
                 tracker.push_log(vis_sum, force=False)
@@ -3347,22 +3451,21 @@ def process_video(
                         fin_suppress_hf,
                     )
                     if h_ok and os.path.isfile(heal_wav):
-                        lang_tag_h = "und" if camera_profile == "neutral" else "eng"
                         h_cmd = [
                             FFMPEG_BIN, "-nostdin", "-y", "-i", output_path, "-i", heal_wav,
                             "-map", "0:V:0", "-map", "1:a:0",
                             "-c:v", "copy", "-bsf:v", "filter_units=remove_types=6",
-                            "-c:a", "aac", "-b:a", "224k", "-ar", "48000", "-cutoff", "22050",
+                            "-c:a", "aac", "-b:a", aac_bitrate, "-ar", "48000", "-cutoff", "22050",
                             "-map_metadata", "-1", "-map_metadata:g", "-1", "-map_metadata:s:v", "-1", "-map_metadata:s:a", "-1",
                             "-map_chapters", "-1", "-write_tmcd", "0",
-                            "-metadata:s:v:0", f"handler_name={v_handler}", "-metadata:s:v:0", f"language={lang_tag_h}",
-                            "-metadata:s:a:0", f"handler_name={a_handler}", "-metadata:s:a:0", f"language={lang_tag_h}",
+                            "-metadata:s:v:0", f"handler_name={v_handler}", "-metadata:s:v:0", f"language={lang_tag}",
+                            "-metadata:s:a:0", f"handler_name={a_handler}", "-metadata:s:a:0", f"language={lang_tag}",
                             "-brand", camera_brand, "-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact",
                             "-movflags", movflags_str, "-shortest", heal_mp4,
                         ]
                         h_rc = subprocess.run(h_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60).returncode
                         if h_rc == 0 and os.path.isfile(heal_mp4) and os.path.getsize(heal_mp4) > 16384:
-                            sanitize_binary_boxes_in_place(heal_mp4)
+                            sanitize_binary_boxes_in_place(heal_mp4, camera_profile=camera_profile)
                             h_fin_audit = _audit_wav_forensics(heal_mp4, max_dur=fin_audit_dur)
                             cur_fin_sc = _score_audio_audit_violations(fin_audit, fin_suppress_hf)
                             new_fin_sc = _score_audio_audit_violations(h_fin_audit, fin_suppress_hf) if h_fin_audit else 999
@@ -3416,6 +3519,10 @@ def process_video(
         "size_bytes": os.path.getsize(output_path),
         "scramble_stats": scramble_stats_payload,
         "adaptive_meta": {
+            "camera_profile": camera_profile,
+            "video_timescale": int(v_timescale),
+            "aac_bitrate": aac_bitrate,
+            "refs": int(job_profile.get("refs", 3)),
             "archetype": adaptive_plan.get("archetype", "balanced_standard"),
             "audio_archetype": adaptive_plan.get("audio_archetype", "brickwall_tts"),
             "width": target_w or vid_w,
@@ -3429,9 +3536,9 @@ def process_video(
             "codec": codec_name,
             "bitrate": src_bitrate,
             "has_audio": has_audio,
-            "avg_luma": float(metrics.get("avg_luma") or 120.0),
-            "entropy_y": float(metrics.get("entropy_y") or 0.85),
-            "avg_temporal_diff": float(metrics.get("avg_temporal_diff") or 1.5),
+            "avg_luma": float(metrics.get("avg_luma") if metrics.get("avg_luma") is not None else 120.0),
+            "entropy_y": float(metrics.get("entropy_y") if metrics.get("entropy_y") is not None else 0.85),
+            "avg_temporal_diff": float(metrics.get("avg_temporal_diff") if metrics.get("avg_temporal_diff") is not None else 1.5),
             "audio_mean_db": audio_mean_db,
             "audio_nf_db": float(metrics.get("audio_nf_db") if metrics.get("audio_nf_db") is not None else -60.0),
             "audio_hi17_db": audio_hi17_db,

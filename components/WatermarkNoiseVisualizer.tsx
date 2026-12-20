@@ -477,38 +477,34 @@ export const WatermarkNoiseVisualizer: React.FC<WatermarkNoiseVisualizerProps> =
         )
       : null;
 
-  const flaggedCellsDelta =
-    beforeAnalysis && afterAnalysis
-      ? beforeAnalysis.flaggedCellsCount - afterAnalysis.flaggedCellsCount
-      : null;
-
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
+    <div className="space-y-4 sm:space-y-5">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-fuchsia-500/15 border border-fuchsia-500/30 text-fuchsia-400 flex items-center justify-center">
-            <ScanLine className="w-5 h-5" />
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-white/[0.06]">
+        <div className="flex items-start sm:items-center gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+            <ScanLine className="w-4 h-4" />
           </div>
-          <div>
-            <h3 className="text-xs sm:text-sm font-extrabold text-white uppercase tracking-wider flex items-center gap-2 flex-wrap">
-              <span>Visualisasi Lapisan Noise Watermark High-Frequency (SynthID Spatial Map)</span>
+          <div className="min-w-0">
+            <h3 className="text-sm font-semibold text-white flex items-center gap-2 flex-wrap">
+              <span>Peta Lapisan Noise High-Frequency</span>
               {beforeAnalysis && afterAnalysis && (
                 <span
-                  className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
+                  className={`text-xs font-mono tabular-nums font-medium ${
                     afterAnalysis.hfNoiseDensityPct <= beforeAnalysis.hfNoiseDensityPct
-                      ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
-                      : 'bg-amber-500/15 border-amber-500/30 text-amber-300'
+                      ? 'text-emerald-400'
+                      : 'text-amber-300'
                   }`}
                 >
+                  <span aria-hidden="true" className="text-slate-600 mr-2">·</span>
                   {densityReductionPct !== null && densityReductionPct >= 0
-                    ? `REDUKSI HF ${densityReductionPct}%`
-                    : `DELTA ${(afterAnalysis.hfNoiseDensityPct - beforeAnalysis.hfNoiseDensityPct).toFixed(1)}%`}
+                    ? `Reduksi ${densityReductionPct}%`
+                    : `Selisih ${(afterAnalysis.hfNoiseDensityPct - beforeAnalysis.hfNoiseDensityPct).toFixed(1)}%`}
                 </span>
               )}
             </h3>
-            <p className="text-[11px] text-slate-400">
-              Menyorot region frame dengan pola noise high-frequency Laplacian &amp; residual chroma (Cb/Cr) khas SynthID / AI watermark sebelum &amp; sesudah pembersihan.
+            <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
+              Membandingkan pola noise frekuensi tinggi dan residual warna antar frame sebelum &amp; sesudah pembersihan.
             </p>
           </div>
         </div>
@@ -517,22 +513,22 @@ export const WatermarkNoiseVisualizer: React.FC<WatermarkNoiseVisualizerProps> =
           type="button"
           onClick={() => setScanTrigger((n) => n + 1)}
           disabled={loadingBefore || loadingAfter || !previewUrlBefore}
-          className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-bold text-slate-200 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+          className="w-full sm:w-auto min-h-[40px] sm:min-h-[36px] px-3.5 py-1.5 rounded-xl sm:rounded-lg bg-[#141c2e] hover:bg-[#1a243b] border border-white/[0.08] text-xs font-medium text-slate-200 flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer disabled:opacity-45 whitespace-nowrap shrink-0"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loadingBefore || loadingAfter ? 'animate-spin' : ''}`} />
-          <span>Pindai Ulang Frame</span>
+          <span>Pindai Ulang</span>
         </button>
       </div>
 
       {/* Controls Bar: Mode & Sample Timestamp */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-950/80 border border-slate-800 rounded-xl p-3">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mr-1">Mode Peta:</span>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-[#090d16] border border-white/[0.06] rounded-xl p-2">
+        <div className="grid grid-cols-3 sm:flex items-center gap-1 w-full sm:w-auto">
+          <span className="hidden sm:inline text-xs text-slate-500 px-2">Tampilan</span>
           {(
             [
-              { id: 'heatmap', label: 'Heatmap Overlay', icon: Sparkles },
-              { id: 'residual', label: 'High-Pass Residual (8x)', icon: Layers },
-              { id: 'grid', label: 'Grid Regional 8×12', icon: Grid },
+              { id: 'heatmap', label: 'Heatmap', icon: Sparkles },
+              { id: 'residual', label: 'Residual', icon: Layers },
+              { id: 'grid', label: 'Grid 8×12', icon: Grid },
             ] as const
           ).map((item) => {
             const Icon = item.icon;
@@ -542,26 +538,26 @@ export const WatermarkNoiseVisualizer: React.FC<WatermarkNoiseVisualizerProps> =
                 key={item.id}
                 type="button"
                 onClick={() => setViewMode(item.id)}
-                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 border transition cursor-pointer ${
+                className={`min-h-[40px] sm:min-h-[34px] px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 ${
                   active
-                    ? 'bg-fuchsia-500/20 border-fuchsia-500/50 text-fuchsia-300'
-                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                    ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/25'
+                    : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.04] border border-transparent'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
+                <Icon className="w-3.5 h-3.5 shrink-0" />
                 <span>{item.label}</span>
               </button>
             );
           })}
         </div>
 
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mr-1">Posisi Frame:</span>
+        <div className="grid grid-cols-4 sm:flex items-center gap-1 w-full sm:w-auto">
+          <span className="hidden sm:inline text-xs text-slate-500 px-2">Frame</span>
           {(
             [
-              { id: 'start', label: '0.3s (Awal)' },
+              { id: 'start', label: 'Awal' },
               { id: 'q1', label: '25%' },
-              { id: 'mid', label: '50% (Tengah)' },
+              { id: 'mid', label: '50%' },
               { id: 'q3', label: '75%' },
             ] as const
           ).map((pt) => (
@@ -569,10 +565,10 @@ export const WatermarkNoiseVisualizer: React.FC<WatermarkNoiseVisualizerProps> =
               key={pt.id}
               type="button"
               onClick={() => setSamplePoint(pt.id)}
-              className={`px-2 py-1 rounded-lg text-[11px] font-mono font-bold border transition cursor-pointer ${
+              className={`min-h-[40px] sm:min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-mono tabular-nums font-medium transition-colors duration-150 cursor-pointer flex items-center justify-center whitespace-nowrap shrink-0 ${
                 samplePoint === pt.id
-                  ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-300'
-                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                  ? 'bg-[#162035] text-white border border-white/[0.08]'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.04] border border-transparent'
               }`}
             >
               {pt.label}
@@ -582,49 +578,48 @@ export const WatermarkNoiseVisualizer: React.FC<WatermarkNoiseVisualizerProps> =
       </div>
 
       {/* Legend */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-slate-400 px-1">
-        <div className="flex items-center gap-3 flex-wrap">
-          <span className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-sm bg-emerald-400 inline-block"></span>
-            <span>Organik / Low Residual</span>
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-sm bg-cyan-400 inline-block"></span>
-            <span>Tekstur Mikro Kamera</span>
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-sm bg-amber-400 inline-block"></span>
-            <span>Pola HF Moderat</span>
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-sm bg-rose-500 inline-block"></span>
-            <span>Zona Terflagging AI Watermark (Energy ≥ {CELL_FLAG_THRESHOLD}%)</span>
-          </span>
-        </div>
-        <span>Analisis piksel Sobel-attenuated (melindungi tepi objek)</span>
+      <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2.5 sm:gap-4 text-xs text-slate-400 px-1">
+        <span className="flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-sm bg-emerald-400 inline-block shrink-0" />
+          <span>Organik</span>
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-sm bg-cyan-400 inline-block shrink-0" />
+          <span>Tekstur Mikro</span>
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-sm bg-amber-400 inline-block shrink-0" />
+          <span>Noise Moderat</span>
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-sm bg-rose-500 inline-block shrink-0" />
+          <span>Energi ≥ {CELL_FLAG_THRESHOLD}%</span>
+        </span>
       </div>
 
       {/* Side-by-Side Before & After Canvases */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
         {/* BEFORE */}
-        <div className="bg-slate-950 border border-rose-900/40 rounded-xl p-4 space-y-3">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-            <span className="text-[11px] font-extrabold tracking-wider text-rose-400 flex items-center gap-1.5">
-              <Eye className="w-3.5 h-3.5" />
-              <span>SEBELUM PEMBERSIHAN {beforeFileName ? `(${beforeFileName})` : ''}</span>
+        <div className="bg-[#090d16] border border-white/[0.06] rounded-xl p-3.5 sm:p-4 flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] pb-2.5">
+            <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5 min-w-0 truncate">
+              <Eye className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span className="truncate">
+                Sebelum {beforeFileName ? `· ${beforeFileName}` : ''}
+              </span>
             </span>
             {beforeAnalysis && (
-              <span className="text-[10px] font-mono text-slate-400">
-                t = {beforeAnalysis.timestampSec.toFixed(2)}s
+              <span className="text-xs font-mono tabular-nums text-slate-400 shrink-0">
+                {beforeAnalysis.timestampSec.toFixed(2)}s
               </span>
             )}
           </div>
 
-          <div className="relative bg-black rounded-lg overflow-hidden border border-slate-800 min-h-[210px] flex items-center justify-center">
+          <div className="relative bg-black/90 rounded-lg overflow-hidden min-h-[180px] sm:min-h-[210px] flex items-center justify-center flex-1">
             {loadingBefore && (
-              <div className="text-xs font-mono text-cyan-400 flex items-center gap-2 py-12">
-                <RefreshCw className="w-4 h-4 animate-spin" />
-                <span>Mengekstrak spektrum high-frequency frame...</span>
+              <div className="text-xs text-slate-300 flex items-center gap-2 py-10">
+                <RefreshCw className="w-4 h-4 animate-spin text-emerald-400" />
+                <span>Menganalisis frame input...</span>
               </div>
             )}
             {!loadingBefore && errorBefore && (
@@ -633,63 +628,65 @@ export const WatermarkNoiseVisualizer: React.FC<WatermarkNoiseVisualizerProps> =
             {!loadingBefore && !errorBefore && beforeAnalysis && (
               <canvas
                 ref={beforeCanvasRef}
-                className="max-h-72 w-auto max-w-full object-contain mx-auto block"
+                className="max-h-56 sm:max-h-72 w-auto max-w-full object-contain mx-auto block"
               />
             )}
           </div>
 
           {beforeAnalysis && (
-            <div className="grid grid-cols-3 gap-2 text-[11px] font-mono">
-              <div className="bg-slate-900 border border-slate-800 rounded-lg p-2">
-                <div className="text-[10px] text-slate-500">Kepadatan HF</div>
-                <div className={beforeAnalysis.hfNoiseDensityPct > 18 ? 'text-rose-400 font-bold' : 'text-amber-300 font-bold'}>
+            <dl className="grid grid-cols-3 gap-2.5 sm:gap-3 pt-1 text-xs font-mono tabular-nums">
+              <div>
+                <dt className="text-[11px] font-sans text-slate-400">Kepadatan HF</dt>
+                <dd className={beforeAnalysis.hfNoiseDensityPct > 18 ? 'text-rose-400 font-semibold mt-0.5' : 'text-amber-300 font-semibold mt-0.5'}>
                   {beforeAnalysis.hfNoiseDensityPct}%
-                </div>
+                </dd>
               </div>
-              <div className="bg-slate-900 border border-slate-800 rounded-lg p-2">
-                <div className="text-[10px] text-slate-500">Sel Terflagging</div>
-                <div className={beforeAnalysis.flaggedCellsCount > 8 ? 'text-rose-400 font-bold' : 'text-amber-300 font-bold'}>
+              <div>
+                <dt className="text-[11px] font-sans text-slate-400">Sel Terflagging</dt>
+                <dd className={beforeAnalysis.flaggedCellsCount > 8 ? 'text-rose-400 font-semibold mt-0.5' : 'text-amber-300 font-semibold mt-0.5'}>
                   {beforeAnalysis.flaggedCellsCount} / {beforeAnalysis.totalCells}
-                </div>
+                </dd>
               </div>
-              <div className="bg-slate-900 border border-slate-800 rounded-lg p-2">
-                <div className="text-[10px] text-slate-500">Peak Energy</div>
-                <div className="text-rose-300 font-bold">{beforeAnalysis.peakRegionEnergy}%</div>
+              <div>
+                <dt className="text-[11px] font-sans text-slate-400">Peak Energy</dt>
+                <dd className="text-rose-300 font-semibold mt-0.5">{beforeAnalysis.peakRegionEnergy}%</dd>
               </div>
-            </div>
+            </dl>
           )}
           {beforeAnalysis && beforeAnalysis.hotRegions.length > 0 && (
-            <div className="text-[10px] font-mono text-rose-300 bg-rose-950/25 border border-rose-900/40 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5">
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-              <span>Sektor Noise Tertinggi: {beforeAnalysis.hotRegions.join(' • ')}</span>
+            <div className="text-xs font-mono text-amber-300/90 pt-2 border-t border-white/[0.06] flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+              <span className="truncate">Sektor tertinggi: {beforeAnalysis.hotRegions.join(' · ')}</span>
             </div>
           )}
         </div>
 
         {/* AFTER */}
-        <div className="bg-slate-950 border border-emerald-900/40 rounded-xl p-4 space-y-3">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-            <span className="text-[11px] font-extrabold tracking-wider text-emerald-400 flex items-center gap-1.5">
-              <Eye className="w-3.5 h-3.5" />
-              <span>SESUDAH SANITASI {afterFileName ? `(${afterFileName})` : ''}</span>
+        <div className="bg-[#090d16] border border-white/[0.06] rounded-xl p-3.5 sm:p-4 flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] pb-2.5">
+            <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5 min-w-0 truncate">
+              <Eye className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span className="truncate">
+                Sesudah {afterFileName ? `· ${afterFileName}` : ''}
+              </span>
             </span>
             {afterAnalysis && (
-              <span className="text-[10px] font-mono text-slate-400">
-                t = {afterAnalysis.timestampSec.toFixed(2)}s
+              <span className="text-xs font-mono tabular-nums text-slate-400 shrink-0">
+                {afterAnalysis.timestampSec.toFixed(2)}s
               </span>
             )}
           </div>
 
-          <div className="relative bg-black rounded-lg overflow-hidden border border-slate-800 min-h-[210px] flex items-center justify-center">
+          <div className="relative bg-black/90 rounded-lg overflow-hidden min-h-[180px] sm:min-h-[210px] flex items-center justify-center flex-1">
             {!previewUrlAfter && (
-              <div className="text-xs text-slate-500 text-center px-6 py-12">
-                Jalankan pembersihan video terlebih dahulu untuk melihat perbandingan visual heatmap sesudah proses.
+              <div className="text-xs text-slate-500 text-center px-6 py-10 leading-relaxed">
+                Proses video terlebih dahulu untuk melihat peta residual sesudah pembersihan.
               </div>
             )}
             {previewUrlAfter && loadingAfter && (
-              <div className="text-xs font-mono text-emerald-400 flex items-center gap-2 py-12">
-                <RefreshCw className="w-4 h-4 animate-spin" />
-                <span>Memindai ulang residual frame hasil sanitasi...</span>
+              <div className="text-xs text-slate-300 flex items-center gap-2 py-10">
+                <RefreshCw className="w-4 h-4 animate-spin text-emerald-400" />
+                <span>Memindai frame hasil...</span>
               </div>
             )}
             {previewUrlAfter && !loadingAfter && errorAfter && (
@@ -698,47 +695,41 @@ export const WatermarkNoiseVisualizer: React.FC<WatermarkNoiseVisualizerProps> =
             {previewUrlAfter && !loadingAfter && !errorAfter && afterAnalysis && (
               <canvas
                 ref={afterCanvasRef}
-                className="max-h-72 w-auto max-w-full object-contain mx-auto block"
+                className="max-h-56 sm:max-h-72 w-auto max-w-full object-contain mx-auto block"
               />
             )}
           </div>
 
           {afterAnalysis && (
-            <div className="grid grid-cols-3 gap-2 text-[11px] font-mono">
-              <div className="bg-slate-900 border border-slate-800 rounded-lg p-2">
-                <div className="text-[10px] text-slate-500">Kepadatan HF</div>
-                <div className={afterAnalysis.flaggedCellsCount <= (beforeAnalysis?.flaggedCellsCount ?? 999) ? 'text-emerald-400 font-bold' : 'text-amber-300 font-bold'}>
+            <dl className="grid grid-cols-3 gap-2.5 sm:gap-3 pt-1 text-xs font-mono tabular-nums">
+              <div>
+                <dt className="text-[11px] font-sans text-slate-400">Kepadatan HF</dt>
+                <dd className={afterAnalysis.flaggedCellsCount <= (beforeAnalysis?.flaggedCellsCount ?? 999) ? 'text-emerald-400 font-semibold mt-0.5' : 'text-amber-300 font-semibold mt-0.5'}>
                   {afterAnalysis.hfNoiseDensityPct}%
-                </div>
+                </dd>
               </div>
-              <div className="bg-slate-900 border border-slate-800 rounded-lg p-2">
-                <div className="text-[10px] text-slate-500">Sel Terflagging</div>
-                <div className={afterAnalysis.flaggedCellsCount <= 8 ? 'text-emerald-400 font-bold' : 'text-amber-300 font-bold'}>
+              <div>
+                <dt className="text-[11px] font-sans text-slate-400">Sel Terflagging</dt>
+                <dd className={afterAnalysis.flaggedCellsCount <= 8 ? 'text-emerald-400 font-semibold mt-0.5' : 'text-amber-300 font-semibold mt-0.5'}>
                   {afterAnalysis.flaggedCellsCount} / {afterAnalysis.totalCells}
-                </div>
+                </dd>
               </div>
-              <div className="bg-slate-900 border border-slate-800 rounded-lg p-2">
-                <div className="text-[10px] text-slate-500">Peak Energy</div>
-                <div className="text-emerald-300 font-bold">{afterAnalysis.peakRegionEnergy}%</div>
+              <div>
+                <dt className="text-[11px] font-sans text-slate-400">Peak Energy</dt>
+                <dd className="text-emerald-300 font-semibold mt-0.5">{afterAnalysis.peakRegionEnergy}%</dd>
               </div>
-            </div>
+            </dl>
           )}
 
           {beforeAnalysis && afterAnalysis && (
-            <div
-              className={`text-[10px] font-mono rounded-lg px-2.5 py-1.5 border flex items-center justify-between gap-2 ${
-                (flaggedCellsDelta ?? 0) >= 0
-                  ? 'bg-emerald-950/30 border-emerald-500/30 text-emerald-300'
-                  : 'bg-amber-950/30 border-amber-500/30 text-amber-300'
-              }`}
-            >
+            <div className="text-xs font-mono tabular-nums pt-2 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-emerald-300">
               <span className="flex items-center gap-1.5">
-                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
                 <span>
-                  Perubahan Sel Terflagging: {beforeAnalysis.flaggedCellsCount} → {afterAnalysis.flaggedCellsCount} sel
+                  Sel: {beforeAnalysis.flaggedCellsCount} → {afterAnalysis.flaggedCellsCount}
                 </span>
               </span>
-              <span className="font-bold">
+              <span className="font-medium">
                 Peak {beforeAnalysis.peakRegionEnergy}% → {afterAnalysis.peakRegionEnergy}%
               </span>
             </div>

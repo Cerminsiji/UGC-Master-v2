@@ -9,13 +9,32 @@ export type AudioRoute =
   | 'muted_hf_hiss';
 
 export interface ContainerSpec {
+  label?: string;
   majorBrand: string;
   compatibleBrands: string;
   minorVersion: string;
   videoHandler: string;
   audioHandler: string;
+  language?: string;
+  videoTimescale?: number;
   maxWidth: number;
   maxHeight: number;
+  bframes?: number;
+  refs?: number;
+  keyintBias?: number;
+  aqBias?: number;
+  grainMult?: number;
+  casScale?: number;
+  unsharpScale?: number;
+  contrastOffset?: number;
+  saturationMult?: number;
+  gammaOffset?: number;
+  wbRMult?: number;
+  wbGMult?: number;
+  wbBMult?: number;
+  vignetteAngle?: number;
+  aacBitrate?: string;
+  audioWarmthTiltDb?: number;
 }
 
 export interface PolicyInputMetrics {
@@ -70,6 +89,7 @@ export interface DecisionPlan {
   confidence: number;
   reasons: string[];
   archetype: string;
+  cameraProfile: string;
   audioRoute: AudioRoute;
   containerSpec: ContainerSpec;
   matchedReference: MatchedReference;
@@ -253,8 +273,8 @@ export function buildDecisionPlan(
   const isDark = avgLuma < vt.darkLumaMax;
   const isBright = avgLuma > vt.brightLumaMin;
   const isPlastic =
-    (entropyY > 0 && entropyY < vt.plasticEntropyMax) ||
-    (avgTdiff > 0 && avgTdiff < vt.plasticTemporalDiffMax);
+    (entropyY >= 0 && entropyY < vt.plasticEntropyMax) ||
+    (avgTdiff >= 0 && avgTdiff < vt.plasticTemporalDiffMax);
   const isHighMotion = avgTdiff >= vt.highMotionTemporalDiffMin;
 
   const hasElevatedFloor = !suppressHfHiss && audioNfDb > at.elevatedFloorDb && digitalSilences === 0;
@@ -309,7 +329,8 @@ export function buildDecisionPlan(
     }
   }
 
-  const containerSpec = getContainerSpec(cameraProfile);
+  const normalizedCam = String(cameraProfile || 'apple').toLowerCase();
+  const containerSpec = getContainerSpec(normalizedCam);
   if (curveOutputs.cadenceRisk >= 0.55) {
     reasons.push(`video:fractional_fps_mcfi(risk=${curveOutputs.cadenceRisk.toFixed(2)})`);
   }
@@ -321,7 +342,9 @@ export function buildDecisionPlan(
     reasons.push(`audio:pseudo_mono_widen(ms=${audioMsGap.toFixed(1)}dB,w=${curveOutputs.stereoWidthFactor.toFixed(2)})`);
   }
   reasons.push(`ref:${matchedReference.id}(sim=${matchedReference.similarity.toFixed(2)})`);
-  reasons.push(`container:${containerSpec.majorBrand}:${containerSpec.videoHandler}`);
+  reasons.push(
+    `cam:${normalizedCam}(${containerSpec.majorBrand}/${containerSpec.videoHandler}/ts=${containerSpec.videoTimescale ?? 90000}/refs=${containerSpec.refs ?? 3})`
+  );
 
   const archetype =
     (isDark ? 'dark_' : isBright ? 'bright_' : 'balanced_') +
@@ -353,6 +376,7 @@ export function buildDecisionPlan(
     confidence,
     reasons,
     archetype,
+    cameraProfile: normalizedCam,
     audioRoute,
     containerSpec,
     matchedReference,
@@ -371,10 +395,12 @@ export function buildDecisionPlan(
 export function resolveDeterministicVideoSeed(
   synthidScrambleMode = 'aggressive',
   humanizationPreset = 'full_human',
-  metrics: PolicyInputMetrics = {}
+  metrics: PolicyInputMetrics = {},
+  cameraProfile = 'apple'
 ): Buffer {
   const key = [
-    'mc_v2',
+    'mc_v3',
+    String(cameraProfile || 'apple').toLowerCase(),
     `${metrics.width ?? 0}x${metrics.height ?? 0}`,
     (metrics.durationSec ?? 0).toFixed(3),
     (metrics.srcFps ?? 0).toFixed(3),

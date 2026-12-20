@@ -2960,7 +2960,11 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
         {/* Main Content Area */}
         <main
           ref={mainScrollRef}
-          className="flex-1 bg-[#070a12] overflow-y-auto p-4 md:p-6 lg:p-7 custom-scrollbar"
+          className={`flex-1 bg-[#070a12] overflow-y-auto custom-scrollbar ${
+            viewMode === 'meta_cleaner'
+              ? 'px-3 pt-3.5 pb-28 sm:p-5 lg:p-7'
+              : 'p-4 md:p-6 lg:p-7'
+          }`}
         >
           <div className={`${viewMode === 'meta_cleaner' ? 'max-w-7xl' : 'max-w-6xl'} mx-auto space-y-5`}>
 

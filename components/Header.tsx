@@ -85,7 +85,11 @@ export const Header: React.FC<HeaderProps> = ({
         
         {/* Left: Brand Identity & Active Storyboard Title */}
         <div className="flex items-center justify-between xl:justify-start gap-3.5">
-          <div className="flex items-center gap-2.5 pr-3.5 border-r border-[#1e293f]">
+          <div
+            className={`flex items-center gap-2.5 ${
+              viewMode === 'meta_cleaner' ? '' : 'pr-3.5 border-r border-[#1e293f]'
+            }`}
+          >
             <Image
               src="/assets/aistudio/logo__1__888708fe.png"
               alt="UGC Master Studio"
@@ -93,7 +97,7 @@ export const Header: React.FC<HeaderProps> = ({
               height={40}
               priority
               referrerPolicy="no-referrer"
-              className="w-10 h-10 object-contain drop-shadow-[0_2px_10px_rgba(168,85,247,0.35)] shrink-0"
+              className="w-9 h-9 sm:w-10 sm:h-10 object-contain drop-shadow-[0_2px_10px_rgba(168,85,247,0.35)] shrink-0"
             />
             <div>
               <div className="text-white font-extrabold text-sm tracking-tight leading-none flex items-center gap-1.5">
@@ -108,48 +112,60 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           </div>
 
-          {/* Editable Title */}
-          <div className="flex flex-col">
-            {isEditingTitle ? (
-              <input
-                type="text"
-                value={tempTitle}
-                onChange={(e) => setTempTitle(e.target.value)}
-                onBlur={handleTitleSubmit}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleTitleSubmit();
-                  if (e.key === 'Escape') {
+          {viewMode === 'meta_cleaner' && onLogout && (
+            <button
+              onClick={onLogout}
+              className="xl:hidden p-2 rounded-xl bg-[#121927] hover:bg-red-950/40 text-slate-400 hover:text-red-300 border border-[#222e47] hover:border-red-800/40 transition-all active:scale-95"
+              title="Keluar & Kunci Studio"
+            >
+              <Lock className="w-4 h-4" />
+            </button>
+          )}
+
+          {/* Editable Title (Storyboard modes only) */}
+          {viewMode !== 'meta_cleaner' && (
+            <div className="flex flex-col">
+              {isEditingTitle ? (
+                <input
+                  type="text"
+                  value={tempTitle}
+                  onChange={(e) => setTempTitle(e.target.value)}
+                  onBlur={handleTitleSubmit}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleTitleSubmit();
+                    if (e.key === 'Escape') {
+                      setTempTitle(title);
+                      setIsEditingTitle(false);
+                    }
+                  }}
+                  autoFocus
+                  className="text-sm md:text-base font-bold text-white bg-[#141c2c] border border-purple-500 rounded-lg px-2.5 py-0.5 outline-none"
+                />
+              ) : (
+                <div
+                  onClick={() => {
                     setTempTitle(title);
-                    setIsEditingTitle(false);
-                  }
-                }}
-                autoFocus
-                className="text-sm md:text-base font-bold text-white bg-[#141c2c] border border-purple-500 rounded-lg px-2.5 py-0.5 outline-none"
-              />
-            ) : (
-              <div
-                onClick={() => {
-                  setTempTitle(title);
-                  setIsEditingTitle(true);
-                }}
-                className="group flex items-center gap-2 cursor-pointer"
-                title="Klik untuk mengganti nama naskah"
-              >
-                <h1 className="text-white font-bold text-sm md:text-base tracking-tight group-hover:text-purple-300 transition-colors line-clamp-1 max-w-[240px] sm:max-w-xs md:max-w-sm">
-                  {title}
-                </h1>
-                <Pencil className="w-3 h-3 text-slate-500 group-hover:text-purple-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+                    setIsEditingTitle(true);
+                  }}
+                  className="group flex items-center gap-2 cursor-pointer"
+                  title="Klik untuk mengganti nama naskah"
+                >
+                  <h1 className="text-white font-bold text-sm md:text-base tracking-tight group-hover:text-purple-300 transition-colors line-clamp-1 max-w-[240px] sm:max-w-xs md:max-w-sm">
+                    {title}
+                  </h1>
+                  <Pencil className="w-3 h-3 text-slate-500 group-hover:text-purple-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+                </div>
+              )}
+              <div className="flex items-center gap-2 mt-0.5">
+                <span className="text-[9px] font-bold text-purple-400 bg-purple-950/80 border border-purple-800/40 px-1.5 py-0.2 rounded uppercase tracking-wider">
+                  {categoryBadge}
+                </span>
+                <span className="text-[10px] text-slate-400">
+                  • {scenes.length} Adegan
+                </span>
               </div>
-            )}
-            <div className="flex items-center gap-2 mt-0.5">
-              <span className="text-[9px] font-bold text-purple-400 bg-purple-950/80 border border-purple-800/40 px-1.5 py-0.2 rounded uppercase tracking-wider">
-                {categoryBadge}
-              </span>
-              <span className="text-[10px] text-slate-400">
-                • {scenes.length} Adegan
-              </span>
             </div>
-          </div>
+          )}
         </div>
 
         {/* Center: Creator Workflow Switcher (Cards / Table / Rate Card) */}
@@ -228,6 +244,19 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* Right: Tools & Primary Actions */}
+        {viewMode === 'meta_cleaner' ? (
+          onLogout && (
+            <div className="hidden xl:flex items-center justify-end shrink-0">
+              <button
+                onClick={onLogout}
+                className="p-2 rounded-xl bg-[#121927] hover:bg-red-950/40 text-slate-400 hover:text-red-300 border border-[#222e47] hover:border-red-800/40 transition-all active:scale-95"
+                title="Keluar & Kunci Studio"
+              >
+                <Lock className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )
+        ) : (
         <div className="flex items-center flex-wrap gap-2 justify-end">
           
           {/* Duration Counter */}
@@ -371,6 +400,7 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           )}
         </div>
+        )}
       </div>
     </header>
   );

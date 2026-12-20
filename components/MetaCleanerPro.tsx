@@ -2,25 +2,30 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createFile } from 'mp4box';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   Activity,
   AlertTriangle,
+  ArrowRight,
   Bug,
+  Camera,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
+  Columns2,
   Copy,
   Download,
   Eye,
   FileSearch,
-  Filter,
+  FileVideo,
   Layers,
   RefreshCw,
   Share2,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
   Terminal,
   Trash2,
   UploadCloud,
@@ -576,6 +581,7 @@ export const MetaCleanerPro: React.FC = () => {
   // Single collapsed Forensic Audit & Log drawer (collapsed by default for clean UX)
   const [showAuditDrawer, setShowAuditDrawer] = useState(false);
   const [auditTab, setAuditTab] = useState<'triggers' | 'av' | 'diag' | 'heatmap' | 'logs'>('av');
+  const [stageViewMode, setStageViewMode] = useState<'split' | 'after' | 'before'>('split');
   const [diagTarget, setDiagTarget] = useState<'before' | 'after'>('after');
   const [showRawProbeJson, setShowRawProbeJson] = useState(false);
   const [copiedDiag, setCopiedDiag] = useState(false);
@@ -2305,42 +2311,260 @@ export const MetaCleanerPro: React.FC = () => {
     }
   };
 
+  const shouldReduceMotion = useReducedMotion();
   const beforeHumanReport = beforeProbe ? analyzeVideoHumanization(beforeProbe) : null;
   const afterHumanReport = afterProbe ? analyzeVideoHumanization(afterProbe) : null;
   const activeAuditProbe = diagTarget === 'after' && afterProbe ? afterProbe : beforeProbe || afterProbe;
   const activeHumanReport = afterHumanReport || beforeHumanReport;
   const outBytes = processedBlob?.size ?? cloudProgress?.outputSizeBytes ?? 0;
 
-  return (
-    <div className="bg-slate-950 text-slate-100 rounded-2xl border border-slate-800/90 overflow-hidden shadow-xl">
-      {/* HEADER */}
-      <div className="bg-slate-900/70 border-b border-slate-800 px-5 sm:px-6 py-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 shrink-0 bg-emerald-500/15 border border-emerald-500/25 rounded-xl flex items-center justify-center text-emerald-400">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <h2 className="font-semibold text-base sm:text-lg leading-tight tracking-tight text-white">
-                MetaCleaner
-              </h2>
-              <p className="text-xs text-slate-400 leading-snug mt-0.5">
-                Bersihkan jejak metadata, rapikan audio, dan pertahankan tampilan video yang natural.
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 text-xs text-slate-400 shrink-0 tabular-nums">
-            <span>Upload aman</span>
-            <span aria-hidden="true" className="text-slate-600">·</span>
-            <span>Hapus otomatis 5 menit</span>
-          </div>
-        </div>
+  const beforeTriggerCount = beforeProbe?.ffprobeDiagnostic?.aiTriggerChecklist.length ?? 0;
+  const afterTriggerCount = afterProbe?.ffprobeDiagnostic?.aiTriggerChecklist.length ?? 0;
+
+  const beforeMarkerSummary = beforeProbe
+    ? beforeTriggerCount > 0
+      ? `${beforeTriggerCount} pemicu AI terdeteksi`
+      : beforeState.badgeClean
+        ? 'Bebas jejak AI'
+        : beforeState.riskText
+    : beforeState.seiCount > 0
+      ? `${beforeState.seiCount} unit SEI terdeteksi`
+      : isProbingBefore
+        ? 'Memindai metadata...'
+        : beforeState.riskText;
+
+  const afterMarkerSummary = afterProbe
+    ? afterProbe.cleanliness.overallClean
+      ? 'Bersih total · 0 pemicu AI'
+      : `${afterTriggerCount} indikator perlu dicek`
+    : isProbingAfter
+      ? 'Memverifikasi hasil...'
+      : isProcessing
+        ? 'Sedang membersihkan...'
+        : 'Menunggu proses';
+
+  const CAMERA_OPTIONS = [
+    { id: 'samsung', label: 'Samsung S24', hint: 'Warm natural' },
+    { id: 'apple', label: 'iPhone 15 Pro', hint: 'Clean crisp' },
+    { id: 'xiaomi', label: 'Xiaomi 14', hint: 'Leica natural' },
+    { id: 'neutral', label: 'Netral', hint: 'Warna asli' },
+  ] as const;
+
+  const motionTransition = shouldReduceMotion
+    ? { duration: 0 }
+    : { duration: 0.2, ease: [0.16, 1, 0.3, 1] as const };
+
+  const hasActiveWorkspace = Boolean(
+    currentFile || afterProbe || processedBlob || (lastJobId && !isServerCleanedUp)
+  );
+  const activeFileName = currentFile?.name || restoredFileName || 'Video Sesi Terakhir';
+  const hasOutputReady = Boolean(processedBlob || (serverDownloadUrl && lastJobId && !isServerCleanedUp));
+
+  const renderBeforeSummaryList = (horizontal = false) => (
+    <dl
+      className={
+        horizontal
+          ? 'grid grid-cols-2 sm:grid-cols-4 gap-3.5 sm:gap-4 px-4 sm:px-5 py-3.5 sm:py-4 border-t border-white/[0.06] text-xs'
+          : 'divide-y divide-white/[0.06] px-4 sm:px-5 py-1.5 sm:py-2 text-xs'
+      }
+    >
+      <div className={horizontal ? 'space-y-1 min-w-0' : 'py-2.5 flex items-center justify-between gap-3 sm:gap-4'}>
+        <dt className="text-slate-400 shrink-0">Jejak AI &amp; Metadata</dt>
+        <dd
+          className={`font-medium truncate ${horizontal ? '' : 'text-right'} ${
+            beforeProbe
+              ? beforeTriggerCount === 0
+                ? 'text-emerald-400'
+                : 'text-rose-400'
+              : beforeState.badgeClean
+                ? 'text-emerald-400'
+                : 'text-amber-300'
+          }`}
+        >
+          {beforeMarkerSummary}
+        </dd>
       </div>
 
-      <div className="p-4 sm:p-6 flex flex-col gap-5">
-        {/* UNIFIED UPLOAD & CONTROLS SURFACE (SINGLE ELEVATION) */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
-          {/* DROPZONE */}
+      <div className={horizontal ? 'space-y-1 min-w-0' : 'py-2.5 flex items-center justify-between gap-3 sm:gap-4'}>
+        <dt className="text-slate-400 shrink-0">Visual &amp; Gerakan</dt>
+        <dd className={`text-slate-200 font-mono tabular-nums truncate ${horizontal ? '' : 'text-right'}`}>
+          {beforeProbe
+            ? `${beforeProbe.audioVisualForensics.visual.width}×${beforeProbe.audioVisualForensics.visual.height} · ${beforeProbe.audioVisualForensics.visual.fps} fps`
+            : 'Menunggu detail'}
+        </dd>
+      </div>
+
+      <div className={horizontal ? 'space-y-1 min-w-0' : 'py-2.5 flex items-center justify-between gap-3 sm:gap-4'}>
+        <dt className="text-slate-400 shrink-0">Audio &amp; Vokal</dt>
+        <dd className={`truncate ${horizontal ? '' : 'text-right'}`}>
+          {beforeProbe ? (
+            beforeProbe.audioVisualForensics.audio.hasAudio ? (
+              <span
+                className={
+                  beforeProbe.audioVisualForensics.audio.audioClean
+                    ? 'text-emerald-400 font-medium'
+                    : 'text-amber-300 font-medium'
+                }
+              >
+                {beforeProbe.audioVisualForensics.audio.overallRmsDb} dB ·{' '}
+                {beforeProbe.audioVisualForensics.audio.audioClean ? 'Seimbang' : 'Perlu perbaikan'}
+              </span>
+            ) : (
+              <span className="text-slate-400">Tanpa audio</span>
+            )
+          ) : (
+            <span className="text-slate-400">Menunggu detail</span>
+          )}
+        </dd>
+      </div>
+
+      <div className={horizontal ? 'space-y-1 min-w-0' : 'py-2.5 flex items-center justify-between gap-3 sm:gap-4'}>
+        <dt className="text-slate-400 shrink-0">Ukuran &amp; Format</dt>
+        <dd className={`text-slate-200 font-mono tabular-nums truncate ${horizontal ? '' : 'text-right'}`}>
+          {currentFile
+            ? `${(currentFile.size / (1024 * 1024)).toFixed(2)} MB · ${beforeProbe ? beforeProbe.format.majorBrand.toUpperCase() : 'MP4'}`
+            : beforeProbe
+              ? `${(beforeProbe.fileSizeBytes / (1024 * 1024)).toFixed(2)} MB · ${beforeProbe.format.majorBrand.toUpperCase()}`
+              : '-'}
+        </dd>
+      </div>
+    </dl>
+  );
+
+  const renderAfterSummaryList = (horizontal = false) => (
+    <dl
+      className={
+        horizontal
+          ? 'grid grid-cols-2 sm:grid-cols-4 gap-3.5 sm:gap-4 px-4 sm:px-5 py-3.5 sm:py-4 border-t border-white/[0.06] text-xs'
+          : 'divide-y divide-white/[0.06] px-4 sm:px-5 py-1.5 sm:py-2 text-xs'
+      }
+    >
+      <div className={horizontal ? 'space-y-1 min-w-0' : 'py-2.5 flex items-center justify-between gap-3 sm:gap-4'}>
+        <dt className="text-slate-400 shrink-0">Jejak AI &amp; Metadata</dt>
+        <dd
+          className={`font-medium truncate ${horizontal ? '' : 'text-right'} ${
+            afterProbe
+              ? afterProbe.cleanliness.overallClean
+                ? 'text-emerald-400'
+                : 'text-amber-300'
+              : 'text-slate-400'
+          }`}
+        >
+          {afterMarkerSummary}
+        </dd>
+      </div>
+
+      <div className={horizontal ? 'space-y-1 min-w-0' : 'py-2.5 flex items-center justify-between gap-3 sm:gap-4'}>
+        <dt className="text-slate-400 shrink-0">Visual &amp; Gerakan</dt>
+        <dd className={`text-slate-200 font-mono tabular-nums truncate ${horizontal ? '' : 'text-right'}`}>
+          {afterProbe
+            ? `${afterProbe.audioVisualForensics.visual.width}×${afterProbe.audioVisualForensics.visual.height} · ${afterProbe.audioVisualForensics.visual.fps} fps`
+            : 'Menunggu hasil'}
+        </dd>
+      </div>
+
+      <div className={horizontal ? 'space-y-1 min-w-0' : 'py-2.5 flex items-center justify-between gap-3 sm:gap-4'}>
+        <dt className="text-slate-400 shrink-0">Audio &amp; Vokal</dt>
+        <dd className={`truncate ${horizontal ? '' : 'text-right'}`}>
+          {afterProbe ? (
+            afterProbe.audioVisualForensics.audio.hasAudio ? (
+              <span
+                className={
+                  afterProbe.audioVisualForensics.audio.audioClean
+                    ? 'text-emerald-400 font-medium'
+                    : 'text-amber-300 font-medium'
+                }
+              >
+                {afterProbe.audioVisualForensics.audio.overallRmsDb} dB ·{' '}
+                {afterProbe.audioVisualForensics.audio.audioClean ? 'Jernih & natural' : 'Perlu cek'}
+              </span>
+            ) : (
+              <span className="text-slate-400">Tanpa audio</span>
+            )
+          ) : (
+            <span className="text-slate-400">Menunggu hasil</span>
+          )}
+        </dd>
+      </div>
+
+      <div className={horizontal ? 'space-y-1 min-w-0' : 'py-2.5 flex items-center justify-between gap-3 sm:gap-4'}>
+        <dt className="text-slate-400 shrink-0">Ukuran &amp; Format</dt>
+        <dd className={`text-slate-200 font-mono tabular-nums truncate ${horizontal ? '' : 'text-right'}`}>
+          {outBytes > 0
+            ? `${(outBytes / (1024 * 1024)).toFixed(2)} MB · ${afterProbe ? afterProbe.format.majorBrand.toUpperCase() : 'MP4'}`
+            : 'Menunggu hasil'}
+        </dd>
+      </div>
+    </dl>
+  );
+
+  const selectedCameraLabel = CAMERA_OPTIONS.find((c) => c.id === cameraProfile)?.label ?? 'Samsung S24';
+
+  return (
+    <div className="space-y-4 sm:space-y-6 text-slate-100">
+      {/* Unconditional hidden file input so switching videos always works */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="video/*"
+        className="hidden"
+        onChange={(e) => handleFileSelected(e.target.files?.[0])}
+      />
+
+      {/* TOP STUDIO HEADER BAR */}
+      <header className="flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 pb-0.5">
+        <div className="flex items-start gap-3 min-w-0">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
+            <ShieldCheck className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-base sm:text-xl font-semibold tracking-tight text-white">
+              MetaCleaner Studio
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-400 leading-relaxed mt-0.5">
+              Bersihkan metadata AI, haluskan transisi gerak, dan jernihkan vokal agar video terasa alami.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-2.5 shrink-0">
+          <span className="text-xs text-slate-400 tabular-nums hidden sm:inline">
+            Proses terenkripsi · Hapus otomatis 5 menit
+          </span>
+          {hasActiveWorkspace && (
+            <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="min-h-[42px] sm:min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#0c1220] hover:bg-[#131b2e] border border-white/[0.08] text-xs font-medium text-slate-200 flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+              >
+                <UploadCloud className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span>Ganti Video</span>
+              </button>
+              <button
+                type="button"
+                disabled={isSweepingDormant}
+                onClick={() => void sweepDormantServerNow()}
+                title="Bersihkan sisa file sementara di server"
+                className="min-h-[42px] sm:min-h-[36px] px-3 py-1.5 rounded-xl bg-[#0c1220] sm:bg-transparent border border-white/[0.06] sm:border-transparent text-xs font-medium text-slate-300 sm:text-slate-400 hover:text-slate-200 hover:bg-white/[0.04] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 transition-colors duration-150 whitespace-nowrap shrink-0"
+              >
+                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                <span>{isSweepingDormant ? 'Membersihkan...' : 'Bersihkan Server'}</span>
+              </button>
+            </div>
+          )}
+        </div>
+      </header>
+
+      {/* STATE 1: CLEAN CENTERED STUDIO HERO DROPZONE (NO FILE LOADED YET) */}
+      {!hasActiveWorkspace ? (
+        <motion.section
+          key="empty-studio-stage"
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={motionTransition}
+          className="max-w-4xl mx-auto pt-1 sm:pt-2 pb-4 space-y-4 sm:space-y-5"
+        >
           <div
             role="button"
             tabIndex={0}
@@ -2362,327 +2586,434 @@ export const MetaCleanerPro: React.FC = () => {
               setIsDragging(false);
               if (e.dataTransfer.files?.[0]) handleFileSelected(e.dataTransfer.files[0]);
             }}
-            className={`lg:col-span-7 p-6 sm:p-8 text-center cursor-pointer transition-colors duration-150 flex flex-col items-center justify-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500 ${
+            className={`relative overflow-hidden rounded-2xl border border-dashed transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
               isDragging
-                ? 'bg-emerald-950/25 border-b lg:border-b-0 lg:border-r border-emerald-500/40'
-                : 'hover:bg-slate-800/35 border-b lg:border-b-0 lg:border-r border-slate-800'
+                ? 'bg-emerald-950/25 border-emerald-400/65 scale-[0.996]'
+                : 'bg-[#0c1220] border-slate-700/75 hover:border-emerald-400/45 hover:bg-[#0e1526]'
             }`}
           >
+            {/* Subtle Studio Grid Backdrop */}
             <div
-              className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-colors duration-150 ${
-                isDragging
-                  ? 'bg-emerald-500/20 text-emerald-300'
-                  : 'bg-slate-800 text-emerald-400'
-              }`}
-            >
-              <UploadCloud className="w-6 h-6" />
-            </div>
-
-            <div className="space-y-1 max-w-md min-w-0">
-              <p className="text-sm font-semibold text-slate-100 break-all sm:break-words">
-                {currentFile ? currentFile.name : 'Pilih atau tarik video ke sini'}
-              </p>
-              <p className="text-xs text-slate-400 tabular-nums">
-                <span>MP4, MOV, WebM, MKV</span>
-                {currentFile && (
-                  <>
-                    <span aria-hidden="true" className="mx-1.5 text-slate-600">·</span>
-                    <span>{(currentFile.size / (1024 * 1024)).toFixed(2)} MB</span>
-                  </>
-                )}
-                <span aria-hidden="true" className="mx-1.5 text-slate-600">·</span>
-                <span className="text-emerald-400 font-medium">{fileStatus.text}</span>
-              </p>
-            </div>
-
-            {currentFile && uploadStatus === 'uploading' && (
-              <div
-                className="w-full max-w-sm pt-2 space-y-1.5 text-left"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="flex justify-between text-xs text-slate-300 tabular-nums">
-                  <span>
-                    Mengunggah ({uploadChunkInfo?.current ?? 1}/{uploadChunkInfo?.total ?? 1})
-                  </span>
-                  <span className="font-semibold text-emerald-400">{uploadPercent}%</span>
-                </div>
-                <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-emerald-500 transition-all duration-150"
-                    style={{ width: `${uploadPercent}%` }}
-                  />
-                </div>
-                <div className="text-[11px] text-slate-400 flex justify-between gap-2 tabular-nums">
-                  <span>
-                    {(uploadedBytes / (1024 * 1024)).toFixed(2)} / {(currentFile.size / (1024 * 1024)).toFixed(2)} MB
-                  </span>
-                  {uploadError && <span className="text-amber-300">{uploadError}</span>}
-                </div>
-              </div>
-            )}
-
-            {currentFile && uploadStatus === 'error' && (
-              <button
-                type="button"
-                onClick={async (e) => {
-                  e.stopPropagation();
-                  try {
-                    const upId = await uploadVideoToServer(currentFile, serverUploadId || undefined);
-                    setFileStatus({ text: 'Siap Diproses', color: 'emerald' });
-                    void runExternalProbe({ uploadId: upId, filename: currentFile.name }, 'before');
-                  } catch {}
-                }}
-                className="min-h-[40px] px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs flex items-center gap-1.5 cursor-pointer transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-              >
-                <WifiOff className="w-3.5 h-3.5 shrink-0" />
-                <span>Lanjutkan Upload</span>
-              </button>
-            )}
-
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="video/*"
-              className="hidden"
-              onChange={(e) => handleFileSelected(e.target.files?.[0])}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-[radial-gradient(#ffffff0d_1px,transparent_1px)] [background-size:22px_22px] opacity-60"
             />
-          </div>
 
-          {/* CONTROLS */}
-          <div className="lg:col-span-5 p-5 sm:p-6 flex flex-col justify-between gap-5">
-            <div className="space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3">
-                <label htmlFor="mc-camera-profile" className="text-xs font-medium text-slate-300 shrink-0">
-                  Profil Kamera
-                </label>
-                <select
-                  id="mc-camera-profile"
-                  value={cameraProfile}
-                  onChange={(e) => setCameraProfile(e.target.value as any)}
-                  className="min-h-[40px] sm:max-w-[220px] w-full bg-slate-950 border border-slate-700/80 text-slate-100 text-xs font-medium rounded-lg px-3 py-2 outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 focus-visible:border-emerald-500 cursor-pointer transition-colors duration-150"
-                >
-                  <option value="samsung">Samsung Galaxy S24 Ultra</option>
-                  <option value="apple">Apple iPhone 15 Pro</option>
-                  <option value="xiaomi">Xiaomi 14 Ultra</option>
-                  <option value="neutral">Netral</option>
-                </select>
+            <div className="relative px-4 py-8 sm:px-12 sm:py-16 flex flex-col items-center text-center gap-4 sm:gap-5">
+              <div
+                className={`w-14 h-14 sm:w-16 sm:h-16 rounded-2xl border flex items-center justify-center transition-colors duration-200 ${
+                  isDragging
+                    ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-300'
+                    : 'bg-[#141c2e] border-white/[0.08] text-emerald-400'
+                }`}
+              >
+                <UploadCloud className="w-7 h-7 sm:w-8 sm:h-8" />
               </div>
 
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3">
-                <span className="text-xs font-medium text-slate-300 shrink-0">Resolusi Output</span>
-                <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 bg-slate-950 p-1 rounded-lg">
-                  <button
-                    type="button"
-                    onClick={() => setUpscale1080p(true)}
-                    className={`min-h-[34px] px-3 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
-                      upscale1080p
-                        ? 'bg-emerald-500/20 text-emerald-300'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    1080p Full-HD
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setUpscale1080p(false)}
-                    className={`min-h-[34px] px-3 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
-                      !upscale1080p
-                        ? 'bg-emerald-500/20 text-emerald-300'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    Resolusi Asli
-                  </button>
-                </div>
+              <div className="space-y-1.5 sm:space-y-2 max-w-lg">
+                <h2 className="text-base sm:text-xl font-semibold text-white tracking-tight">
+                  Pilih atau tarik video ke area studio
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
+                  Mendukung MP4, MOV, WebM, dan MKV. Video langsung dipindai otomatis untuk mendeteksi metadata, tekstur, dan profil audio.
+                </p>
               </div>
 
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3">
-                <span className="text-xs font-medium text-slate-300 shrink-0">Intensitas Proses</span>
-                <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 bg-slate-950 p-1 rounded-lg">
-                  <button
-                    type="button"
-                    onClick={() => setSynthidScrambleMode('aggressive')}
-                    className={`min-h-[34px] px-3 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
-                      synthidScrambleMode === 'aggressive'
-                        ? 'bg-emerald-500/20 text-emerald-300'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                    title="Penyesuaian menyeluruh untuk video umum"
-                  >
-                    Maksimal
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSynthidScrambleMode('balanced')}
-                    className={`min-h-[34px] px-3 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
-                      synthidScrambleMode === 'balanced'
-                        ? 'bg-amber-500/20 text-amber-200'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                    title="Lebih halus agar teks label kemasan kecil tetap tajam"
-                  >
-                    Tajam Label
-                  </button>
-                </div>
+              <div className="w-full sm:w-auto flex flex-wrap items-center justify-center gap-3 pt-1">
+                <span className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[48px] sm:min-h-[44px] px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-sm font-semibold text-white transition-all duration-150 shadow-lg shadow-emerald-950/50 whitespace-nowrap">
+                  <UploadCloud className="w-4 h-4 shrink-0" />
+                  <span>Pilih File Video</span>
+                </span>
               </div>
-
-              <p className="pt-3 border-t border-slate-800/80 text-xs text-slate-400 leading-relaxed">
-                Otomatis aktif: tekstur alami, warna kulit netral, volume audio seimbang, dan penghapusan metadata tersembunyi.
-              </p>
             </div>
 
-            <button
-              type="button"
-              onClick={() => executeAutoSanitization()}
-              disabled={!currentFile || isProcessing || uploadStatus === 'uploading'}
-              className={
-                !currentFile || isProcessing || uploadStatus === 'uploading'
-                  ? 'w-full min-h-[44px] py-2.5 px-5 bg-slate-800 text-slate-500 font-semibold text-sm rounded-xl flex items-center justify-center gap-2 cursor-not-allowed whitespace-nowrap'
-                  : 'w-full min-h-[44px] py-2.5 px-5 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm rounded-xl transition-colors duration-150 flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900'
-              }
+            {/* Bottom inline capabilities strip */}
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="relative border-t border-white/[0.07] bg-[#090d16]/85 px-4 py-3.5 sm:px-6 sm:py-4 grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-6 text-xs text-slate-400"
             >
-              {isProcessing ? (
-                <>
-                  <Activity className="w-4 h-4 animate-spin shrink-0" />
-                  <span className="truncate">{progressText}</span>
-                </>
-              ) : uploadStatus === 'uploading' ? (
-                <>
-                  <UploadCloud className="w-4 h-4 shrink-0" />
-                  <span className="tabular-nums">Mengunggah ({uploadPercent}%)...</span>
-                </>
-              ) : (
-                <>
-                  <ShieldCheck className="w-4 h-4 shrink-0" />
-                  <span>Bersihkan Video</span>
-                </>
-              )}
-            </button>
+              <div className="flex items-center gap-2.5">
+                <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>Hapus jejak SEI, C2PA &amp; atom encoder</span>
+              </div>
+              <div className="flex items-center gap-2.5">
+                <Camera className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>Naturalisasi warna &amp; dinamika frame</span>
+              </div>
+              <div className="flex items-center gap-2.5">
+                <Volume2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>Jernihkan spektrum audio &amp; vokal</span>
+              </div>
+            </div>
           </div>
-        </div>
 
-        {/* LIVE PROCESSING PROGRESS */}
-        {(isProcessing || cloudProgress) && cloudProgress && (
+          {/* Lightweight Quick Preset Strip before upload */}
+          <div className="bg-[#0c1220] border border-white/[0.07] rounded-2xl p-4 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+            <div className="flex items-center justify-between gap-2 text-xs text-slate-300 shrink-0">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span className="font-medium">Profil Kamera Awal</span>
+              </div>
+              <span className="text-[11px] text-slate-500 sm:hidden">{upscale1080p ? '1080p HD' : 'Asli'}</span>
+            </div>
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-1.5 w-full sm:w-auto">
+              {CAMERA_OPTIONS.map((cam) => {
+                const active = cameraProfile === cam.id;
+                return (
+                  <button
+                    key={cam.id}
+                    type="button"
+                    onClick={() => setCameraProfile(cam.id)}
+                    className={`min-h-[42px] sm:min-h-[34px] px-3 py-1.5 rounded-xl sm:rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 flex items-center justify-center ${
+                      active
+                        ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'
+                        : 'bg-[#090d16] text-slate-400 hover:text-slate-200 border border-white/[0.06]'
+                    }`}
+                  >
+                    {cam.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </motion.section>
+      ) : (
+        /* STATE 2: ACTIVE POST-PRODUCTION STUDIO (8-COL THEATER + 4-COL STICKY INSPECTOR) */
+        <motion.div
+          key="active-studio-workspace"
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={motionTransition}
+          className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start"
+        >
+          {/* LEFT MAIN THEATER (8 COLS) */}
           <div
-            className={`bg-slate-900 border rounded-2xl p-4 sm:p-5 space-y-3 ${
-              networkWarning ? 'border-amber-500/40' : 'border-slate-800'
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDragging(false);
+              if (e.dataTransfer.files?.[0]) handleFileSelected(e.dataTransfer.files[0]);
+            }}
+            className={`lg:col-span-8 bg-[#0c1220] border rounded-2xl overflow-hidden min-w-0 transition-colors duration-150 ${
+              isDragging ? 'border-emerald-400/60' : 'border-white/[0.08]'
             }`}
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2 min-w-0">
-                {cloudProgress.stage === 'failed' ? (
-                  <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
-                ) : cloudProgress.stage === 'completed' ? (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                ) : (
-                  <Activity className="w-4 h-4 text-emerald-400 animate-spin shrink-0" />
-                )}
-                <span className="font-semibold text-slate-100">{cloudProgress.message}</span>
-              </div>
-              <div className="flex items-center gap-3 text-xs text-slate-400 tabular-nums shrink-0">
-                {cloudProgress.totalFrames > 0 && (
-                  <span className="font-mono">
-                    {cloudProgress.frame}/{cloudProgress.totalFrames} frame · {cloudProgress.speed || '0x'}
-                  </span>
-                )}
-                <span
-                  className={`font-semibold font-mono ${
-                    cloudProgress.stage === 'failed'
-                      ? 'text-rose-400'
-                      : cloudProgress.stage === 'completed'
-                        ? 'text-emerald-400'
-                        : 'text-emerald-300'
-                  }`}
-                >
-                  {displayedPercent}%
-                </span>
-              </div>
-            </div>
-
-            <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-              <div
-                className={`h-full transition-all duration-150 ${
-                  cloudProgress.stage === 'failed'
-                    ? 'bg-rose-500'
-                    : cloudProgress.stage === 'completed'
-                      ? 'bg-emerald-500'
-                      : 'bg-emerald-400'
-                }`}
-                style={{ width: `${Math.min(100, Math.max(0, displayedPercent))}%` }}
-              />
-            </div>
-
-            {networkWarning && (
-              <div className="flex items-center gap-1.5 text-xs text-amber-300">
-                <WifiOff className="w-3.5 h-3.5 shrink-0" />
-                <span>{networkWarning}</span>
-              </div>
-            )}
-
-            {cloudProgress.stage === 'failed' && currentFile && (
-              <button
-                type="button"
-                onClick={() => executeAutoSanitization()}
-                className="min-h-[38px] px-4 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors duration-150 whitespace-nowrap shrink-0"
-              >
-                <RefreshCw className="w-3.5 h-3.5 shrink-0" />
-                <span>Coba Lagi</span>
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* REAL-TIME DEEP-SCAN PROGRESS */}
-        {deepScanActive && (
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2 min-w-0">
-                <FileSearch className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span className="font-semibold text-slate-100">Memindai metadata dan audio-visual</span>
-                <span aria-hidden="true" className="text-slate-600">·</span>
-                <span className="text-slate-400">
-                  {deepScanTarget === 'before' ? 'Input asli' : 'Output bersih'}
-                </span>
-              </div>
-              <span className="font-mono font-semibold text-emerald-400 tabular-nums shrink-0">
-                {deepScanPercent}%
-              </span>
-            </div>
-
-            <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-emerald-400 rounded-full transition-all duration-150"
-                style={{ width: `${Math.min(100, Math.max(0, deepScanPercent))}%` }}
-              />
-            </div>
-
-            <p className="text-xs text-slate-400 leading-relaxed">{deepScanStage}</p>
-          </div>
-        )}
-
-        {/* BEFORE VS AFTER COMPARISON (SINGLE-ELEVATION HAIRLINE LAYOUT) */}
-        {(currentFile || afterProbe || processedBlob || (lastJobId && !isServerCleanedUp)) && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
-            {/* BEFORE */}
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col gap-4 min-w-0">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
-                <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
-                  <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
-                  <span>Sebelum</span>
-                  <span aria-hidden="true" className="text-slate-600 font-normal">·</span>
-                  <span className="text-xs font-normal text-slate-400">Input Asli</span>
+            {/* Stage Toolbar */}
+            <div className="p-3.5 sm:px-5 sm:py-3.5 border-b border-white/[0.07] flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#090d16]/70">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <div className="w-8 h-8 rounded-lg bg-[#141c2e] border border-white/[0.06] flex items-center justify-center text-emerald-400 shrink-0">
+                  <FileVideo className="w-4 h-4" />
                 </div>
-                <div className="flex items-center gap-2 text-xs tabular-nums">
-                  {beforeHumanReport && (
-                    <>
-                      <span className="text-slate-300 font-medium">
-                        Organik {beforeHumanReport.humanizationScore}%
-                      </span>
-                      <span aria-hidden="true" className="text-slate-600">·</span>
-                    </>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs sm:text-sm font-semibold text-white truncate">
+                    {activeFileName}
+                  </p>
+                  <p className="text-[11px] text-slate-400 tabular-nums truncate">
+                    {currentFile ? `${(currentFile.size / (1024 * 1024)).toFixed(2)} MB` : 'Sesi dipulihkan'}
+                    <span aria-hidden="true" className="mx-1.5 text-slate-600">·</span>
+                    <span
+                      className={
+                        fileStatus.color === 'emerald'
+                          ? 'text-emerald-400 font-medium'
+                          : fileStatus.color === 'rose'
+                            ? 'text-rose-400 font-medium'
+                            : 'text-amber-300 font-medium'
+                      }
+                    >
+                      {fileStatus.text}
+                    </span>
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto shrink-0">
+                {currentFile && uploadStatus === 'error' && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const upId = await uploadVideoToServer(currentFile, serverUploadId || undefined);
+                        setFileStatus({ text: 'Siap Diproses', color: 'emerald' });
+                        void runExternalProbe({ uploadId: upId, filename: currentFile.name }, 'before');
+                      } catch {}
+                    }}
+                    className="w-full sm:w-auto min-h-[40px] sm:min-h-[32px] px-3 py-1 rounded-xl sm:rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <WifiOff className="w-3.5 h-3.5 shrink-0" />
+                    <span>Lanjutkan Upload</span>
+                  </button>
+                )}
+
+                {/* Theater View Switcher */}
+                <div
+                  role="tablist"
+                  aria-label="Mode tampilan video"
+                  className="grid grid-cols-3 sm:inline-flex items-center gap-1 bg-[#070a12] p-1 rounded-xl border border-white/[0.06] w-full sm:w-auto"
+                >
+                  {(
+                    [
+                      { id: 'split', label: 'Berdampingan', mobileLabel: 'Banding', icon: Columns2 },
+                      { id: 'before', label: 'Input', mobileLabel: 'Input' },
+                      { id: 'after', label: 'Output', mobileLabel: 'Output' },
+                    ] as const
+                  ).map((mode) => {
+                    const active = stageViewMode === mode.id;
+                    return (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => setStageViewMode(mode.id)}
+                        className={`min-h-[38px] sm:min-h-[30px] px-2.5 py-1 rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 ${
+                          active
+                            ? 'bg-[#141c2e] text-emerald-300'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {'icon' in mode && <mode.icon className="w-3.5 h-3.5 shrink-0" />}
+                        <span className="sm:hidden">{mode.mobileLabel}</span>
+                        <span className="hidden sm:inline">{mode.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Integrated Upload / Processing / Deep-Scan Progress Ribbon */}
+            <AnimatePresence initial={false}>
+              {(uploadStatus === 'uploading' || (isProcessing && cloudProgress) || cloudProgress?.stage === 'failed' || deepScanActive) && (
+                <motion.div
+                  key="stage-progress-ribbon"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={motionTransition}
+                  className="px-4 sm:px-5 py-3 border-b border-white/[0.07] bg-[#090d16]/50 space-y-2.5"
+                >
+                  {currentFile && uploadStatus === 'uploading' && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
+                        <span className="text-slate-200 font-medium truncate">
+                          Mengunggah bagian {uploadChunkInfo?.current ?? 1}/{uploadChunkInfo?.total ?? 1}
+                          <span aria-hidden="true" className="mx-1.5 text-slate-600">·</span>
+                          <span className="text-slate-400 font-mono">
+                            {(uploadedBytes / (1024 * 1024)).toFixed(1)}/{(currentFile.size / (1024 * 1024)).toFixed(1)} MB
+                          </span>
+                        </span>
+                        <span className="font-mono font-semibold text-emerald-400 shrink-0">{uploadPercent}%</span>
+                      </div>
+                      <div className="w-full h-1.5 bg-slate-800/90 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-emerald-500 rounded-full transition-all duration-150"
+                          style={{ width: `${uploadPercent}%` }}
+                        />
+                      </div>
+                      {uploadError && <p className="text-xs text-amber-300">{uploadError}</p>}
+                    </div>
                   )}
+
+                  {(isProcessing || cloudProgress?.stage === 'failed') && cloudProgress && (
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {cloudProgress.stage === 'failed' ? (
+                            <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                          ) : (
+                            <Activity className="w-3.5 h-3.5 text-emerald-400 animate-spin shrink-0" />
+                          )}
+                          <span className="font-medium text-slate-100 truncate">{cloudProgress.message}</span>
+                        </div>
+                        <div className="flex items-center gap-2 font-mono tabular-nums shrink-0">
+                          {cloudProgress.totalFrames > 0 && (
+                            <span className="text-slate-400 hidden sm:inline">
+                              {cloudProgress.frame}/{cloudProgress.totalFrames} frame · {cloudProgress.speed || '0x'}
+                            </span>
+                          )}
+                          <span
+                            className={`font-semibold ${
+                              cloudProgress.stage === 'failed' ? 'text-rose-400' : 'text-emerald-400'
+                            }`}
+                          >
+                            {displayedPercent}%
+                          </span>
+                        </div>
+                      </div>
+                      <div className="w-full h-1.5 bg-slate-800/90 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-150 ${
+                            cloudProgress.stage === 'failed' ? 'bg-rose-500' : 'bg-emerald-400'
+                          }`}
+                          style={{ width: `${Math.min(100, Math.max(0, displayedPercent))}%` }}
+                        />
+                      </div>
+                      {networkWarning && (
+                        <div className="flex items-center gap-1.5 text-xs text-amber-300">
+                          <WifiOff className="w-3.5 h-3.5 shrink-0" />
+                          <span>{networkWarning}</span>
+                        </div>
+                      )}
+                      {cloudProgress.stage === 'failed' && currentFile && (
+                        <button
+                          type="button"
+                          onClick={() => executeAutoSanitization()}
+                          className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                          <span>Coba Lagi</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {deepScanActive && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <FileSearch className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                          <span className="text-slate-200 font-medium truncate">
+                            {deepScanStage || `Memeriksa ${deepScanTarget === 'before' ? 'input asli' : 'output bersih'}...`}
+                          </span>
+                        </div>
+                        <span className="font-mono font-semibold text-emerald-400 tabular-nums shrink-0">
+                          {deepScanPercent}%
+                        </span>
+                      </div>
+                      <div className="w-full h-1 bg-slate-800/90 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-emerald-400 rounded-full transition-all duration-150"
+                          style={{ width: `${Math.min(100, Math.max(0, deepScanPercent))}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Video Theater Grid */}
+            {stageViewMode === 'split' ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-white/[0.07]">
+                {/* BEFORE COLUMN */}
+                <div className="flex flex-col min-w-0">
+                  <div className="px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06]">
+                    <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-white">
+                      <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0" />
+                      <span>Input Asli</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-xs tabular-nums">
+                      {beforeHumanReport && (
+                        <>
+                          <span className="text-slate-300 font-mono">
+                            {beforeHumanReport.humanizationScore}%
+                          </span>
+                          <span aria-hidden="true" className="text-slate-600">·</span>
+                        </>
+                      )}
+                      <span
+                        className={`font-semibold ${
+                          beforeState.badgeClean === null
+                            ? 'text-slate-400'
+                            : beforeState.badgeClean
+                              ? 'text-emerald-400'
+                              : 'text-rose-400'
+                        }`}
+                      >
+                        {isProbingBefore ? 'Memindai...' : beforeState.badgeText}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="bg-black h-52 sm:h-72 flex items-center justify-center overflow-hidden">
+                    {previewUrlBefore ? (
+                      <video
+                        src={previewUrlBefore}
+                        controls
+                        playsInline
+                        className="w-full h-full object-contain"
+                      />
+                    ) : (
+                      <span className="text-xs text-slate-500">Pratinjau video input</span>
+                    )}
+                  </div>
+
+                  {renderBeforeSummaryList(false)}
+                </div>
+
+                {/* AFTER COLUMN */}
+                <div className="flex flex-col min-w-0">
+                  <div className="px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06]">
+                    <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-white">
+                      <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <span>Output Bersih</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-xs tabular-nums">
+                      {afterHumanReport && (
+                        <>
+                          <span className="text-emerald-300 font-mono font-medium">
+                            {beforeHumanReport ? `${beforeHumanReport.humanizationScore}% → ` : ''}
+                            {afterHumanReport.humanizationScore}%
+                          </span>
+                          <span aria-hidden="true" className="text-slate-600">·</span>
+                        </>
+                      )}
+                      <span
+                        className={`font-semibold ${
+                          afterState.badgeClean === null
+                            ? 'text-slate-400'
+                            : afterState.badgeClean
+                              ? 'text-emerald-400'
+                              : 'text-rose-400'
+                        }`}
+                      >
+                        {isProbingAfter ? 'Memverifikasi...' : afterState.badgeText}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div
+                    className={`bg-black flex items-center justify-center overflow-hidden ${
+                      hasOutputReady || isProcessing ? 'h-52 sm:h-72' : 'h-32 md:h-72'
+                    }`}
+                  >
+                    {previewUrlAfter && (!isServerCleanedUp || previewUrlAfter.startsWith('blob:')) ? (
+                      <video
+                        src={previewUrlAfter}
+                        controls
+                        playsInline
+                        className="w-full h-full object-contain"
+                      />
+                    ) : (
+                      <div className="px-5 text-center space-y-1">
+                        <p className="text-xs sm:text-sm font-medium text-slate-300">
+                          {isProcessing ? 'Sedang merender video bersih...' : 'Hasil belum diproses'}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          <span className="lg:hidden">Atur preset di bawah atau tekan Bersihkan Video.</span>
+                          <span className="hidden lg:inline">Tekan Bersihkan Video di panel kanan untuk memulai.</span>
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className={!hasOutputReady && !isProcessing ? 'hidden md:block' : ''}>
+                    {renderAfterSummaryList(false)}
+                  </div>
+                </div>
+              </div>
+            ) : stageViewMode === 'before' ? (
+              <div className="flex flex-col min-w-0">
+                <div className="px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06]">
+                  <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-white">
+                    <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span>Fokus Pratinjau · Input Asli</span>
+                  </div>
                   <span
-                    className={`font-semibold ${
+                    className={`text-xs font-semibold tabular-nums ${
                       beforeState.badgeClean === null
                         ? 'text-slate-400'
                         : beforeState.badgeClean
@@ -2690,235 +3021,33 @@ export const MetaCleanerPro: React.FC = () => {
                           : 'text-rose-400'
                     }`}
                   >
+                    {beforeHumanReport ? `${beforeHumanReport.humanizationScore}% · ` : ''}
                     {isProbingBefore ? 'Memindai...' : beforeState.badgeText}
                   </span>
                 </div>
-              </div>
-
-              <div className="divide-y divide-slate-800/80 text-xs flex-1 min-w-0">
-                {/* Summary */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pb-3">
-                  <div className="space-y-0.5 min-w-0">
-                    <div className="text-[11px] text-slate-400">SEI, C2PA, UUID</div>
-                    <div
-                      className={`font-mono tabular-nums font-semibold break-words ${
-                        beforeState.seiClean && beforeState.c2paClean && beforeState.uuidClean
-                          ? 'text-emerald-400'
-                          : 'text-rose-400'
-                      }`}
-                    >
-                      {beforeProbe
-                        ? `${beforeProbe.seiReport.totalSeiUnits} SEI · ${beforeProbe.jumbfManifests.length} C2PA · ${beforeProbe.uuidClaims.length} UUID`
-                        : `${beforeState.seiCount} SEI`}
-                    </div>
-                  </div>
-                  <div className="space-y-0.5 min-w-0">
-                    <div className="text-[11px] text-slate-400">Kontainer &amp; Encoder</div>
-                    <div className="text-slate-200 font-mono text-[11px] break-words">
-                      {beforeProbe
-                        ? `${beforeProbe.format.majorBrand} (${beforeProbe.format.compatibleBrands}) · ${beforeState.encoder}`
-                        : beforeState.encoder}
-                    </div>
-                  </div>
-                </div>
-
-                {beforeProbe ? (
-                  <>
-                    {/* Visual */}
-                    <div className="py-3 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-medium text-slate-200">Visual &amp; Kontainer</span>
-                        <span
-                          className={`text-xs font-medium ${
-                            beforeProbe.audioVisualForensics.visual.visualClean
-                              ? 'text-emerald-400'
-                              : 'text-amber-300'
-                          }`}
-                        >
-                          {beforeProbe.audioVisualForensics.visual.visualClean ? 'Natural' : 'Terdeteksi Sinyal'}
-                        </span>
-                      </div>
-                      <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11px]">
-                        <div className="flex justify-between gap-2 min-w-0">
-                          <dt className="text-slate-400 truncate">Res / FPS</dt>
-                          <dd className="font-mono tabular-nums text-slate-200 shrink-0">
-                            {beforeProbe.audioVisualForensics.visual.width}x{beforeProbe.audioVisualForensics.visual.height} @ {beforeProbe.audioVisualForensics.visual.fps}
-                          </dd>
-                        </div>
-                        <div className="flex justify-between gap-2 min-w-0">
-                          <dt className="text-slate-400 truncate">Codec / B-Frame</dt>
-                          <dd className="font-mono tabular-nums text-slate-200 shrink-0">
-                            {beforeProbe.videoStream?.codecName ?? '-'} · bf={beforeProbe.videoStream?.hasBFrames ?? 0}
-                          </dd>
-                        </div>
-                        <div className="flex justify-between gap-2 min-w-0">
-                          <dt className="text-slate-400 truncate">Tekstur Statis Δ</dt>
-                          <dd className="font-mono tabular-nums text-slate-200 shrink-0">
-                            {beforeProbe.audioVisualForensics.visual.staticPatchTemporalDiff}
-                          </dd>
-                        </div>
-                        <div className="flex justify-between gap-2 min-w-0">
-                          <dt className="text-slate-400 truncate">Entropi Y / U</dt>
-                          <dd className="font-mono tabular-nums text-slate-200 shrink-0">
-                            {beforeProbe.audioVisualForensics.visual.lumaEntropyAvg} / {beforeProbe.audioVisualForensics.visual.chromaUEntropyAvg}
-                          </dd>
-                        </div>
-                        <div className="flex justify-between gap-2 min-w-0">
-                          <dt className="text-slate-400 truncate">Duplikat Frame</dt>
-                          <dd className="font-mono tabular-nums text-slate-200 shrink-0">
-                            {(beforeProbe.audioVisualForensics.visual.nearDuplicateFrameRatio * 100).toFixed(1)}%
-                          </dd>
-                        </div>
-                        <div className="flex justify-between gap-2 min-w-0">
-                          <dt className="text-slate-400 truncate">Bitrate / Durasi</dt>
-                          <dd className="font-mono tabular-nums text-slate-200 shrink-0">
-                            {(beforeProbe.format.bitRate / 1_000_000).toFixed(2)} Mbps · {beforeProbe.format.durationSec.toFixed(1)}s
-                          </dd>
-                        </div>
-                        <div className="flex justify-between gap-2 min-w-0">
-                          <dt className="text-slate-400 truncate">Tombstone Free</dt>
-                          <dd className="font-mono tabular-nums text-slate-200 shrink-0">
-                            {beforeProbe.audioVisualForensics.visual.moovFreeBoxCount} ({beforeProbe.audioVisualForensics.visual.moovFreeBoxBytes}B)
-                          </dd>
-                        </div>
-                        <div className="flex justify-between gap-2 min-w-0">
-                          <dt className="text-slate-400 truncate">Ruang Warna</dt>
-                          <dd className="font-mono text-slate-200 truncate">
-                            {beforeProbe.audioVisualForensics.visual.colorSpace}
-                          </dd>
-                        </div>
-                      </dl>
-                      {beforeProbe.audioVisualForensics.visual.visualAiFlags.length > 0 && (
-                        <p className="text-[11px] text-amber-300 leading-relaxed pt-1">
-                          Temuan visual: {beforeProbe.audioVisualForensics.visual.visualAiFlags.join(' · ')}
-                        </p>
-                      )}
-                      {(beforeProbe.jumbfManifests.length > 0 || beforeProbe.uuidClaims.length > 0 || beforeProbe.seiReport.totalSeiUnits > 0) && (
-                        <p className="text-[11px] text-slate-400 leading-relaxed pt-1">
-                          MetaCleaner menghapus metadata, C2PA, dan sidik jari encoder. Elemen visual yang sudah tercetak pada gambar tidak ikut diubah.
-                        </p>
-                      )}
-                    </div>
-
-                    {/* Audio */}
-                    <div className="py-3 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-medium text-slate-200">Audio &amp; Spektrum</span>
-                        <span
-                          className={`text-xs font-medium ${
-                            beforeProbe.audioVisualForensics.audio.audioClean
-                              ? 'text-emerald-400'
-                              : 'text-amber-300'
-                          }`}
-                        >
-                          {beforeProbe.audioVisualForensics.audio.hasAudio
-                            ? beforeProbe.audioVisualForensics.audio.audioClean
-                              ? 'Natural'
-                              : 'Perlu Perbaikan'
-                            : 'Tanpa Audio'}
-                        </span>
-                      </div>
-                      {beforeProbe.audioVisualForensics.audio.hasAudio ? (
-                        <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11px]">
-                          <div className="flex justify-between gap-2 min-w-0">
-                            <dt className="text-slate-400 truncate">RMS / Low &lt;4k</dt>
-                            <dd className="font-mono tabular-nums text-slate-200 shrink-0">
-                              {beforeProbe.audioVisualForensics.audio.overallRmsDb} / {beforeProbe.audioVisualForensics.audio.lowBandRmsDb} dB
-                            </dd>
-                          </div>
-                          <div className="flex justify-between gap-2 min-w-0">
-                            <dt className="text-slate-400 truncate">Noise Floor</dt>
-                            <dd className="font-mono tabular-nums text-slate-200 shrink-0">
-                              {beforeProbe.audioVisualForensics.audio.noiseFloorDb} dB
-                            </dd>
-                          </div>
-                          <div className="flex justify-between gap-2 min-w-0">
-                            <dt className="text-slate-400 truncate">Band &gt;14 kHz</dt>
-                            <dd className="font-mono tabular-nums text-slate-200 shrink-0">
-                              {beforeProbe.audioVisualForensics.audio.highBand14kDb} dB
-                            </dd>
-                          </div>
-                          <div className="flex justify-between gap-2 min-w-0">
-                            <dt className="text-slate-400 truncate">Band &gt;17 kHz</dt>
-                            <dd className="font-mono tabular-nums text-slate-200 shrink-0">
-                              {beforeProbe.audioVisualForensics.audio.highBand17kDb} dB
-                            </dd>
-                          </div>
-                          <div className="flex justify-between gap-2 min-w-0">
-                            <dt className="text-slate-400 truncate">M/S Gap</dt>
-                            <dd className="font-mono tabular-nums text-slate-200 shrink-0">
-                              {beforeProbe.audioVisualForensics.audio.stereoSideGapDb} dB ({beforeProbe.audioVisualForensics.audio.channels}ch)
-                            </dd>
-                          </div>
-                          <div className="flex justify-between gap-2 min-w-0">
-                            <dt className="text-slate-400 truncate">Hening Digital</dt>
-                            <dd className="font-mono tabular-nums text-slate-200 shrink-0">
-                              {beforeProbe.audioVisualForensics.audio.digitalSilenceCount} seg ({beforeProbe.audioVisualForensics.audio.digitalSilenceSec}s)
-                            </dd>
-                          </div>
-                        </dl>
-                      ) : (
-                        <p className="text-xs text-slate-400">Tidak ada stream audio.</p>
-                      )}
-                      {beforeProbe.audioVisualForensics.audio.audioAiFlags.length > 0 && (
-                        <p className="text-[11px] text-rose-300 leading-relaxed pt-1">
-                          Temuan audio: {beforeProbe.audioVisualForensics.audio.audioAiFlags.join(' · ')}
-                        </p>
-                      )}
-                    </div>
-                  </>
-                ) : (
-                  <div className="py-5 text-xs text-slate-400">
-                    {isProbingBefore
-                      ? 'Sedang menganalisis metadata dan spektrum audio...'
-                      : 'Menunggu hasil pemindaian input dari server.'}
-                  </div>
-                )}
-
-                {/* Verdict */}
-                <div className="pt-3 space-y-0.5">
-                  <div className="text-[11px] text-slate-400">Ringkasan Input</div>
-                  <div
-                    className={`text-xs font-medium leading-relaxed break-words ${
-                      beforeState.riskClean ? 'text-emerald-400' : 'text-rose-400'
-                    }`}
-                  >
-                    {beforeState.riskText}
-                  </div>
-                </div>
-              </div>
-
-              {previewUrlBefore && (
-                <video
-                  src={previewUrlBefore}
-                  controls
-                  playsInline
-                  className="w-full max-h-52 rounded-xl bg-black object-contain"
-                />
-              )}
-            </div>
-
-            {/* AFTER */}
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col gap-4 min-w-0">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
-                <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
-                  <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>Sesudah</span>
-                  <span aria-hidden="true" className="text-slate-600 font-normal">·</span>
-                  <span className="text-xs font-normal text-slate-400">Output Bersih</span>
-                </div>
-                <div className="flex items-center gap-2 text-xs tabular-nums">
-                  {afterHumanReport && (
-                    <>
-                      <span className="text-emerald-300 font-medium">
-                        {beforeHumanReport ? `${beforeHumanReport.humanizationScore}% → ` : ''}
-                        {afterHumanReport.humanizationScore}%
-                      </span>
-                      <span aria-hidden="true" className="text-slate-600">·</span>
-                    </>
+                <div className="bg-black h-60 sm:h-[380px] flex items-center justify-center overflow-hidden">
+                  {previewUrlBefore ? (
+                    <video
+                      src={previewUrlBefore}
+                      controls
+                      playsInline
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <span className="text-xs text-slate-500">Pratinjau video input</span>
                   )}
+                </div>
+                {renderBeforeSummaryList(true)}
+              </div>
+            ) : (
+              <div className="flex flex-col min-w-0">
+                <div className="px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06]">
+                  <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-white">
+                    <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>Fokus Pratinjau · Output Bersih</span>
+                  </div>
                   <span
-                    className={`font-semibold ${
+                    className={`text-xs font-semibold tabular-nums ${
                       afterState.badgeClean === null
                         ? 'text-slate-400'
                         : afterState.badgeClean
@@ -2926,453 +3055,440 @@ export const MetaCleanerPro: React.FC = () => {
                           : 'text-rose-400'
                     }`}
                   >
+                    {afterHumanReport
+                      ? `${beforeHumanReport ? `${beforeHumanReport.humanizationScore}% → ` : ''}${afterHumanReport.humanizationScore}% · `
+                      : ''}
                     {isProbingAfter ? 'Memverifikasi...' : afterState.badgeText}
                   </span>
                 </div>
+                <div className="bg-black h-60 sm:h-[380px] flex items-center justify-center overflow-hidden">
+                  {previewUrlAfter && (!isServerCleanedUp || previewUrlAfter.startsWith('blob:')) ? (
+                    <video
+                      src={previewUrlAfter}
+                      controls
+                      playsInline
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <div className="px-6 text-center space-y-1.5">
+                      <p className="text-xs sm:text-sm font-medium text-slate-300">
+                        {isProcessing ? 'Sedang merender video bersih...' : 'Hasil belum diproses'}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        <span className="lg:hidden">Tekan Bersihkan Video di bar bawah untuk memulai.</span>
+                        <span className="hidden lg:inline">Tekan Bersihkan Video di panel kanan untuk memulai.</span>
+                      </p>
+                    </div>
+                  )}
+                </div>
+                {renderAfterSummaryList(true)}
               </div>
+            )}
+          </div>
 
-              <div className="divide-y divide-slate-800/80 text-xs flex-1 min-w-0">
-                {/* Summary */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pb-3">
-                  <div className="space-y-0.5 min-w-0">
-                    <div className="text-[11px] text-slate-400">SEI, C2PA, UUID</div>
-                    <div
-                      className={`font-mono tabular-nums font-semibold break-words ${
-                        afterState.seiClean && afterState.c2paClean && afterState.uuidClean
-                          ? 'text-emerald-400'
-                          : 'text-slate-300'
+          {/* RIGHT STICKY INSPECTOR DOCK (4 COLS) */}
+          <aside className="lg:col-span-4 lg:sticky lg:top-4 bg-[#0c1220] border border-white/[0.08] rounded-2xl p-4 sm:p-6 space-y-4 sm:space-y-5">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/[0.07]">
+              <div className="flex items-center gap-2 text-sm font-semibold text-white">
+                <SlidersHorizontal className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>Inspektor Output</span>
+              </div>
+              {afterHumanReport && (
+                <span className="text-xs font-mono font-medium text-emerald-400 tabular-nums">
+                  {afterHumanReport.humanizationScore}% organik
+                </span>
+              )}
+            </div>
+
+            {/* Camera Profile */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-slate-300 flex items-center gap-1.5">
+                  <Camera className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <span>Gaya Kamera</span>
+                </span>
+                <span className="text-slate-500">Sensor &amp; warna</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {CAMERA_OPTIONS.map((cam) => {
+                  const active = cameraProfile === cam.id;
+                  return (
+                    <button
+                      key={cam.id}
+                      type="button"
+                      onClick={() => setCameraProfile(cam.id)}
+                      className={`text-left min-h-[54px] px-3 py-2.5 rounded-xl border transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
+                        active
+                          ? 'bg-emerald-500/12 border-emerald-500/45 text-white'
+                          : 'bg-[#090d16] border-white/[0.06] text-slate-300 hover:border-white/15 hover:bg-[#141c2e]'
                       }`}
                     >
-                      {afterProbe
-                        ? `${afterProbe.seiReport.totalSeiUnits} SEI · ${afterProbe.jumbfManifests.length} C2PA · ${afterProbe.uuidClaims.length} UUID`
-                        : afterState.sei}
-                    </div>
-                  </div>
-                  <div className="space-y-0.5 min-w-0">
-                    <div className="text-[11px] text-slate-400">Profil &amp; Brand MP4</div>
-                    <div className="text-slate-200 font-mono text-[11px] break-words">
-                      {afterProbe
-                        ? `${afterProbe.format.majorBrand} (${afterProbe.format.compatibleBrands}) · ${afterState.encoder}`
-                        : afterState.encoder}
-                    </div>
-                  </div>
-                </div>
+                      <div className="text-xs font-semibold truncate">{cam.label}</div>
+                      <div className={`text-[11px] truncate mt-0.5 ${active ? 'text-emerald-300/90' : 'text-slate-500'}`}>
+                        {cam.hint}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-                {afterProbe ? (
+            {/* Output Resolution */}
+            <div className="space-y-2">
+              <span className="block text-xs font-medium text-slate-300">Resolusi Video</span>
+              <div className="grid grid-cols-2 gap-1.5 bg-[#090d16] p-1 rounded-xl border border-white/[0.06]">
+                <button
+                  type="button"
+                  onClick={() => setUpscale1080p(true)}
+                  className={`min-h-[42px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
+                    upscale1080p ? 'bg-[#141c2e] text-emerald-300' : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  1080p Full HD
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUpscale1080p(false)}
+                  className={`min-h-[42px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
+                    !upscale1080p ? 'bg-[#141c2e] text-emerald-300' : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Sesuai Asli
+                </button>
+              </div>
+            </div>
+
+            {/* Cleaning Mode */}
+            <div className="space-y-2">
+              <span className="block text-xs font-medium text-slate-300">Mode Pembersihan</span>
+              <div className="grid grid-cols-2 gap-1.5 bg-[#090d16] p-1 rounded-xl border border-white/[0.06]">
+                <button
+                  type="button"
+                  onClick={() => setSynthidScrambleMode('aggressive')}
+                  className={`min-h-[42px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
+                    synthidScrambleMode === 'aggressive'
+                      ? 'bg-[#141c2e] text-emerald-300'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Menyeluruh
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSynthidScrambleMode('balanced')}
+                  className={`min-h-[42px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
+                    synthidScrambleMode === 'balanced'
+                      ? 'bg-[#141c2e] text-amber-200'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Tajam Label
+                </button>
+              </div>
+              <p className="text-xs text-slate-400 leading-relaxed pt-0.5">
+                {synthidScrambleMode === 'aggressive'
+                  ? 'Direkomendasikan agar tekstur, gerak, dan audio terasa alami.'
+                  : 'Lebih halus pada detail kecil supaya tulisan di kemasan tetap tajam.'}
+              </p>
+            </div>
+
+            {/* Primary CTA & Delivery Actions */}
+            <div className="pt-4 border-t border-white/[0.07] space-y-3">
+              <button
+                type="button"
+                onClick={() => executeAutoSanitization()}
+                disabled={!currentFile || isProcessing || uploadStatus === 'uploading'}
+                className={
+                  !currentFile || isProcessing || uploadStatus === 'uploading'
+                    ? 'w-full min-h-[48px] sm:min-h-[44px] py-2.5 px-5 bg-slate-800/90 text-slate-500 font-semibold text-sm rounded-xl flex items-center justify-center gap-2 cursor-not-allowed whitespace-nowrap'
+                    : 'w-full min-h-[48px] sm:min-h-[44px] py-2.5 px-5 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-semibold text-sm rounded-xl transition-all duration-150 flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shadow-lg shadow-emerald-950/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0c1220]'
+                }
+              >
+                {isProcessing ? (
                   <>
-                    {/* Visual */}
-                    <div className="py-3 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-medium text-slate-200">Visual &amp; Kontainer Output</span>
-                        <span
-                          className={`text-xs font-medium ${
-                            afterProbe.audioVisualForensics.visual.visualClean
-                              ? 'text-emerald-400'
-                              : 'text-amber-300'
-                          }`}
-                        >
-                          {afterProbe.audioVisualForensics.visual.visualClean ? 'Lolos' : 'Perlu Cek'}
-                        </span>
-                      </div>
-                      <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11px]">
-                        <div className="flex justify-between gap-2 min-w-0">
-                          <dt className="text-slate-400 truncate">Res / FPS</dt>
-                          <dd className="font-mono tabular-nums text-slate-200 shrink-0">
-                            {afterProbe.audioVisualForensics.visual.width}x{afterProbe.audioVisualForensics.visual.height} @ {afterProbe.audioVisualForensics.visual.fps}
-                          </dd>
-                        </div>
-                        <div className="flex justify-between gap-2 min-w-0">
-                          <dt className="text-slate-400 truncate">Codec / B-Frame</dt>
-                          <dd className="font-mono tabular-nums text-slate-200 shrink-0">
-                            {afterProbe.videoStream?.codecName ?? '-'} · bf={afterProbe.videoStream?.hasBFrames ?? 0}
-                          </dd>
-                        </div>
-                        <div className="flex justify-between gap-2 min-w-0">
-                          <dt className="text-slate-400 truncate">Tekstur Statis Δ</dt>
-                          <dd className="font-mono tabular-nums text-emerald-300 shrink-0">
-                            {afterProbe.audioVisualForensics.visual.staticPatchTemporalDiff}
-                          </dd>
-                        </div>
-                        <div className="flex justify-between gap-2 min-w-0">
-                          <dt className="text-slate-400 truncate">Entropi Y / U</dt>
-                          <dd className="font-mono tabular-nums text-slate-200 shrink-0">
-                            {afterProbe.audioVisualForensics.visual.lumaEntropyAvg} / {afterProbe.audioVisualForensics.visual.chromaUEntropyAvg}
-                          </dd>
-                        </div>
-                        <div className="flex justify-between gap-2 min-w-0">
-                          <dt className="text-slate-400 truncate">Duplikat Frame</dt>
-                          <dd className="font-mono tabular-nums text-slate-200 shrink-0">
-                            {(afterProbe.audioVisualForensics.visual.nearDuplicateFrameRatio * 100).toFixed(1)}%
-                          </dd>
-                        </div>
-                        <div className="flex justify-between gap-2 min-w-0">
-                          <dt className="text-slate-400 truncate">Bitrate / Durasi</dt>
-                          <dd className="font-mono tabular-nums text-slate-200 shrink-0">
-                            {(afterProbe.format.bitRate / 1_000_000).toFixed(2)} Mbps · {afterProbe.format.durationSec.toFixed(1)}s
-                          </dd>
-                        </div>
-                        <div className="flex justify-between gap-2 min-w-0">
-                          <dt className="text-slate-400 truncate">Tombstone Free</dt>
-                          <dd className="font-mono tabular-nums text-emerald-300 shrink-0">
-                            {afterProbe.audioVisualForensics.visual.moovFreeBoxCount} ({afterProbe.audioVisualForensics.visual.moovFreeBoxBytes}B)
-                          </dd>
-                        </div>
-                        <div className="flex justify-between gap-2 min-w-0">
-                          <dt className="text-slate-400 truncate">Warna / Mulai</dt>
-                          <dd className="font-mono tabular-nums text-slate-200 truncate">
-                            {afterProbe.audioVisualForensics.visual.colorSpace} · {afterProbe.audioVisualForensics.visual.startTimeSec}s
-                          </dd>
-                        </div>
-                      </dl>
-                      <p className="text-[11px] font-mono text-slate-400 break-words pt-1">
-                        Atom: {afterProbe.boxTreeSummary.map((b) => `${b.type}(${(b.size / 1024).toFixed(b.size > 102400 ? 0 : 1)}KB)`).join(' → ')}
-                      </p>
-                      {afterProbe.audioVisualForensics.visual.visualAiFlags.length > 0 && (
-                        <p className="text-[11px] text-amber-300 leading-relaxed pt-1">
-                          Temuan visual: {afterProbe.audioVisualForensics.visual.visualAiFlags.join(' · ')}
-                        </p>
-                      )}
-                    </div>
-
-                    {/* Audio */}
-                    <div className="py-3 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-medium text-slate-200">Audio &amp; Spektrum Output</span>
-                        <span
-                          className={`text-xs font-medium ${
-                            afterProbe.audioVisualForensics.audio.audioClean
-                              ? 'text-emerald-400'
-                              : 'text-rose-400'
-                          }`}
-                        >
-                          {afterProbe.audioVisualForensics.audio.hasAudio
-                            ? afterProbe.audioVisualForensics.audio.audioClean
-                              ? 'Lolos'
-                              : 'Perlu Cek'
-                            : 'Tanpa Audio'}
-                        </span>
-                      </div>
-                      {afterProbe.audioVisualForensics.audio.hasAudio ? (
-                        <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11px]">
-                          <div className="flex justify-between gap-2 min-w-0">
-                            <dt className="text-slate-400 truncate">RMS / Low &lt;4k</dt>
-                            <dd className="font-mono tabular-nums text-slate-200 shrink-0">
-                              {afterProbe.audioVisualForensics.audio.overallRmsDb} / {afterProbe.audioVisualForensics.audio.lowBandRmsDb} dB
-                            </dd>
-                          </div>
-                          <div className="flex justify-between gap-2 min-w-0">
-                            <dt className="text-slate-400 truncate">Noise Floor</dt>
-                            <dd className="font-mono tabular-nums text-emerald-300 shrink-0">
-                              {afterProbe.audioVisualForensics.audio.noiseFloorDb} dB
-                            </dd>
-                          </div>
-                          <div className="flex justify-between gap-2 min-w-0">
-                            <dt className="text-slate-400 truncate">Band &gt;14 kHz</dt>
-                            <dd className="font-mono tabular-nums text-emerald-300 shrink-0">
-                              {afterProbe.audioVisualForensics.audio.highBand14kDb} dB
-                            </dd>
-                          </div>
-                          <div className="flex justify-between gap-2 min-w-0">
-                            <dt className="text-slate-400 truncate">Band &gt;17 kHz</dt>
-                            <dd className="font-mono tabular-nums text-emerald-300 shrink-0">
-                              {afterProbe.audioVisualForensics.audio.highBand17kDb} dB
-                            </dd>
-                          </div>
-                          <div className="flex justify-between gap-2 min-w-0">
-                            <dt className="text-slate-400 truncate">M/S Gap</dt>
-                            <dd className="font-mono tabular-nums text-slate-200 shrink-0">
-                              {afterProbe.audioVisualForensics.audio.stereoSideGapDb} dB ({afterProbe.audioVisualForensics.audio.channels}ch)
-                            </dd>
-                          </div>
-                          <div className="flex justify-between gap-2 min-w-0">
-                            <dt className="text-slate-400 truncate">Hening Digital</dt>
-                            <dd className="font-mono tabular-nums text-slate-200 shrink-0">
-                              {afterProbe.audioVisualForensics.audio.digitalSilenceCount} seg ({afterProbe.audioVisualForensics.audio.digitalSilenceSec}s)
-                            </dd>
-                          </div>
-                        </dl>
-                      ) : (
-                        <p className="text-xs text-slate-400">Tidak ada stream audio.</p>
-                      )}
-                      {afterProbe.audioVisualForensics.audio.audioAiFlags.length > 0 && (
-                        <p className="text-[11px] text-rose-300 leading-relaxed pt-1">
-                          Temuan audio: {afterProbe.audioVisualForensics.audio.audioAiFlags.join(' · ')}
-                        </p>
-                      )}
-                    </div>
+                    <Activity className="w-4 h-4 animate-spin shrink-0" />
+                    <span className="truncate">{progressText}</span>
+                  </>
+                ) : uploadStatus === 'uploading' ? (
+                  <>
+                    <UploadCloud className="w-4 h-4 shrink-0" />
+                    <span className="tabular-nums">Mengunggah ({uploadPercent}%)...</span>
+                  </>
+                ) : hasOutputReady ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 shrink-0" />
+                    <span>Proses Ulang</span>
                   </>
                 ) : (
-                  <div className="py-5 text-xs text-slate-400">
-                    {isProbingAfter
-                      ? 'Memverifikasi bitstream dan spektrum audio output...'
-                      : 'Menunggu hasil pemrosesan dan verifikasi output.'}
-                  </div>
+                  <>
+                    <ShieldCheck className="w-4 h-4 shrink-0" />
+                    <span>Bersihkan Video</span>
+                    <ArrowRight className="w-4 h-4 shrink-0" />
+                  </>
                 )}
+              </button>
 
-                {/* Verdict & re-probe */}
-                <div className="pt-3 space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-slate-400">Ukuran &amp; Hasil Akhir</span>
-                    {((lastJobId && !isServerCleanedUp) || processedBlob) && (
+              {hasOutputReady && (
+                <div className="space-y-2.5 pt-1">
+                  {serverDownloadUrl && lastJobId && !isServerCleanedUp ? (
+                    <a
+                      href={serverDownloadUrl}
+                      download={getOutputFileName()}
+                      className="w-full min-h-[46px] sm:min-h-[44px] py-2.5 px-4 bg-[#141c2e] hover:bg-[#1a243b] border border-emerald-500/35 text-emerald-300 font-semibold text-sm rounded-xl transition-colors duration-150 flex items-center justify-center gap-2 whitespace-nowrap tabular-nums"
+                    >
+                      <Download className="w-4 h-4 shrink-0" />
+                      <span>
+                        Unduh MP4 ({outBytes > 0 ? `${(outBytes / (1024 * 1024)).toFixed(2)} MB` : 'Siap'})
+                      </span>
+                    </a>
+                  ) : (
+                    processedBlob && (
                       <button
                         type="button"
-                        disabled={isProbingAfter}
-                        onClick={() =>
-                          lastJobId && !isServerCleanedUp
-                            ? void runExternalProbe({ jobId: lastJobId, filename: getOutputFileName() }, 'after', { openAudit: true })
-                            : processedBlob && void runExternalProbe({ blob: processedBlob, filename: getOutputFileName() }, 'after', { openAudit: true })
-                        }
-                        className="text-[11px] font-medium text-emerald-400 hover:text-emerald-300 flex items-center gap-1 cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0"
+                        onClick={downloadFromMemoryBlob}
+                        className="w-full min-h-[46px] sm:min-h-[44px] py-2.5 px-4 bg-[#141c2e] hover:bg-[#1a243b] border border-emerald-500/35 text-emerald-300 font-semibold text-sm rounded-xl transition-colors duration-150 flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap tabular-nums"
                       >
-                        <RefreshCw className={`w-3 h-3 ${isProbingAfter ? 'animate-spin' : ''}`} />
-                        <span>Periksa Ulang</span>
+                        <Download className="w-4 h-4 shrink-0" />
+                        <span>Unduh MP4 ({(processedBlob.size / (1024 * 1024)).toFixed(2)} MB)</span>
                       </button>
-                    )}
-                  </div>
-                  <div
-                    className={`text-xs font-medium leading-relaxed tabular-nums break-words ${
-                      afterState.riskClean ? 'text-emerald-400' : 'text-slate-300'
-                    }`}
-                  >
-                    {outBytes > 0 && currentFile?.size
-                      ? `${(currentFile.size / (1024 * 1024)).toFixed(2)} MB → ${(outBytes / (1024 * 1024)).toFixed(2)} MB · ${
-                          afterProbe
-                            ? `Skor Risiko ${afterProbe.audioVisualForensics.aiRiskScore}/100 (${afterProbe.audioVisualForensics.aiVerdict})`
-                            : afterState.riskText
-                        }`
-                      : afterState.riskText}
-                  </div>
-                </div>
-              </div>
+                    )
+                  )}
 
-              {previewUrlAfter && (!isServerCleanedUp || previewUrlAfter.startsWith('blob:')) && (
-                <video
-                  src={previewUrlAfter}
-                  controls
-                  playsInline
-                  className="w-full max-h-52 rounded-xl bg-black object-contain"
-                />
+                  {processedBlob && (
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={downloadFromMemoryBlob}
+                        className="flex-1 min-h-[42px] sm:min-h-[36px] py-1.5 px-3 bg-[#090d16] hover:bg-[#141c2e] border border-white/[0.06] text-slate-300 font-medium text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-150 whitespace-nowrap"
+                      >
+                        <Download className="w-3.5 h-3.5 shrink-0" />
+                        <span>Simpan Salinan</span>
+                      </button>
+                      {supportsNativeShare && (
+                        <button
+                          type="button"
+                          onClick={shareCleanFileMobile}
+                          className="flex-1 min-h-[42px] sm:min-h-[36px] py-1.5 px-3 bg-[#090d16] hover:bg-[#141c2e] border border-white/[0.06] text-slate-300 font-medium text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-150 whitespace-nowrap"
+                        >
+                          <Share2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>Bagikan</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
               )}
 
               {(lastJobId || isServerCleanedUp) && (
-                <div className="pt-3 border-t border-slate-800/80 text-xs flex flex-wrap items-center justify-between gap-2 tabular-nums">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs tabular-nums">
                   {!isServerCleanedUp && autoCleanExpiresAt ? (
                     <>
                       <span className="flex items-center gap-1.5 text-amber-300">
                         <Clock className="w-3.5 h-3.5 shrink-0" />
-                        <span>Hapus otomatis dalam {formatCountdown(autoCleanRemainingSec)}</span>
+                        <span>Hapus dalam {formatCountdown(autoCleanRemainingSec)}</span>
                       </span>
                       <button
                         type="button"
                         disabled={isCleaningServerNow}
                         onClick={() => void cleanupServerFilesNow()}
-                        className="min-h-[32px] px-2.5 py-1 rounded-md text-rose-300 hover:bg-rose-500/15 font-medium text-xs flex items-center gap-1 cursor-pointer transition-colors duration-150 whitespace-nowrap shrink-0"
+                        className="min-h-[36px] sm:min-h-[30px] px-2.5 py-1 rounded-lg text-rose-300 hover:bg-rose-500/15 font-medium text-xs flex items-center gap-1 cursor-pointer transition-colors duration-150 whitespace-nowrap shrink-0"
                       >
                         <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                        <span>{isCleaningServerNow ? 'Menghapus...' : 'Hapus Sekarang'}</span>
+                        <span>{isCleaningServerNow ? 'Menghapus...' : 'Hapus'}</span>
                       </button>
                     </>
                   ) : (
                     <span className="flex items-center gap-1.5 text-emerald-400">
                       <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                      <span>File sementara di server sudah dibersihkan.</span>
+                      <span>File sementara di server dibersihkan.</span>
                     </span>
                   )}
                 </div>
               )}
-
-              <div className="space-y-2 pt-1">
-                {serverDownloadUrl && lastJobId && !isServerCleanedUp ? (
-                  <a
-                    href={serverDownloadUrl}
-                    download={getOutputFileName()}
-                    className="w-full min-h-[42px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm rounded-xl transition-colors duration-150 flex items-center justify-center gap-2 whitespace-nowrap tabular-nums"
-                  >
-                    <Download className="w-4 h-4 shrink-0" />
-                    <span>
-                      Unduh Video ({outBytes > 0 ? `${(outBytes / (1024 * 1024)).toFixed(2)} MB` : 'MP4'})
-                    </span>
-                  </a>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={!processedBlob}
-                    onClick={downloadFromMemoryBlob}
-                    className={
-                      processedBlob
-                        ? 'w-full min-h-[42px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm rounded-xl transition-colors duration-150 flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap tabular-nums'
-                        : 'w-full min-h-[42px] py-2.5 px-4 bg-slate-800 text-slate-500 font-semibold text-sm rounded-xl flex items-center justify-center gap-2 cursor-not-allowed whitespace-nowrap'
-                    }
-                  >
-                    <Download className="w-4 h-4 shrink-0" />
-                    <span>
-                      {processedBlob
-                        ? `Unduh Video (${(processedBlob.size / (1024 * 1024)).toFixed(2)} MB)`
-                        : 'Menunggu Hasil Proses'}
-                    </span>
-                  </button>
-                )}
-
-                {processedBlob && (
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={downloadFromMemoryBlob}
-                      className="flex-1 min-h-[38px] py-2 px-3 bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-xs rounded-lg flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-150 whitespace-nowrap"
-                    >
-                      <Download className="w-3.5 h-3.5 shrink-0" />
-                      <span>Simpan Salinan</span>
-                    </button>
-                    {supportsNativeShare && (
-                      <button
-                        type="button"
-                        onClick={shareCleanFileMobile}
-                        className="flex-1 min-h-[38px] py-2 px-3 bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-xs rounded-lg flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-150 whitespace-nowrap"
-                      >
-                        <Share2 className="w-3.5 h-3.5 shrink-0" />
-                        <span>Bagikan</span>
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
             </div>
-          </div>
-        )}
+          </aside>
+        </motion.div>
+      )}
 
-        {/* COLLAPSIBLE FORENSIC AUDIT & LOG DRAWER */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-          <div className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={() => setShowAuditDrawer((v) => !v)}
-              className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-semibold text-slate-200 hover:text-white cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 rounded-md"
-            >
-              {showAuditDrawer ? (
-                <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
-              ) : (
-                <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
-              )}
-              <span>Audit Forensik &amp; Log</span>
-              {activeAuditProbe && (
-                <span className="text-xs font-normal text-slate-400 tabular-nums">
-                  <span aria-hidden="true" className="mr-2 text-slate-600">·</span>
-                  {activeAuditProbe.cleanliness.overallClean
-                    ? `Risiko ${activeAuditProbe.audioVisualForensics.aiRiskScore}/100 · 0 SEI`
-                    : `Risiko ${activeAuditProbe.audioVisualForensics.aiRiskScore}/100 · ${activeAuditProbe.ffprobeDiagnostic?.aiTriggerChecklist.length ?? 0} temuan`}
-                </span>
-              )}
-            </button>
+      {/* COLLAPSIBLE FORENSIC AUDIT & LOG DRAWER */}
+      <div className="bg-[#0c1220] border border-white/[0.08] rounded-2xl overflow-hidden">
+        <div className="p-4 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => setShowAuditDrawer((v) => !v)}
+            className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-semibold text-slate-200 hover:text-white cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 rounded-md min-h-[36px] text-left"
+          >
+            {showAuditDrawer ? (
+              <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+            )}
+            <span>Detail Audit Forensik &amp; Log</span>
+            {activeAuditProbe && (
+              <span className="text-xs font-normal text-slate-400 tabular-nums">
+                <span aria-hidden="true" className="mr-1.5 text-slate-600">·</span>
+                {activeAuditProbe.cleanliness.overallClean
+                  ? `Risiko ${activeAuditProbe.audioVisualForensics.aiRiskScore}/100 · 0 SEI`
+                  : `Risiko ${activeAuditProbe.audioVisualForensics.aiRiskScore}/100 · ${activeAuditProbe.ffprobeDiagnostic?.aiTriggerChecklist.length ?? 0} temuan`}
+              </span>
+            )}
+          </button>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {currentFile && (
-                <button
-                  type="button"
-                  disabled={isProbingBefore || uploadStatus === 'uploading'}
-                  onClick={() =>
-                    runExternalProbe(
-                      serverUploadId && !isServerCleanedUp
-                        ? { uploadId: serverUploadId, filename: currentFile.name }
-                        : { blob: currentFile, filename: currentFile.name },
-                      'before',
-                      { openAudit: true }
-                    )
-                  }
-                  className="min-h-[34px] px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5 cursor-pointer disabled:opacity-40 transition-colors duration-150 whitespace-nowrap shrink-0"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isProbingBefore ? 'animate-spin' : ''}`} />
-                  <span>Periksa Input</span>
-                </button>
-              )}
-              {((lastJobId && !isServerCleanedUp) || processedBlob) && (
-                <button
-                  type="button"
-                  disabled={isProbingAfter}
-                  onClick={() =>
-                    lastJobId && !isServerCleanedUp
-                      ? void runExternalProbe({ jobId: lastJobId, filename: getOutputFileName() }, 'after', { openAudit: true })
-                      : processedBlob && void runExternalProbe({ blob: processedBlob, filename: getOutputFileName() }, 'after', { openAudit: true })
-                  }
-                  className="min-h-[34px] px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-xs font-medium text-emerald-300 flex items-center gap-1.5 cursor-pointer disabled:opacity-40 transition-colors duration-150 whitespace-nowrap shrink-0"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isProbingAfter ? 'animate-spin' : ''}`} />
-                  <span>Periksa Output</span>
-                </button>
-              )}
+          <div
+            className={`grid gap-2 w-full sm:w-auto sm:flex sm:flex-wrap sm:items-center ${
+              currentFile && ((lastJobId && !isServerCleanedUp) || processedBlob)
+                ? 'grid-cols-2'
+                : 'grid-cols-1'
+            }`}
+          >
+            {currentFile && (
+              <button
+                type="button"
+                disabled={isProbingBefore || uploadStatus === 'uploading'}
+                onClick={() =>
+                  runExternalProbe(
+                    serverUploadId && !isServerCleanedUp
+                      ? { uploadId: serverUploadId, filename: currentFile.name }
+                      : { blob: currentFile, filename: currentFile.name },
+                    'before',
+                    { openAudit: true }
+                  )
+                }
+                className="min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-xl bg-[#090d16] hover:bg-[#141c2e] border border-white/[0.06] text-xs font-medium text-slate-200 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 transition-colors duration-150 whitespace-nowrap shrink-0"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isProbingBefore ? 'animate-spin' : ''}`} />
+                <span>Periksa Input</span>
+              </button>
+            )}
+            {((lastJobId && !isServerCleanedUp) || processedBlob) && (
+              <button
+                type="button"
+                disabled={isProbingAfter}
+                onClick={() =>
+                  lastJobId && !isServerCleanedUp
+                    ? void runExternalProbe({ jobId: lastJobId, filename: getOutputFileName() }, 'after', { openAudit: true })
+                    : processedBlob && void runExternalProbe({ blob: processedBlob, filename: getOutputFileName() }, 'after', { openAudit: true })
+                }
+                className="min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/25 text-xs font-medium text-emerald-300 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 transition-colors duration-150 whitespace-nowrap shrink-0"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isProbingAfter ? 'animate-spin' : ''}`} />
+                <span>Periksa Output</span>
+              </button>
+            )}
+            {!hasActiveWorkspace && (
               <button
                 type="button"
                 disabled={isSweepingDormant}
                 onClick={() => void sweepDormantServerNow()}
-                className="min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 hover:bg-slate-800 flex items-center gap-1.5 cursor-pointer disabled:opacity-40 transition-colors duration-150 whitespace-nowrap shrink-0"
+                className="min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-medium text-slate-400 hover:text-slate-200 hover:bg-white/[0.04] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 transition-colors duration-150 whitespace-nowrap shrink-0"
                 title="Bersihkan sisa file sementara di server"
               >
                 <Trash2 className="w-3.5 h-3.5 shrink-0" />
                 <span>{isSweepingDormant ? 'Membersihkan...' : 'Bersihkan Server'}</span>
               </button>
-            </div>
+            )}
           </div>
+        </div>
 
+        <AnimatePresence initial={false}>
           {showAuditDrawer && (
-            <div className="border-t border-slate-800 p-5 space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
-                <div className="flex items-center gap-1 overflow-x-auto max-w-full">
+            <motion.div
+              key="audit-drawer-body"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={motionTransition}
+              className="border-t border-white/[0.07] p-4 sm:p-6 space-y-4 sm:space-y-5"
+            >
+              {/* Button Mapping Navigation + Input/Output Target Selector */}
+              <div className="space-y-3 pb-4 border-b border-white/[0.07]">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
                   {(
                     [
+                      { id: 'av', label: 'Audio-Visual', icon: Activity, count: null as number | null },
                       {
                         id: 'triggers',
-                        label: `Temuan AI (${activeAuditProbe?.ffprobeDiagnostic?.aiTriggerChecklist?.length ?? 0})`,
+                        label: 'Temuan AI',
+                        icon: ShieldAlert,
+                        count: activeAuditProbe?.ffprobeDiagnostic?.aiTriggerChecklist?.length ?? 0,
                       },
-                      { id: 'av', label: 'Skor & Audio-Visual' },
-                      { id: 'diag', label: 'SEI & Atom MP4' },
-                      { id: 'heatmap', label: 'Heatmap Noise' },
-                      { id: 'logs', label: `Log (${logs.length})` },
+                      { id: 'diag', label: 'SEI & Atom', icon: Layers, count: null as number | null },
+                      { id: 'heatmap', label: 'Heatmap', icon: Eye, count: null as number | null },
+                      { id: 'logs', label: 'Log Aktivitas', icon: Terminal, count: logs.length },
                     ] as const
-                  ).map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setAuditTab(tab.id)}
-                      className={`min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 ${
-                        auditTab === tab.id
-                          ? 'bg-emerald-500/15 text-emerald-300'
-                          : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
+                  ).map((tab) => {
+                    const Icon = tab.icon;
+                    const active = auditTab === tab.id;
+                    const spanFullOnMobile = tab.id === 'logs' ? 'col-span-2 sm:col-span-1' : '';
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setAuditTab(tab.id)}
+                        className={`${spanFullOnMobile} min-h-[44px] sm:min-h-[40px] px-3 py-2 rounded-xl text-xs font-medium border flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
+                          active
+                            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                            : 'bg-[#090d16] text-slate-300 hover:text-white hover:bg-[#141c2e] border-white/[0.07]'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5 shrink-0" />
+                        <span>{tab.label}</span>
+                        {tab.count !== null && (
+                          <span
+                            className={`font-mono tabular-nums text-[11px] ${
+                              active
+                                ? 'text-emerald-200'
+                                : tab.id === 'triggers' && tab.count > 0
+                                  ? 'text-rose-400'
+                                  : 'text-slate-400'
+                            }`}
+                          >
+                            ({tab.count})
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
 
                 {(auditTab === 'triggers' || auditTab === 'av' || auditTab === 'diag') && (beforeProbe || afterProbe) && (
-                  <div className="inline-flex items-center gap-1 bg-slate-950 p-1 rounded-lg shrink-0">
-                    <button
-                      type="button"
-                      disabled={!beforeProbe}
-                      onClick={() => setDiagTarget('before')}
-                      className={`min-h-[30px] px-3 py-1 rounded-md text-xs font-medium cursor-pointer disabled:opacity-40 whitespace-nowrap ${
-                        diagTarget === 'before' ? 'bg-slate-800 text-rose-300' : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      Input
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!afterProbe}
-                      onClick={() => setDiagTarget('after')}
-                      className={`min-h-[30px] px-3 py-1 rounded-md text-xs font-medium cursor-pointer disabled:opacity-40 whitespace-nowrap ${
-                        diagTarget === 'after' ? 'bg-slate-800 text-emerald-300' : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      Output
-                    </button>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
+                    <span className="text-[11px] font-medium text-slate-400">
+                      Sumber data audit yang ditampilkan
+                    </span>
+                    <div className="grid grid-cols-2 sm:inline-flex items-center gap-1.5 bg-[#090d16] p-1 rounded-xl border border-white/[0.06] w-full sm:w-auto shrink-0">
+                      <button
+                        type="button"
+                        disabled={!beforeProbe}
+                        onClick={() => setDiagTarget('before')}
+                        className={`min-h-[38px] sm:min-h-[32px] px-3.5 py-1 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-40 transition-colors whitespace-nowrap ${
+                          diagTarget === 'before'
+                            ? 'bg-[#141c2e] text-rose-300 border border-rose-500/25'
+                            : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                        }`}
+                      >
+                        Input Asli
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!afterProbe}
+                        onClick={() => setDiagTarget('after')}
+                        className={`min-h-[38px] sm:min-h-[32px] px-3.5 py-1 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-40 transition-colors whitespace-nowrap ${
+                          diagTarget === 'after'
+                            ? 'bg-[#141c2e] text-emerald-300 border border-emerald-500/25'
+                            : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                        }`}
+                      >
+                        Output Bersih
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
 
               {auditTab === 'triggers' && (
                 <div className="space-y-4">
-                  {/* Status & Category Filter */}
-                  <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-2.5">
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       <span className="font-semibold text-slate-200">
                         Temuan pada {diagTarget === 'after' && afterProbe ? 'Output Bersih' : 'Input Asli'}
@@ -3391,13 +3507,12 @@ export const MetaCleanerPro: React.FC = () => {
                       </span>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1">
-                      <Filter className="w-3.5 h-3.5 text-slate-500 mr-1 shrink-0" />
+                    <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 w-full">
                       {(
                         [
                           { id: 'all', label: 'Semua' },
                           { id: 'sei', label: 'SEI NAL' },
-                          { id: 'c2pa', label: 'C2PA/UUID' },
+                          { id: 'c2pa', label: 'C2PA / UUID' },
                           { id: 'vendor', label: 'Tag & Muxer' },
                           { id: 'forensic', label: 'Forensik AV' },
                         ] as const
@@ -3406,10 +3521,10 @@ export const MetaCleanerPro: React.FC = () => {
                           key={f.id}
                           type="button"
                           onClick={() => setTriggerFilter(f.id)}
-                          className={`min-h-[30px] px-2.5 py-1 rounded-md text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 ${
+                          className={`${f.id === 'all' ? 'col-span-2 sm:col-span-1' : ''} min-h-[38px] sm:min-h-[32px] px-3 py-1.5 rounded-xl sm:rounded-lg text-xs font-medium border transition-colors duration-150 cursor-pointer whitespace-nowrap flex items-center justify-center ${
                             triggerFilter === f.id
-                              ? 'bg-slate-800 text-emerald-300'
-                              : 'text-slate-400 hover:text-slate-200'
+                              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                              : 'bg-[#090d16] text-slate-400 hover:text-slate-200 border-white/[0.06]'
                           }`}
                         >
                           {f.label}
@@ -3423,7 +3538,7 @@ export const MetaCleanerPro: React.FC = () => {
                       Unggah video untuk memindai metadata dan indikator audio-visual.
                     </div>
                   ) : activeAuditProbe.ffprobeDiagnostic?.aiTriggerChecklist.length === 0 ? (
-                    <div className="py-4 space-y-3 border-t border-slate-800/80">
+                    <div className="py-4 space-y-3 border-t border-white/[0.06]">
                       <div className="flex items-start gap-2.5 text-emerald-300">
                         <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-400 mt-0.5" />
                         <div>
@@ -3455,7 +3570,7 @@ export const MetaCleanerPro: React.FC = () => {
                       </dl>
                     </div>
                   ) : (
-                    <div className="divide-y divide-slate-800/80 max-h-96 overflow-y-auto pr-1">
+                    <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
                       {activeAuditProbe.ffprobeDiagnostic.aiTriggerChecklist
                         .filter((t) => {
                           if (triggerFilter === 'sei') {
@@ -3508,7 +3623,7 @@ export const MetaCleanerPro: React.FC = () => {
                               <p className="text-xs text-slate-300 leading-relaxed">{t.detail}</p>
 
                               {(t.hexPreview || t.decodedPreview) && (
-                                <div className="bg-slate-950 rounded-lg p-2.5 text-[11px] font-mono space-y-1">
+                                <div className="bg-[#090d16] rounded-xl p-3 text-[11px] font-mono space-y-1">
                                   {t.hexPreview && (
                                     <div className="flex items-start gap-2 text-slate-400">
                                       <span className="text-slate-500 shrink-0">Hex:</span>
@@ -3557,7 +3672,7 @@ export const MetaCleanerPro: React.FC = () => {
                   )}
 
                   {activeHumanReport ? (
-                    <dl className="grid grid-cols-2 md:grid-cols-4 gap-4 pb-4 border-b border-slate-800/80">
+                    <dl className="grid grid-cols-2 md:grid-cols-4 gap-4 pb-4 border-b border-white/[0.06]">
                       {Object.entries(activeHumanReport.breakdown).map(([k, v]) => (
                         <div key={k} className="space-y-0.5">
                           <dt className="text-xs text-slate-400 capitalize">{k}</dt>
@@ -3576,7 +3691,7 @@ export const MetaCleanerPro: React.FC = () => {
                   {activeAuditProbe && (
                     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 text-xs">
                       <div className="space-y-2.5 min-w-0">
-                        <div className="font-semibold text-slate-200 flex items-center gap-1.5 pb-2 border-b border-slate-800">
+                        <div className="font-semibold text-slate-200 flex items-center gap-1.5 pb-2 border-b border-white/[0.07]">
                           <Eye className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           <span>Visual ({diagTarget === 'after' && afterProbe ? 'Output' : 'Input'})</span>
                         </div>
@@ -3592,7 +3707,7 @@ export const MetaCleanerPro: React.FC = () => {
                       </div>
 
                       <div className="space-y-2.5 min-w-0">
-                        <div className="font-semibold text-slate-200 flex items-center gap-1.5 pb-2 border-b border-slate-800">
+                        <div className="font-semibold text-slate-200 flex items-center gap-1.5 pb-2 border-b border-white/[0.07]">
                           <Volume2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           <span>Audio &amp; Spektrum ({diagTarget === 'after' && afterProbe ? 'Output' : 'Input'})</span>
                         </div>
@@ -3608,7 +3723,7 @@ export const MetaCleanerPro: React.FC = () => {
                       </div>
 
                       <div className="space-y-2.5 min-w-0">
-                        <div className="font-semibold text-slate-200 flex items-center gap-1.5 pb-2 border-b border-slate-800">
+                        <div className="font-semibold text-slate-200 flex items-center gap-1.5 pb-2 border-b border-white/[0.07]">
                           <Layers className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           <span>Kontainer &amp; Atom MP4</span>
                         </div>
@@ -3620,7 +3735,7 @@ export const MetaCleanerPro: React.FC = () => {
                           <div className="flex justify-between gap-2"><dt className="text-slate-400">Moov Free</dt><dd className="font-mono tabular-nums text-slate-200 text-right">{activeAuditProbe.audioVisualForensics.visual.moovFreeBoxCount} ({activeAuditProbe.audioVisualForensics.visual.moovFreeBoxBytes}B)</dd></div>
                           <div className="flex justify-between gap-2"><dt className="text-slate-400">Skor Risiko</dt><dd className={`font-mono tabular-nums font-semibold text-right ${activeAuditProbe.cleanliness.overallClean ? 'text-emerald-400' : 'text-rose-400'}`}>{activeAuditProbe.audioVisualForensics.aiRiskScore}/100 ({activeAuditProbe.audioVisualForensics.aiVerdict})</dd></div>
                         </dl>
-                        <p className="pt-2 border-t border-slate-800/80 text-[11px] font-mono text-slate-400 break-words">
+                        <p className="pt-2 border-t border-white/[0.06] text-[11px] font-mono text-slate-400 break-words">
                           {activeAuditProbe.boxTreeSummary.map((b) => `${b.type}(${(b.size / 1024).toFixed(b.size > 102400 ? 0 : 1)}KB)`).join(' → ')}
                         </p>
                       </div>
@@ -3629,9 +3744,14 @@ export const MetaCleanerPro: React.FC = () => {
                 </div>
               )}
 
-              {auditTab === 'diag' && activeAuditProbe?.ffprobeDiagnostic && (
+              {auditTab === 'diag' && (
+                !activeAuditProbe?.ffprobeDiagnostic ? (
+                  <div className="text-xs text-slate-400 py-8 text-center">
+                    Unggah video untuk melihat rincian atom MP4 dan unit SEI.
+                  </div>
+                ) : (
                 <div className="space-y-4 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                     <div className="flex items-center gap-2 text-slate-300 tabular-nums">
                       <Bug className="w-4 h-4 text-slate-400 shrink-0" />
                       <span>
@@ -3640,11 +3760,11 @@ export const MetaCleanerPro: React.FC = () => {
                         {activeAuditProbe.ffprobeDiagnostic.isolatedMetadataBlocks.length} C2PA/UUID
                       </span>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
                       <button
                         type="button"
                         onClick={() => setShowRawProbeJson((v) => !v)}
-                        className="min-h-[32px] px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 cursor-pointer transition-colors duration-150 whitespace-nowrap"
+                        className="min-h-[38px] sm:min-h-[32px] px-3 py-1 rounded-lg bg-[#090d16] hover:bg-[#141c2e] border border-white/[0.06] text-xs font-medium text-slate-200 cursor-pointer transition-colors duration-150 whitespace-nowrap"
                       >
                         {showRawProbeJson ? 'Tutup JSON' : 'Lihat JSON'}
                       </button>
@@ -3657,7 +3777,7 @@ export const MetaCleanerPro: React.FC = () => {
                             setTimeout(() => setCopiedDiag(false), 1500);
                           } catch {}
                         }}
-                        className="min-h-[32px] px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5 cursor-pointer transition-colors duration-150 whitespace-nowrap"
+                        className="min-h-[38px] sm:min-h-[32px] px-3 py-1 rounded-lg bg-[#090d16] hover:bg-[#141c2e] border border-white/[0.06] text-xs font-medium text-slate-200 flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-150 whitespace-nowrap"
                       >
                         {copiedDiag ? <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> : <Copy className="w-3.5 h-3.5 shrink-0" />}
                         <span>{copiedDiag ? 'Tersalin' : 'Salin Laporan'}</span>
@@ -3666,12 +3786,12 @@ export const MetaCleanerPro: React.FC = () => {
                   </div>
 
                   {activeAuditProbe.ffprobeDiagnostic.aiTriggerChecklist.length === 0 ? (
-                    <div className="py-3 text-emerald-400 flex items-center gap-2 text-xs border-t border-slate-800/80">
+                    <div className="py-3 text-emerald-400 flex items-center gap-2 text-xs border-t border-white/[0.06]">
                       <CheckCircle2 className="w-4 h-4 shrink-0" />
                       <span>Tidak ditemukan penanda SEI NAL, C2PA, maupun UUID.</span>
                     </div>
                   ) : (
-                    <div className="divide-y divide-slate-800/80 max-h-64 overflow-y-auto border-t border-slate-800/80">
+                    <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
                       {activeAuditProbe.ffprobeDiagnostic.aiTriggerChecklist.map((t) => (
                         <div key={t.id} className="py-2.5 text-xs space-y-0.5">
                           <div className="font-semibold text-rose-300">{t.title}</div>
@@ -3682,7 +3802,7 @@ export const MetaCleanerPro: React.FC = () => {
                   )}
 
                   {activeAuditProbe.ffprobeDiagnostic.isolatedSeiUnits.length > 0 && (
-                    <div className="space-y-1.5 max-h-48 overflow-y-auto pt-2 border-t border-slate-800/80">
+                    <div className="space-y-1.5 pt-2 border-t border-white/[0.06]">
                       <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
                         <Layers className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                         <span>Unit SEI Terisolasi</span>
@@ -3696,11 +3816,12 @@ export const MetaCleanerPro: React.FC = () => {
                   )}
 
                   {showRawProbeJson && (
-                    <pre className="bg-slate-950 rounded-xl p-3.5 text-[11px] font-mono text-slate-300 max-h-64 overflow-auto">
+                    <pre className="bg-[#090d16] rounded-xl p-3.5 text-[11px] font-mono text-slate-300 whitespace-pre-wrap break-all">
                       {JSON.stringify(activeAuditProbe, null, 2)}
                     </pre>
                   )}
                 </div>
+                )
               )}
 
               {auditTab === 'heatmap' && (
@@ -3721,11 +3842,11 @@ export const MetaCleanerPro: React.FC = () => {
               {auditTab === 'logs' && (
                 <div
                   ref={terminalRef}
-                  className="bg-slate-950 rounded-xl p-4 font-mono text-[11px] text-slate-300 h-56 overflow-y-auto space-y-1 leading-relaxed tabular-nums"
+                  className="bg-[#090d16] rounded-xl p-3.5 sm:p-4 font-mono text-[11px] text-slate-300 max-h-80 overflow-y-auto space-y-1.5 leading-relaxed tabular-nums break-words"
                 >
-                  <div className="flex items-center gap-1.5 text-slate-400 pb-2 border-b border-slate-800/80 mb-2 font-sans text-xs font-medium">
+                  <div className="flex items-center gap-1.5 text-slate-400 pb-2 border-b border-white/[0.06] mb-2 font-sans text-xs font-medium">
                     <Terminal className="w-3.5 h-3.5 shrink-0" />
-                    <span>Log Aktivitas</span>
+                    <span>Catatan Aktivitas</span>
                   </div>
                   {logs.map((entry) => (
                     <div
@@ -3747,10 +3868,119 @@ export const MetaCleanerPro: React.FC = () => {
                   ))}
                 </div>
               )}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      {/* MOBILE STICKY BOTTOM ACTION DOCK (THUMB-ZONE) */}
+      {hasActiveWorkspace && (
+        <div className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#090d16]/95 backdrop-blur-md border-t border-white/[0.1] px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-10px_30px_rgba(0,0,0,0.65)]">
+          {uploadStatus === 'uploading' ? (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs tabular-nums">
+                <span className="text-slate-200 font-medium flex items-center gap-1.5">
+                  <UploadCloud className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>Mengunggah ({uploadChunkInfo?.current ?? 1}/{uploadChunkInfo?.total ?? 1})...</span>
+                </span>
+                <span className="font-mono font-semibold text-emerald-400">{uploadPercent}%</span>
+              </div>
+              <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-emerald-500 rounded-full transition-all duration-150"
+                  style={{ width: `${uploadPercent}%` }}
+                />
+              </div>
+            </div>
+          ) : isProcessing && cloudProgress ? (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
+                <span className="text-slate-100 font-medium flex items-center gap-1.5 min-w-0 truncate">
+                  <Activity className="w-3.5 h-3.5 text-emerald-400 animate-spin shrink-0" />
+                  <span className="truncate">{cloudProgress.message}</span>
+                </span>
+                <span className="font-mono font-semibold text-emerald-400 shrink-0">{displayedPercent}%</span>
+              </div>
+              <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-emerald-400 rounded-full transition-all duration-150"
+                  style={{ width: `${Math.min(100, Math.max(0, displayedPercent))}%` }}
+                />
+              </div>
+            </div>
+          ) : hasOutputReady ? (
+            <div className="flex items-center gap-2">
+              {serverDownloadUrl && lastJobId && !isServerCleanedUp ? (
+                <a
+                  href={serverDownloadUrl}
+                  download={getOutputFileName()}
+                  className="flex-1 min-h-[46px] px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white font-semibold text-sm rounded-xl flex items-center justify-center gap-2 whitespace-nowrap tabular-nums"
+                >
+                  <Download className="w-4 h-4 shrink-0" />
+                  <span>Unduh MP4 ({outBytes > 0 ? `${(outBytes / (1024 * 1024)).toFixed(1)} MB` : 'Siap'})</span>
+                </a>
+              ) : (
+                processedBlob && (
+                  <button
+                    type="button"
+                    onClick={downloadFromMemoryBlob}
+                    className="flex-1 min-h-[46px] px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white font-semibold text-sm rounded-xl flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap tabular-nums"
+                  >
+                    <Download className="w-4 h-4 shrink-0" />
+                    <span>Unduh MP4 ({(processedBlob.size / (1024 * 1024)).toFixed(1)} MB)</span>
+                  </button>
+                )
+              )}
+
+              {processedBlob && supportsNativeShare && (
+                <button
+                  type="button"
+                  onClick={shareCleanFileMobile}
+                  aria-label="Bagikan video"
+                  className="min-h-[46px] px-3.5 py-2.5 bg-[#141c2e] border border-white/[0.08] text-slate-200 font-medium text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Share2 className="w-4 h-4 shrink-0" />
+                  <span>Bagikan</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                disabled={!currentFile || isProcessing}
+                onClick={() => executeAutoSanitization()}
+                aria-label="Proses ulang video"
+                title="Proses ulang"
+                className="min-h-[46px] min-w-[46px] px-3 bg-[#141c2e] border border-white/[0.08] text-slate-200 rounded-xl flex items-center justify-center cursor-pointer disabled:opacity-40 shrink-0"
+              >
+                <RefreshCw className="w-4 h-4 shrink-0" />
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-3">
+              <div className="min-w-0 flex-shrink">
+                <div className="text-[11px] text-slate-400 truncate">{selectedCameraLabel}</div>
+                <div className="text-xs font-medium text-slate-200 truncate">
+                  {upscale1080p ? '1080p' : 'Asli'} · {synthidScrambleMode === 'aggressive' ? 'Menyeluruh' : 'Tajam'}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => executeAutoSanitization()}
+                disabled={!currentFile || isProcessing}
+                className={
+                  !currentFile || isProcessing
+                    ? 'flex-1 min-h-[46px] px-4 py-2.5 bg-slate-800/90 text-slate-500 font-semibold text-sm rounded-xl flex items-center justify-center gap-2 cursor-not-allowed whitespace-nowrap'
+                    : 'flex-1 min-h-[46px] px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white font-semibold text-sm rounded-xl transition-all duration-150 flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shadow-lg shadow-emerald-950/50'
+                }
+              >
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span>Bersihkan Video</span>
+                <ArrowRight className="w-4 h-4 shrink-0" />
+              </button>
             </div>
           )}
         </div>
-      </div>
+      )}
     </div>
   );
 };

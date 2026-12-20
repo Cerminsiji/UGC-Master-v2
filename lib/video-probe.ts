@@ -51,6 +51,8 @@ export interface VisualAiForensics {
   moovFreeBoxBytes: number;
   hasMoovFreeTombstone: boolean;
   hasBFrames: boolean;
+  sampledVideoFrames?: number;
+  bFrameSampleCount?: number;
   isAiFramerate: boolean;
   isZeroBFrames: boolean;
   lumaEntropyAvg: number;
@@ -1066,7 +1068,8 @@ async function analyzeAudioVisualForensics(
   hasSpoofedMdtaBox: boolean,
   hasEmptyMetaTombstone: boolean,
   moovFreeBoxCount: number,
-  moovFreeBoxBytes: number
+  moovFreeBoxBytes: number,
+  frameBStats?: { sampledVideoFrames: number; bFrameSampleCount: number }
 ): Promise<AudioVisualForensicsReport> {
   const frameRateStr = String(rawVideo?.r_frame_rate || rawVideo?.avg_frame_rate || '0');
   const fps = Number(parseFrameRateString(frameRateStr).toFixed(3));
@@ -1076,7 +1079,9 @@ async function analyzeAudioVisualForensics(
   const colorTransfer = String(rawVideo?.color_transfer || '');
   const colorSpace = String(rawVideo?.color_space || '');
   const hasBFramesCount = Number(rawVideo?.has_b_frames ?? 0);
-  const hasBFrames = hasBFramesCount > 0;
+  const sampledVideoFrames = Number(frameBStats?.sampledVideoFrames ?? 0);
+  const bFrameSampleCount = Number(frameBStats?.bFrameSampleCount ?? 0);
+  const hasBFrames = hasBFramesCount > 0 && (sampledVideoFrames < 10 || bFrameSampleCount > 0);
   const startTimeSec = Number(Number(rawVideo?.start_time || 0).toFixed(4));
   const refsCount = Number(rawVideo?.refs ?? 1);
   const compatBrands = String(fmtTags?.compatible_brands || '').toLowerCase();
@@ -1514,7 +1519,7 @@ async function analyzeAudioVisualForensics(
     Math.abs(fps - 12) < 0.2 ||
     Math.abs(fps - 8) < 0.2 ||
     Math.abs(fps - 15) < 0.2;
-  const isZeroBFrames = !hasBFrames;
+  const isZeroBFrames = !hasBFrames || (sampledVideoFrames >= 10 && bFrameSampleCount === 0);
 
   const visualAiFlags: string[] = [];
   if (isAiFramerate) {
@@ -1525,7 +1530,11 @@ async function analyzeAudioVisualForensics(
     );
   }
   if (isZeroBFrames) {
-    visualAiFlags.push('Zero B-Frames (GOP Sintetik non-kamera)');
+    visualAiFlags.push(
+      sampledVideoFrames >= 10
+        ? `Zero B-Frames (GOP Sintetik non-kamera • ${bFrameSampleCount}/${sampledVideoFrames} B-slice)`
+        : 'Zero B-Frames (GOP Sintetik non-kamera)'
+    );
   }
   if (hasPulldownDuplicates) {
     visualAiFlags.push(
@@ -1704,6 +1713,8 @@ async function analyzeAudioVisualForensics(
       moovFreeBoxBytes,
       hasMoovFreeTombstone,
       hasBFrames,
+      sampledVideoFrames,
+      bFrameSampleCount,
       isAiFramerate,
       isZeroBFrames,
       lumaEntropyAvg,
@@ -1774,8 +1785,10 @@ export async function probeVideoFile(filePath: string): Promise<ExternalProbeRep
 
   const codecName = String(rawVideo?.codec_name || 'h264');
 
-  // Run ffprobe frame-level side_data inspection to catch embedded SEI / ITU-T T.35 / unregistered user data
+  // Run ffprobe frame-level side_data + pict_type inspection to catch SEI / ITU-T T.35 & verify actual B-frames
   let ffprobeFramesSideData: Array<{ frameIndex: number; ptsTime: string; sideData: any }> = [];
+  let sampledVideoFrames = 0;
+  let bFrameSampleCount = 0;
   const ffprobeCommandStr = `ffprobe -v error -show_format -show_streams -show_frames -select_streams v:0 -read_intervals %+#45 -of json`;
   try {
     const { stdout: frameProbeOut } = await execFileAsync(
@@ -1796,7 +1809,11 @@ export async function probeVideoFile(filePath: string): Promise<ExternalProbeRep
     );
     const frameJson = JSON.parse(frameProbeOut || '{}');
     const frames: any[] = Array.isArray(frameJson.frames) ? frameJson.frames : [];
+    sampledVideoFrames = frames.length;
     frames.forEach((fr, idx) => {
+      if (String(fr.pict_type || '').toUpperCase() === 'B') {
+        bFrameSampleCount += 1;
+      }
       if (Array.isArray(fr.side_data_list)) {
         for (const sd of fr.side_data_list) {
           ffprobeFramesSideData.push({
@@ -1827,7 +1844,8 @@ export async function probeVideoFile(filePath: string): Promise<ExternalProbeRep
     bmff.hasSpoofedMdtaBox,
     bmff.hasEmptyMetaTombstone,
     bmff.moovFreeBoxCount,
-    bmff.moovFreeBoxBytes
+    bmff.moovFreeBoxBytes,
+    { sampledVideoFrames, bFrameSampleCount }
   );
 
   const vendorTags: VendorTagEntry[] = [];
@@ -2069,7 +2087,7 @@ export async function probeVideoFile(filePath: string): Promise<ExternalProbeRep
     `[FORMAT.TAGS] ${Object.entries(fmtTags).map(([k, v]) => `${k}="${v}"`).join(', ') || '(none)'}`,
     ...streams.map(
       (s) =>
-        `[STREAM #${s.index}] type=${s.codec_type} codec=${s.codec_name} handler="${s.tags?.handler_name || '-'}" fps=${s.r_frame_rate || '-'} b_frames=${s.has_b_frames ?? '-'} start=${s.start_time ?? '0'} tags=${JSON.stringify(s.tags || {})}`
+        `[STREAM #${s.index}] type=${s.codec_type} codec=${s.codec_name} handler="${s.tags?.handler_name || '-'}" fps=${s.r_frame_rate || '-'} b_frames=${s.has_b_frames ?? '-'}${s.codec_type === 'video' && sampledVideoFrames > 0 ? ` (sampled B=${bFrameSampleCount}/${sampledVideoFrames})` : ''} start=${s.start_time ?? '0'} tags=${JSON.stringify(s.tags || {})}`
     ),
     `[FRAME SIDE_DATA] count=${ffprobeFramesSideData.length}${ffprobeFramesSideData.length > 0 ? ' -> ' + ffprobeFramesSideData.slice(0, 3).map((x) => `${x.sideData?.side_data_type}@${x.ptsTime}s`).join(', ') : ' (none)'}`,
     `[BITSTREAM SEI] total=${totalSeiUnits} (H264_T6=${type6Count}, HEVC_T39=${type39Count}, HEVC_T40=${type40Count}) payload_types=[${combinedPayloadTypes.join(',') || 'none'}]`,

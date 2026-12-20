@@ -647,7 +647,7 @@ int main(int argc, char **argv) {
         prev_nl_raw = h2_raw;
         prev_bo1 = bwe_out_hp1;
         bwe_lp = 0.54 * bwe_lp + 0.46 * bwe_out_hp2;
-        M_mod[i] = m_base + bwe_lp * 0.035;
+        M_mod[i] = m_base + bwe_lp * 0.055;
 
         /* Speech-Coupled Zero-Hiss Natural HF Sibilance/Air (>7.5kHz..20kHz):
            Strictly gated to ACTIVE speech & fricatives so pauses drop cleanly to natural room silence
