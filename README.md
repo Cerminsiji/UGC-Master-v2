@@ -42,6 +42,12 @@ Platform produksi konten **UGC (*User Generated Content*)** berbasis AI sekaligu
   - Penyesuaian parameter `libx264` di jalur Node maupun Python ke **`veryfast` (`me=hex`, `subme=5`, `b-adapt=1`, `rc-lookahead=15`, `weightp=1`, `trellis=0`)** sambil tetap mempertahankan parameter anti-AI (`ref`, `bframes`, `b-pyramid=normal`, `psy-rd`, `aq-mode=3`, `aq-strength`, `deblock=-1,-1`, `no-dct-decimate=1`, `no-fast-pskip=1`, `keyint`, `min-keyint`).
   - **Audit Video & Audio Berurutan (1 Thread)**: 4 tahap probe video di `lib/video-probe.ts` dan audit forensik dijalankan berurutan dengan `-threads 1` / `-filter_threads 1` agar tidak lagi memicu perebutan 4 proses dekode paralel.
   - **Target Thread Encoder/Filter 2 vCPU**: `CLOUD_ENC_THREADS` dan `CLOUD_FILTER_THREADS` menargetkan minimal **2 thread** (otomatis menyesuaikan hingga 4 sesuai kapasitas cgroup container), decoder pada streaming pipe 3-tahap dibatasi ke **1 thread**, dan seluruh `-threads 0` liar diganti dengan batas thread aman.
+- **Perbaikan Glitch Visual & Stutter pada Native `frame_humanizer` (`scripts/native/frame_humanizer.c`)**:
+  - **Validasi Reliabilitas Vektor Gerak (`estimate_mv`)**: Menambahkan baseline *zero-motion* resolusi penuh (`f_zero_sad`) dan penanda blok tidak reliabel (`mv_bad`, `avg_err > 18.0`) agar vektor gerak ambigu tidak menarik piksel dari area jauh dan memicu *tearing* blok.
+  - **Blending Luma & Chroma Halus**: Mengganti batas potong biner chroma (`cdiff <= 14.0`) menjadi interpolasi kontinu yang selaras dengan reliabilitas luma (`w_diff * w_rel` dan `wc_diff * wc_rel`) dengan fallback ke frame terdekat tanpa *warp* blok untuk menghilangkan bercak warna.
+  - **Guard `same_cadence` & Scene-Cut**: Video yang sudah mendekati frame rate target (`|in_fps - out_fps| <= 0.85`) langsung memancarkan frame *direct* tajam tanpa morphing MCFI meski ada pergeseran tempo `speedPts` kecil; rentang *alpha* langsung diperlebar (`<= 0.12 || >= 0.88`) dan ambang gerak cepat/pergantian adegan diturunkan (`dmean > 18.0 || dp90 > 42.0`).
+  - **Cegah Drop Duplikat Palsu (`has_local_motion`)**: Mencegah objek kecil bergerak pada latar statis (seperti wajah, mulut, atau tangan) salah terbuang sebagai frame duplikat, sembari tetap membuang frame statis duplikat asli.
+  - **Verifikasi & Kompilasi Ulang (`scripts/bin/frame_humanizer`)**: Dikompilasi ulang bersih (`0` warning/error, `chmod 755`). Pada uji sintetis, video 30 fps dengan drift `speedPts` (`warp` & `grain` aktif) meningkat dari `~27.86 dB` (min `24.91 dB`) menjadi **`39.89 dB`** (min `34.70 dB`), `24→30 fps` `testsrc2` meningkat ke rata-rata **`29.39 dB`** (min `26.78 dB`, sebelumnya `23.46 dB`), objek kontras tinggi bergerak `24→30 fps` mencapai **`37.40 dB`** (vs `35.83 dB` pada `fps=30` biasa), dan **`0` error decode**.
 
 ### Panel Beban Server Real-Time (`ServerResourceBar`)
 - **Schema Terstruktur `schemaVersion: 1`** pada `GET /api/meta-cleaner/server-stats` (`Cache-Control: no-store`, validasi same-origin, formatter aman browser di `lib/server-metrics-format.ts`).
@@ -153,8 +159,9 @@ Platform produksi konten **UGC (*User Generated Content*)** berbasis AI sekaligu
 │   └── ...                         # Gemini client/key-pool, link extractor, helpers
 ├── scripts/
 │   ├── native/
-│   │   ├── frame_humanizer.c       # Humanizer video C99 (cadence, warp, grain)
+│   │   ├── frame_humanizer.c       # Humanizer video C99 (MCFI validasi MV, cadence guard, warp, grain)
 │   │   └── voice_humanizer.c       # Humanizer audio C99 (LSF/formant & room air)
+│   ├── bin/                        # Binary native hasil kompilasi (frame_humanizer & voice_humanizer)
 │   ├── build-native.sh             # Script kompilasi binary C99 ke scripts/bin/
 │   ├── ffmpeg_cleaner.py           # Pipeline utama Python 3 + FFmpeg
 │   ├── decision_engine.py          # Engine keputusan Python
@@ -333,5 +340,6 @@ File `.github/workflows/docker-build.yml` otomatis membangun Docker image (`linu
 - **HTTP 429 (`Rate exceeded`)**: Biarkan backoff otomatis berjalan beberapa detik; aplikasi sudah memperlambat polling panel server (15s), memberi jeda antar-chunk upload (180 ms), dan membatasi retry SSE/probe secara eksponensial.
 - **Tombol `Simpan Offline` tidak muncul**: Cache memori browser dibatasi hingga **40 MB** untuk menjaga stabilitas RAM ponsel. Video di atas 40 MB diunduh langsung melalui tombol unduh server sebelum batas auto-clean 5 menit.
 - **HTTP 413 (`Payload Too Large`)**: Pastikan `client_max_body_size 500M;` sudah dipasang di konfigurasi Nginx.
+- **Output video mengalami glitch/tearing atau patah-patah**: Pastikan binary native terbaru sudah terkompilasi dengan `bash scripts/build-native.sh` dan hapus cache binary sementara (`/tmp/mc_frame_humanizer*`) bila memakai image/container lama agar perbaikan validasi vektor gerak, chroma kontinu, `same_cadence`, dan `has_local_motion` aktif.
 - **Health Check**: Jalankan `curl -I http://127.0.0.1:3000/api/health` (harus mengembalikan `200 OK`).
 - **OOM saat render 1080p**: Gunakan minimal 4 GB RAM atau aktifkan *swap file* di VPS.

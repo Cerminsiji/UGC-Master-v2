@@ -122,6 +122,20 @@ static void check_frame_pair(const Frame *a, const Frame *b, int dw, int dh, dou
     *out_p90 = (double)p90;
 }
 
+static int has_local_motion(const Frame *a, const Frame *b, int dw, int dh) {
+    int total = dw * dh;
+    int min_moved = total / 1000;
+    if (min_moved < 3) min_moved = 3;
+    int moved = 0;
+    for (int i = 0; i < total; i++) {
+        if (abs((int)a->ds[i] - (int)b->ds[i]) >= 7) {
+            moved++;
+            if (moved >= min_moved) return 1;
+        }
+    }
+    return 0;
+}
+
 static double check_blend_ratio(const Frame *prev, const Frame *cur, const Frame *next, int dw, int dh, double *out_mind) {
     int x0 = dw * 15 / 100, x1 = dw * 85 / 100;
     int y0 = dh * 20 / 100, y1 = dh * 80 / 100;
@@ -155,7 +169,19 @@ static double check_blend_ratio(const Frame *prev, const Frame *cur, const Frame
 static inline int fw_lim(int v) { return v; }
 static inline int fh_lim(int v) { return v; }
 
-static void estimate_mv(const Frame *f0, const Frame *f1, int w, int h, int dw, int dh, int bw, int bh, int16_t *mvx, int16_t *mvy) {
+static void estimate_mv(
+    const Frame *f0,
+    const Frame *f1,
+    int w,
+    int h,
+    int dw,
+    int dh,
+    int bw,
+    int bh,
+    int16_t *mvx,
+    int16_t *mvy,
+    uint8_t *mv_bad
+) {
     const int bs = 4;
     const int R = 10; /* +/- 40 full-res px */
     for (int by = 0; by < bh; by++) {
@@ -176,7 +202,7 @@ static void estimate_mv(const Frame *f0, const Frame *f1, int w, int h, int dw, 
                 for (int dx = -R; dx <= R; dx += 2) {
                     if (sx + dx < 0 || sx + dx + bs > dw) continue;
                     int dist = abs(dx) + abs(dy);
-                    int sad = (dist <= 2) ? 0 : dist;
+                    int sad = (dist <= 2) ? 0 : dist * 2;
                     for (int j = 0; j < bs; j++) {
                         for (int i = 0; i < bs; i++) {
                             sad += abs((int)f0->ds[(sy + j) * dw + (sx + i)] - (int)f1->ds[(sy + j + dy) * dw + (sx + i + dx)]);
@@ -191,7 +217,7 @@ static void estimate_mv(const Frame *f0, const Frame *f1, int w, int h, int dw, 
                 for (int dx = cdx - 1; dx <= cdx + 1; dx++) {
                     if (sx + dx < 0 || sx + dx + bs > dw) continue;
                     int dist = abs(dx) + abs(dy);
-                    int sad = (dist <= 2) ? 0 : dist;
+                    int sad = (dist <= 2) ? 0 : dist * 2;
                     for (int j = 0; j < bs; j++) {
                         for (int i = 0; i < bs; i++) {
                             sad += abs((int)f0->ds[(sy + j) * dw + (sx + i)] - (int)f1->ds[(sy + j + dy) * dw + (sx + i + dx)]);
@@ -202,16 +228,28 @@ static void estimate_mv(const Frame *f0, const Frame *f1, int w, int h, int dw, 
             }
             int gx = best_dx * 4, gy = best_dy * 4;
             int fx0 = bx * 16, fy0 = by * 16;
-            int f_best_sad = 0x3FFFFFFF;
-            int best_fx = gx, best_fy = gy;
             int max_fh = fh_lim(h), max_fw = fw_lim(w);
+
+            /* Full-res zero-motion baseline so flat/ambiguous blocks never teleport random pixels */
+            int f_zero_sad = 0;
+            int f_samples = 0;
+            for (int j = 0; j < 16 && fy0 + j < max_fh; j += 2) {
+                const uint8_t *p0r = f0->y + (fy0 + j) * w + fx0;
+                const uint8_t *p1r = f1->y + (fy0 + j) * w + fx0;
+                for (int i = 0; i < 16 && fx0 + i < max_fw; i += 2) {
+                    f_zero_sad += abs((int)p0r[i] - (int)p1r[i]);
+                    f_samples++;
+                }
+            }
+            int f_best_sad = f_zero_sad;
+            int best_fx = 0, best_fy = 0;
             for (int rdy = -3; rdy <= 3; rdy++) {
                 int ndy = gy + rdy;
                 if (fy0 + ndy < 0 || fy0 + ndy + 16 > max_fh) continue;
                 for (int rdx = -3; rdx <= 3; rdx++) {
                     int ndx = gx + rdx;
                     if (fx0 + ndx < 0 || fx0 + ndx + 16 > max_fw) continue;
-                    int fsad = (abs(ndx) + abs(ndy)) * 2;
+                    int fsad = (abs(ndx) + abs(ndy)) * 3;
                     for (int j = 0; j < 16; j += 2) {
                         const uint8_t *p0r = f0->y + (fy0 + j) * w + fx0;
                         const uint8_t *p1r = f1->y + (fy0 + j + ndy) * w + (fx0 + ndx);
@@ -226,8 +264,19 @@ static void estimate_mv(const Frame *f0, const Frame *f1, int w, int h, int dw, 
                     }
                 }
             }
+
+            /* Reject unreliable/ambiguous motion vectors to eliminate block tearing & glitch artifacts */
+            if (best_fx != 0 || best_fy != 0) {
+                if (f_zero_sad <= 0 || f_best_sad >= (int)(f_zero_sad * 0.85)) {
+                    best_fx = 0;
+                    best_fy = 0;
+                    f_best_sad = f_zero_sad;
+                }
+            }
+            double avg_err = (f_samples > 0) ? ((double)f_best_sad / (double)f_samples) : 0.0;
             mvx[by * bw + bx] = (int16_t)best_fx;
             mvy[by * bw + bx] = (int16_t)best_fy;
+            mv_bad[by * bw + bx] = (avg_err > 18.0) ? 1 : 0;
         }
     }
 
@@ -332,7 +381,9 @@ int main(int argc, char **argv) {
 
     int16_t *mvx = (int16_t *)calloc((size_t)(bw * bh), sizeof(int16_t));
     int16_t *mvy = (int16_t *)calloc((size_t)(bw * bh), sizeof(int16_t));
+    uint8_t *mv_bad = (uint8_t *)calloc((size_t)(bw * bh), sizeof(uint8_t));
     int mv_pair_k0 = -1;
+    int same_cadence = (fabs(in_fps - out_fps) <= 0.85);
 
     uint8_t *oy = (uint8_t *)malloc((size_t)(w * h));
     uint8_t *ou = (uint8_t *)malloc((size_t)(hw * hh));
@@ -392,7 +443,8 @@ int main(int argc, char **argv) {
         int keep = 1;
         double dm0 = 0.0, dp0 = 0.0;
         check_frame_pair(k0, win[1], dw, dh, &dm0, &dp0);
-        int is_dup_frame = (dm0 < 0.45 && dp0 <= 1.0) || (dm0 < 0.28 && dp0 <= 2.0);
+        int is_dup_frame = ((dm0 < 0.45 && dp0 <= 1.0) || (dm0 < 0.28 && dp0 <= 2.0))
+            && !has_local_motion(k0, win[1], dw, dh);
         if (is_dup_frame && consec_dup_drop < 2) {
             keep = 0;
             dropped_dup++;
@@ -438,18 +490,19 @@ int main(int argc, char **argv) {
                 float wt2 = cosf((float)(2.0 * M_PI * out_ts / p2));
 
                 double dmean = 0.0, dp90 = 0.0;
-                int is_direct = (alpha < 0.04f || alpha > 0.96f);
+                /* Never run destructive block-MCFI morphing when input is already ~target FPS */
+                int is_direct = same_cadence || (alpha <= 0.12f || alpha >= 0.88f);
                 const Frame *direct_src = (alpha > 0.5f) ? k1 : k0;
                 if (!is_direct) {
                     check_frame_pair(k0, k1, dw, dh, &dmean, &dp90);
-                    if (dmean > 30.0) {
+                    if (dmean > 18.0 || dp90 > 42.0) {
                         is_direct = 1;
                         direct_src = (alpha < 0.5f) ? k0 : k1;
                         if (direct_src->idx == last_direct_idx && alpha > 0.20f) {
                             direct_src = k1;
                         }
                     } else if (mv_pair_k0 != k0->idx) {
-                        estimate_mv(k0, k1, w, h, dw, dh, bw, bh, mvx, mvy);
+                        estimate_mv(k0, k1, w, h, dw, dh, bw, bh, mvx, mvy, mv_bad);
                         mv_pair_k0 = k0->idx;
                     }
                 }
@@ -492,6 +545,10 @@ int main(int argc, char **argv) {
                                      + dx_b * (1.0f - dy_b) * mvy[by0 * bw + bx1]
                                      + (1.0f - dx_b) * dy_b * mvy[by1 * bw + bx0]
                                      + dx_b * dy_b * mvy[by1 * bw + bx1];
+                            float bad_w = (1.0f - dx_b) * (1.0f - dy_b) * mv_bad[by0 * bw + bx0]
+                                        + dx_b * (1.0f - dy_b) * mv_bad[by0 * bw + bx1]
+                                        + (1.0f - dx_b) * dy_b * mv_bad[by1 * bw + bx0]
+                                        + dx_b * dy_b * mv_bad[by1 * bw + bx1];
                             float src_x0 = (float)x - alpha * vx + wdx;
                             float src_y0 = (float)y - alpha * vy + wdy;
                             float src_x1 = (float)x + (1.0f - alpha) * vx + wdx;
@@ -500,15 +557,14 @@ int main(int argc, char **argv) {
                             float p1s = (float)sample_bicubic(k1->y, w, h, src_x1, src_y1);
                             float adiff = fabsf(p0 - p1s);
                             float blend_v = (1.0f - alpha) * p0 + alpha * p1s;
-                            float nearest_v = (alpha < 0.5f) ? p0 : p1s;
-                            if (adiff <= 16.0f) {
-                                base_v = blend_v;
-                            } else if (adiff >= 40.0f) {
-                                base_v = nearest_v;
-                            } else {
-                                float w_occ = (40.0f - adiff) / 24.0f;
-                                base_v = w_occ * blend_v + (1.0f - w_occ) * nearest_v;
-                            }
+                            /* Use crisp un-warped nearest frame on fallback so edges/text never tear */
+                            float nearest_v = (alpha < 0.5f)
+                                ? (float)sample_bicubic(k0->y, w, h, (float)x + wdx, (float)y + wdy)
+                                : (float)sample_bicubic(k1->y, w, h, (float)x + wdx, (float)y + wdy);
+                            float w_diff = (adiff <= 10.0f) ? 1.0f : ((adiff >= 24.0f) ? 0.0f : (24.0f - adiff) / 14.0f);
+                            float w_rel = (bad_w >= 0.45f) ? 0.0f : (1.0f - (bad_w / 0.45f));
+                            float w_occ = w_diff * w_rel;
+                            base_v = w_occ * blend_v + (1.0f - w_occ) * nearest_v;
                         }
 
                         /* Unit-variance luma-coupled Poisson shot + read noise with 2x2 Bayer micro-correlation */
@@ -559,18 +615,27 @@ int main(int argc, char **argv) {
                                              + dx_b * (1.0f - dy_b) * mvy[by0 * bw + bx1]
                                              + (1.0f - dx_b) * dy_b * mvy[by1 * bw + bx0]
                                              + dx_b * dy_b * mvy[by1 * bw + bx1]);
+                            float bad_w = (1.0f - dx_b) * (1.0f - dy_b) * mv_bad[by0 * bw + bx0]
+                                        + dx_b * (1.0f - dy_b) * mv_bad[by0 * bw + bx1]
+                                        + (1.0f - dx_b) * dy_b * mv_bad[by1 * bw + bx0]
+                                        + dx_b * dy_b * mv_bad[by1 * bw + bx1];
                             float u0 = (float)sample_bilinear(k0->u, hw, hh, (float)x - alpha * vx + wdx, (float)y - alpha * vy + wdy);
                             float u1c = (float)sample_bilinear(k1->u, hw, hh, (float)x + (1.0f - alpha) * vx + wdx, (float)y + (1.0f - alpha) * vy + wdy);
                             float v0 = (float)sample_bilinear(k0->v, hw, hh, (float)x - alpha * vx + wdx, (float)y - alpha * vy + wdy);
                             float v1c = (float)sample_bilinear(k1->v, hw, hh, (float)x + (1.0f - alpha) * vx + wdx, (float)y + (1.0f - alpha) * vy + wdy);
+                            float nu = (alpha < 0.5f)
+                                ? (float)sample_bilinear(k0->u, hw, hh, (float)x + wdx, (float)y + wdy)
+                                : (float)sample_bilinear(k1->u, hw, hh, (float)x + wdx, (float)y + wdy);
+                            float nv = (alpha < 0.5f)
+                                ? (float)sample_bilinear(k0->v, hw, hh, (float)x + wdx, (float)y + wdy)
+                                : (float)sample_bilinear(k1->v, hw, hh, (float)x + wdx, (float)y + wdy);
                             float cdiff = fabsf(u0 - u1c) + fabsf(v0 - v1c);
-                            if (cdiff <= 14.0f) {
-                                cu = (1.0f - alpha) * u0 + alpha * u1c;
-                                cv = (1.0f - alpha) * v0 + alpha * v1c;
-                            } else {
-                                cu = (alpha < 0.5f) ? u0 : u1c;
-                                cv = (alpha < 0.5f) ? v0 : v1c;
-                            }
+                            /* Smooth continuous chroma blend coherent with MV reliability (zero binary color blotches) */
+                            float wc_diff = (cdiff <= 6.0f) ? 1.0f : ((cdiff >= 18.0f) ? 0.0f : (18.0f - cdiff) / 12.0f);
+                            float wc_rel = (bad_w >= 0.45f) ? 0.0f : (1.0f - (bad_w / 0.45f));
+                            float wc = wc_diff * wc_rel;
+                            cu = wc * ((1.0f - alpha) * u0 + alpha * u1c) + (1.0f - wc) * nu;
+                            cv = wc * ((1.0f - alpha) * v0 + alpha * v1c) + (1.0f - wc) * nv;
                         }
                         uint32_t rc = xorshift32(&rng) & 255U;
                         int8_t pc = prnu_c[y * hw + x];
@@ -607,7 +672,7 @@ int main(int argc, char **argv) {
 
     free_frame(win[0]); free_frame(win[1]); free_frame(win[2]);
     free_frame(k0); free_frame(k1);
-    free(mvx); free(mvy); free(oy); free(ou); free(ov);
+    free(mvx); free(mvy); free(mv_bad); free(oy); free(ou); free(ov);
     free(prnu); free(prnu_c); free(env_x); free(env_y); free(sin_x); free(cos_y); free(shot_row);
     return 0;
 }
