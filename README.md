@@ -4,15 +4,17 @@
 [![React](https://img.shields.io/badge/React-19-149eca?logo=react)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178c6?logo=typescript)](https://www.typescriptlang.org/)
 [![Python](https://img.shields.io/badge/Python-3.8%2B-3776ab?logo=python)](https://www.python.org/)
+[![C99](https://img.shields.io/badge/Native-C99%20Humanizers-00599c?logo=c)](scripts/native/)
 [![FFmpeg](https://img.shields.io/badge/FFmpeg-AIO%20Pipeline-007808?logo=ffmpeg)](https://ffmpeg.org/)
 [![Docker](https://img.shields.io/badge/Docker-GHCR%20CI%2FCD-2496ed?logo=docker)](.github/workflows/docker-build.yml)
 
-Platform produksi konten **UGC (*User Generated Content*)** berbasis AI sekaligus **Engine Sanitasi & Audit Forensik Video (MetaCleaner Pro)** untuk membuat storyboard yang mengikuti referensi produk, koreografi TikTok Dance, *motion control*, hingga membersihkan jejak metadata SEI, C2PA, dan anomali visual/audio video AI.
+Platform produksi konten **UGC (*User Generated Content*)** berbasis AI sekaligus **Engine Sanitasi, Self-Healing & Audit Forensik Video (MetaCleaner Pro)** untuk menyusun storyboard referensi produk, koreografi TikTok Dance, *motion control*, hingga membersihkan jejak metadata SEI, C2PA, dan anomali visual/audio pada video AI.
 
 ---
 
 ## 📑 Daftar Isi
 
+- [Pembaruan Terbaru (Changelog)](#-pembaruan-terbaru-changelog)
 - [Fitur Utama](#-fitur-utama)
 - [Arsitektur & Tech Stack](#-arsitektur--tech-stack)
 - [Endpoint API](#-endpoint-api)
@@ -30,32 +32,58 @@ Platform produksi konten **UGC (*User Generated Content*)** berbasis AI sekaligu
 
 ---
 
+## 🆕 Pembaruan Terbaru (Changelog)
+
+### Engine MetaCleaner Pro & Native Pipeline
+- **Engine 3-Lapis Self-Healing & Auto-Tuning (`metacleaner-policy-v2.1`)**: Menjalankan siklus verifikasi ulang otomatis terhadap pemicu visual, audio, dan container serta menyimpan penyesuaian parameter per profil melalui `MetaCleanerLearningPanel` dan `SelfHealCycleIndicator` (`/api/meta-cleaner/learning`).
+- **4 Profil Kamera OEM Berbeda**: Mendukung profil **`samsung`**, **`apple`**, **`xiaomi`**, dan **`neutral`** dengan karakter handler, brand MP4, `videoTimescale`, `bframes`, `refs`, serta kurva warna/grain yang dibedakan melalui `data/metacleaner-policy.json`.
+- **Native C99 Humanizers**: Penambahan `scripts/native/frame_humanizer.c` dan `scripts/native/voice_humanizer.c` (dikompilasi via `scripts/build-native.sh`) untuk pemrosesan frame/cadence dan humanisasi vokal berkecepatan tinggi, lengkap dengan engine Python 3 (`scripts/ffmpeg_cleaner.py`) serta fallback Node.js FFmpeg.
+- **Optimasi Performa Encode & Probe CPU**:
+  - Penyesuaian parameter `libx264` di jalur Node maupun Python ke **`veryfast` (`me=hex`, `subme=5`, `b-adapt=1`, `rc-lookahead=15`, `weightp=1`, `trellis=0`)** sambil tetap mempertahankan parameter anti-AI (`ref`, `bframes`, `b-pyramid=normal`, `psy-rd`, `aq-mode=3`, `aq-strength`, `deblock=-1,-1`, `no-dct-decimate=1`, `no-fast-pskip=1`, `keyint`, `min-keyint`).
+  - **Audit Video & Audio Berurutan (1 Thread)**: 4 tahap probe video di `lib/video-probe.ts` dan audit forensik dijalankan berurutan dengan `-threads 1` / `-filter_threads 1` agar tidak lagi memicu perebutan 4 proses dekode paralel.
+  - **Target Thread Encoder/Filter 2 vCPU**: `CLOUD_ENC_THREADS` dan `CLOUD_FILTER_THREADS` menargetkan minimal **2 thread** (otomatis menyesuaikan hingga 4 sesuai kapasitas cgroup container), decoder pada streaming pipe 3-tahap dibatasi ke **1 thread**, dan seluruh `-threads 0` liar diganti dengan batas thread aman.
+
+### Panel Beban Server Real-Time (`ServerResourceBar`)
+- **Schema Terstruktur `schemaVersion: 1`** pada `GET /api/meta-cleaner/server-stats` (`Cache-Control: no-store`, validasi same-origin, formatter aman browser di `lib/server-metrics-format.ts`).
+- **Metrik Container & Process Tree Terpisah**:
+  - **CPU**: perhitungan delta `cgroup v2` / `cgroup v1` / OS ticks (`usedCores`, `% terpakai`, `% host`, `load average`, serta delta `throttling` per job).
+  - **RAM**: memisahkan **RAM Container (cgroup)**, **Process Tree (PSS/RSS + jumlah proses)**, dan **RSS Proses Utama** (tidak dijumlahkan karena saling tumpang tindih).
+  - **Temp / Disk**: ukuran byte eksak pada `os.tmpdir()` dan direktori job sementara (tanpa mengikuti symlink).
+  - **GPU / VGA**: deteksi bersyarat `nvidia-smi` (atau fallback `CPU Mode`).
+  - **Konteks & Peak per Job**: melacak puncak CPU, RAM container, process tree, temp, serta delta throttling selama job aktif berlangsung.
+- **Label Bersih & Status Koneksi**: Badge **`Live` / `Stale` / `Jeda` / `Tidak tersedia`**, panel lipat **Sumber & Definisi Metrik**, label persentase/kapasitas netral (tanpa kata *kuota*/*limit*), serta unit test parser metrik di `lib/server-metrics.test.ts`.
+
+### Stabilitas Upload, Pemulihan Sesi & Unduh Offline
+- **Anti `Rate Exceeded` (HTTP 429)**:
+  - `ServerResourceBar` memakai polling 15 detik, jeda refetch saat tab kembali aktif, guard request tunggal, dan *exponential backoff* (30s → 60s → 120s) dengan membaca header `Retry-After`.
+  - Upload video MetaCleaner dipecah per **4 MB** dengan jeda **180 ms** antar-chunk, penanganan retry probe sadar-429, serta *backoff* SSE/resync (4s → 8s → 15s → 30s).
+- **Perbaikan Pemulihan Sesi Berkelanjutan**: Guard *one-shot restore* agar job lama yang sudah selesai tidak terus memicu probe ulang saat ingin mengunggah video baru, menggunakan `cameraProfileRef`/`upscale1080pRef` terbaru, dan melewati probe `before` pada job yang sudah selesai.
+- **Kontrol Render & Tata Letak Tombol 4 Zona**: Penambahan tombol **Mulai Ulang Render**, **Mulai dari Awal**, **Cek Status Server**, dan strip verifikasi hasil inline agar proses tetap terpantau walau koneksi sempat terputus atau layar ponsel mati.
+- **Pemulihan Tombol `Simpan Offline` (Desktop & Mobile)**: Tombol unduh salinan offline kembali tampil selama `processedBlob` tersedia (bahkan saat tautan server masih aktif), batas cache memori browser dinaikkan dari 25 MB menjadi **40 MB**, dan otomatis terisi ulang saat pemulihan sesi maupun **Cek Status Server**, lengkap dengan keterangan status ketersediaan offline.
+
+### Akses Studio, Deployment & Kebersihan Repo
+- **Perbaikan `PasswordGate`**: Layar muat singkat saat pemeriksaan sesi, pembacaan nilai *autofill* browser, tombol akses selalu aktif setelah halaman siap, dan pesan validasi bila sandi kosong.
+- **Script `start` Universal**: Fallback otomatis di `package.json` untuk menjalankan `server.js`, `.next/standalone/server.js`, atau `next start -H 0.0.0.0 -p $PORT` dengan dukungan deteksi port proxy Cloud Run.
+- **Pembersihan File Final**: Seluruh lampiran `.mp4`, `.txt`, dan `.json` uji coba yang tidak digunakan di `public/assets/aistudio/` telah dihapus (logo aplikasi dan konfigurasi inti tetap utuh).
+
+---
+
 ## ✨ Fitur Utama
 
 ### 1. UGC Creator Studio & Storyboard Generator
 - **AI Storyboard Generator & Reference Tracking**: Menyusun storyboard *scene-by-scene* (hook, problem, demo produk, CTA, framing kamera, pencahayaan, dan audio) yang mengikuti referensi visual maupun brief produk.
-- **Direct Link Extractor & Auto-Detect Product**: Mengekstrak informasi produk/referensi langsung dari tautan atau deskripsi (`DirectLinkExtractorBar`) untuk mengisi konteks generator secara otomatis.
-- **TikTok Dance Studio & Motion Control**:
-  - Generator storyboard khusus koreografi/dance TikTok (`TikTokDanceStudio`).
-  - Analisis video referensi gerak untuk panduan kontrol gerakan & framing (`MotionControlPanel`).
-- **Hook Generator, Scene Enhancer & Continuity Audit**:
-  - Menghasilkan variasi *hook* pembuka video dengan retensi tinggi (`HookGeneratorModal`).
-  - Menyempurnakan detail visual/dialog tiap scene (`SceneCard`) serta mengaudit konsistensi visual antar-scene.
-- **Compliance Checker**: Deteksi kata/klaim berisiko pada naskah dan caption beserta saran pengganti yang aman.
-- **Creator Utilities**:
-  - *Drag-and-drop* urutan scene (`@dnd-kit`).
-  - **Teleprompter Mode**, **Script Table View**, **Rate Card Calculator**, dan **Caption Generator**.
-  - Ekspor ke JSON / Print / PDF (`ExportModal`) serta penyimpanan proyek otomatis di browser (*LocalStorage* + *IndexedDB*).
+- **Direct Link Extractor & Auto-Detect Product**: Mengekstrak informasi produk/referensi langsung dari tautan atau deskripsi (`DirectLinkExtractorBar`).
+- **TikTok Dance Studio & Motion Control**: Generator koreografi TikTok (`TikTokDanceStudio`) dan analisis video referensi gerak (`MotionControlPanel`).
+- **Hook Generator, Scene Enhancer & Continuity Audit**: Variasi *hook* retensi tinggi (`HookGeneratorModal`), penyempurnaan tiap scene (`SceneCard`), serta audit konsistensi antar-scene.
+- **Compliance Checker & Creator Utilities**: Deteksi kata/klaim berisiko, *drag-and-drop* urutan scene (`@dnd-kit`), **Teleprompter Mode**, **Script Table View**, **Rate Card Calculator**, **Caption Generator**, ekspor JSON/Print/PDF (`ExportModal`), dan penyimpanan proyek lokal (*LocalStorage* + *IndexedDB*).
 
-### 2. MetaCleaner Pro & Audit Forensik AI (AIO V5 Engine)
-- **Real-Time Deep-Scan Metadata SEI**: Progress bar langsung untuk memindai kontainer MP4 dan bitstream video secara mendalam sebelum & sesudah pembersihan.
-- **Panel "Pemicu AI" (*AI Trigger Checklist*)**: Menampilkan elemen spesifik yang terdeteksi sebagai pemicu watermark/AI pada komponen *Audit Forensik & Log* (layer `SEI_NAL`, `C2PA_JUMBF`, `UUID_BOX`, `VENDOR_TAG`, dan `CONTAINER_MUXER`) lengkap dengan *offset hex*, *ASCII/hex preview*, alasan deteksi, serta langkah perbaikannya.
-- **CSPRNG Bitstream Scrambler & Zero-SEI Scrubbing**: Mengacak payload tersembunyi (SynthID, SEI NAL Unit Type 6 pada H.264 dan Type 39/40 pada HEVC) serta atom provenance (`uuid`, `c2pa`, `jumb`, `udta`, `meta`, `XMP_`) sebelum tahap re-encoding.
-- **Zero-Crop Non-Linear Pixel Warp (`remap`)**: Mendispersi kisi piksel AI/SynthID di area interior menggunakan peta perpindahan sinusoidal multi-harmonik (`±3.4–4.6 px`) dengan pergeseran tepat `0 px` di seluruh tepi kanvas—tanpa *crop*, rotasi, atau distorsi tepi sehingga teks/caption di atas & bawah video tetap **100% utuh tanpa terpotong**.
-- **Zero-Ghosting Crisp 30fps Cadence**: Menghapus *frame blending* (`tmix`) yang menyebabkan bayangan berbayang (*shadow movement*) dan menormalkan frame AI (`24fps`/pulldown) via `mpdecimate` serta interpolasi fase jendela sempit (`102..154`) ke 30fps CFR yang tajam.
-- **Pre-Upscale ISP Grading & CAS-Before-Grain**: Rantai *diffusion residual scrub* (`hqdn3d`) + *asymmetric Lanczos resample* + `chromashift` + *color grading* (`colorchannelmixer`/`curves`/`eq`/`colorbalance`/`hue`) + upscale `1080p spline` + `cas` ringan sebelum injeksi temporal Gaussian Bayer CMOS *micro-grain* pada tahap akhir, menjaga `Static Delta >= 0.22` serta detail teks tetap tajam.
-- **Adaptive Speech Loudness & Calibrated Room Air Audio**: Normalisasi kenyaringan vokal otomatis (`-19.5 dB`), pelestarian jeda napas alami (`trim_start` `18–36 ms`), *dual-mic stereo acoustic reflection*, dan injeksi *adaptive thermal mic air* (`>16–18 kHz`) sehingga lolos pemeriksaan spektrum vocoder sekaligus bebas dari peringatan *white-noise hiss* (`noiseFloorDb <= -38 dB`).
-- **Dynamic Output Naming & Physical MP4 Box Compaction**: Penamaan file otomatis mempertahankan nama file asli (`<nama_asli>_output_bersih.mp4`), menghapus fisik atom `free`/`skip`, serta menghitung ulang tabel offset `stco`/`co64` MP4.
+### 2. MetaCleaner Pro & Audit Forensik AI
+- **Real-Time Deep-Scan Metadata & Pemicu AI**: Progress bar langsung untuk memindai kontainer MP4/MOV, SEI NAL, C2PA/JUMBF, UUID, tag vendor, dan anomali audio-visual sebelum & sesudah pembersihan.
+- **CSPRNG Bitstream Scrambler & Zero-SEI Scrubbing**: Mengacak payload tersembunyi (SynthID, SEI NAL Type 6 H.264 / Type 39–40 HEVC) dan atom provenance sebelum re-encoding.
+- **Zero-Crop Non-Linear Warp & Humanisasi Visual/Audio**: Peta perpindahan interior tanpa crop tepi, penyesuaian frame rate CFR 30fps bersih, `cas` + *micro-grain* CMOS terkalibrasi, serta normalisasi vokal dan *room air* adaptif.
+- **4 Profil Kamera OEM**: Pilihan profil **`samsung`**, **`apple`**, **`xiaomi`**, dan **`neutral`** dengan kebijakan kontinu di `data/metacleaner-policy.json`.
+- **Self-Healing 3 Lapis & Unduh Offline**: Verifikasi otomatis pasca-render, tombol **Mulai Ulang Render**, **Mulai dari Awal**, **Cek Status Server**, serta tombol **Simpan Offline** (hingga 40 MB di memori browser) di desktop maupun mobile.
+- **Panel Beban Server Real-Time**: Pemantauan CPU, throttling, RAM container/process tree/RSS, temp exact bytes, GPU, dan konteks/peak job langsung dari header aplikasi.
 
 ---
 
@@ -63,33 +91,36 @@ Platform produksi konten **UGC (*User Generated Content*)** berbasis AI sekaligu
 
 | Lapisan | Teknologi |
 |---|---|
-| **Frontend** | Next.js 15 (App Router), React 19, TypeScript 5, Tailwind CSS v4, Lucide Icons, Motion, `@dnd-kit` |
-| **Backend & AI** | Next.js API Routes (`Node.js` runtime), `@google/genai` (server-side Gemini API) |
-| **Media Pipeline** | Python 3 (`scripts/ffmpeg_cleaner.py`) sebagai engine utama + Node.js FFmpeg wrapper sebagai fallback |
-| **Binary Tools** | `ffmpeg` & `ffprobe` (didukung `ffmpeg-static` & `ffprobe-static` maupun binary sistem) |
+| **Frontend** | Next.js 15 (App Router), React 19, TypeScript 5.9, Tailwind CSS v4, Lucide Icons, Motion, `@dnd-kit` |
+| **Backend & AI** | Next.js API Routes (`Node.js` runtime), `@google/genai` (server-side Gemini API + rotasi multi-key) |
+| **Media Pipeline** | Python 3 (`scripts/ffmpeg_cleaner.py`), Native C99 (`frame_humanizer` & `voice_humanizer`), serta Node.js FFmpeg fallback |
+| **Binary Tools** | `ffmpeg` & `ffprobe` (mendukung `ffmpeg-static` / `ffprobe-static` maupun binary sistem) |
 | **Container Parser** | `mp4box` + custom ISO-BMFF & H.264/HEVC NAL unit parser |
+| **Monitoring** | Read-only `cgroup v2/v1` + `/proc` PSS/RSS + `os.tmpdir()` exact sizing (`schemaVersion: 1`) |
 
 ---
 
 ## 🔌 Endpoint API
 
-| Endpoint | Fungsi |
-|---|---|
-| `POST /api/generate-storyboard` | Generate storyboard UGC utama dari brief & referensi |
-| `POST /api/refine-storyboard` | Revisi & penyempurnaan lanjutan storyboard yang sudah ada |
-| `POST /api/generate-dance-storyboard` | Generate storyboard koreografi TikTok Dance |
-| `POST /api/analyze-motion-video` | Analisis video referensi untuk panduan *Motion Control* |
-| `POST /api/auto-detect-product` | Ekstraksi & deteksi produk otomatis dari link/input |
-| `POST /api/generate-hooks` | Generate variasi *hook* pembuka video |
-| `POST /api/enhance-scene` | Sempurnakan narasi & arahan visual per scene |
-| `POST /api/audit-continuity` | Audit konsistensi visual dan naratif antar-scene |
-| `POST /api/generate-caption` | Generate caption & hashtag media sosial |
-| `POST /api/meta-cleaner/upload` | Unggah video ke server untuk diproses MetaCleaner Pro |
-| `POST /api/meta-cleaner` | Jalankan pipeline pembersihan & sanitasi video |
-| `GET /api/meta-cleaner/progress` | Polling progres encoding & deep-scan secara real-time |
-| `POST /api/meta-cleaner/probe` | Audit forensik bitstream, SEI, container, & visual/audio |
-| `GET/DELETE /api/meta-cleaner/download` | Unduh video bersih & sweep file *dormant* di `/tmp` |
-| `GET /api/health` | Health check server (`200 OK`) |
+| Endpoint | Method | Fungsi |
+|---|---|---|
+| `/api/generate-storyboard` | `POST` | Generate storyboard UGC utama dari brief & referensi |
+| `/api/refine-storyboard` | `POST` | Revisi & penyempurnaan lanjutan storyboard |
+| `/api/generate-dance-storyboard` | `POST` | Generate storyboard koreografi TikTok Dance |
+| `/api/analyze-motion-video` | `POST` | Analisis video referensi untuk panduan *Motion Control* |
+| `/api/auto-detect-product` | `POST` | Ekstraksi & deteksi produk otomatis dari link/input |
+| `/api/generate-hooks` | `POST` | Generate variasi *hook* pembuka video |
+| `/api/enhance-scene` | `POST` | Sempurnakan narasi & arahan visual per scene |
+| `/api/audit-continuity` | `POST` | Audit konsistensi visual dan naratif antar-scene |
+| `/api/generate-caption` | `POST` | Generate caption & hashtag media sosial |
+| `/api/meta-cleaner/upload` | `GET` / `POST` / `DELETE` | Cek sesi upload, unggah chunk 4 MB, atau hapus file upload sementara |
+| `/api/meta-cleaner` | `POST` | Jalankan pipeline pembersihan, humanisasi & self-healing video |
+| `/api/meta-cleaner/progress` | `GET` / `POST` | Pantau progres encoding/SSE & status pemulihan job secara real-time |
+| `/api/meta-cleaner/probe` | `POST` | Audit forensik bitstream, SEI, container, & visual/audio (berurutan 1 thread) |
+| `/api/meta-cleaner/download` | `GET` / `DELETE` | Unduh video bersih (inline/attachment) & sweep file *dormant* di `/tmp` |
+| `/api/meta-cleaner/learning` | `GET` / `POST` | Baca/perbarui histori auto-tuning & evaluasi kebijakan 3-lapis |
+| `/api/meta-cleaner/server-stats` | `GET` | Metrik real-time CPU, RAM, temp, GPU & peak job (`schemaVersion: 1`) |
+| `/api/health` | `GET` | Health check server (`200 OK`) |
 
 ---
 
@@ -97,22 +128,46 @@ Platform produksi konten **UGC (*User Generated Content*)** berbasis AI sekaligu
 
 ```text
 ├── app/
-│   ├── api/                  # Seluruh endpoint AI & MetaCleaner Pro
+│   ├── api/                        # Seluruh endpoint AI, MetaCleaner Pro & Server Stats
 │   ├── globals.css
 │   ├── layout.tsx
 │   └── page.tsx
-├── components/               # UI Studio, MetaCleanerPro, SceneCard, Teleprompter, ExportModal, dll.
-├── lib/                      # Gemini client, video-probe, bitstream-scrambler, progress tracker
+├── components/
+│   ├── MetaCleanerPro.tsx          # Workspace utama sanitasi, upload chunk, offline cache & kontrol 4 zona
+│   ├── MetaCleanerLearningPanel.tsx# Panel status auto-tuning & ekspor acuan kebijakan
+│   ├── SelfHealCycleIndicator.tsx  # Indikator siklus self-healing 3 lapis
+│   ├── ServerResourceBar.tsx       # Panel beban server real-time (Live/Stale/Jeda + 429 backoff)
+│   ├── PasswordGate.tsx            # Gerbang akses studio dengan dukungan autofill
+│   └── ...                         # StudioWorkspace, SceneCard, TikTokDanceStudio, ExportModal, dll.
+├── data/
+│   └── metacleaner-policy.json     # Kebijakan kalibrasi & 4 profil kamera OEM (v2.1)
+├── lib/
+│   ├── decision-engine.ts          # Engine keputusan adaptif profil kamera & parameter
+│   ├── metacleaner-learning.ts     # Persistensi delta auto-tuning per profil
+│   ├── video-probe.ts              # Audit forensik berurutan (1 thread) & parser BMFF/SEI
+│   ├── bitstream-scrambler.ts      # CSPRNG bitstream watermark scrambler
+│   ├── meta-cleaner-progress.ts    # Tracker progres atomik & auto-clean TTL
+│   ├── server-metrics.ts           # Collector cgroup v2/v1, /proc PSS/RSS & JobPeakTracker
+│   ├── server-metrics-format.ts    # Tipe & formatter browser-safe (schemaVersion: 1)
+│   ├── server-metrics.test.ts      # Unit test parser & kalkulator metrik server
+│   └── ...                         # Gemini client/key-pool, link extractor, helpers
 ├── scripts/
-│   ├── ffmpeg_cleaner.py     # Cloud Python FFmpeg Anti-AI & Zero-SEI pipeline
-│   └── prepare-standalone.js # Post-build helper untuk Next.js standalone output
-├── utils/                    # Compliance checker & storage helpers (LocalStorage/IndexedDB)
+│   ├── native/
+│   │   ├── frame_humanizer.c       # Humanizer video C99 (cadence, warp, grain)
+│   │   └── voice_humanizer.c       # Humanizer audio C99 (LSF/formant & room air)
+│   ├── build-native.sh             # Script kompilasi binary C99 ke scripts/bin/
+│   ├── ffmpeg_cleaner.py           # Pipeline utama Python 3 + FFmpeg
+│   ├── decision_engine.py          # Engine keputusan Python
+│   ├── frame_humanizer.py          # Wrapper/fallback frame humanizer Python
+│   ├── voice_humanizer.py          # Wrapper/fallback voice humanizer Python
+│   └── prepare-standalone.js       # Post-build helper untuk Next.js standalone output
+├── utils/                          # Compliance checker & storage helpers (LocalStorage/IndexedDB)
 ├── .github/workflows/
-│   └── docker-build.yml      # GitHub Actions CI/CD build & push ke GHCR
-├── Dockerfile                # Multi-stage Docker (Node 20 + Python 3 + FFmpeg)
-├── docker-compose.yml        # Konfigurasi compose siap produksi
-├── server.js                 # Server entry point production
-└── .env.example              # Template environment variables
+│   └── docker-build.yml            # GitHub Actions CI/CD build & push ke GHCR
+├── Dockerfile                      # Multi-stage Docker (Node + Python 3 + FFmpeg)
+├── docker-compose.yml              # Konfigurasi compose siap produksi
+├── server.js                       # Server entry point production
+└── .env.example                    # Template environment variables
 ```
 
 ---
@@ -122,8 +177,9 @@ Platform produksi konten **UGC (*User Generated Content*)** berbasis AI sekaligu
 - **OS**: Linux (Ubuntu 20.04/22.04/24.04 LTS direkomendasikan), macOS, atau Windows (WSL2)
 - **Node.js**: v20.x LTS atau lebih baru
 - **Python**: v3.8+ (untuk menjalankan `scripts/ffmpeg_cleaner.py`)
+- **GCC / CC (Opsional namun direkomendasikan)**: untuk mengompilasi native binary C99 (`frame_humanizer` & `voice_humanizer`)
 - **FFmpeg & FFprobe**: v5.x / v6.x / v7.x
-- **Resource Disarankan**: Minimal **2 vCPU** dan **4 GB RAM** (untuk encoding video 1080p)
+- **Resource Disarankan**: Minimal **2 vCPU** dan **4 GB RAM** (penting untuk mencegah CPU throttling saat encoding 1080p)
 
 ---
 
@@ -140,7 +196,12 @@ Platform produksi konten **UGC (*User Generated Content*)** berbasis AI sekaligu
    npm install
    ```
 
-3. **Siapkan environment variables**
+3. **Kompilasi binary native C99 (opsional di Linux/macOS dengan `gcc`)**
+   ```bash
+   bash scripts/build-native.sh
+   ```
+
+4. **Siapkan environment variables**
    ```bash
    cp .env.example .env.local
    ```
@@ -150,15 +211,16 @@ Platform produksi konten **UGC (*User Generated Content*)** berbasis AI sekaligu
    APP_URL="http://localhost:3000"
    ```
 
-4. **Jalankan server development**
+5. **Jalankan server development**
    ```bash
    npm run dev
    ```
    Akses aplikasi di `http://localhost:3000`.
 
-5. **Lint & build production**
+6. **Lint, unit test metrik server & build production**
    ```bash
    npm run lint
+   npx tsc lib/server-metrics.ts lib/server-metrics-format.ts lib/server-metrics.test.ts --module commonjs --target es2022 --moduleResolution node --esModuleInterop --outDir /tmp/mc-metrics-test && node --test /tmp/mc-metrics-test/server-metrics.test.js && rm -rf /tmp/mc-metrics-test
    npm run build
    npm run start
    ```
@@ -170,7 +232,7 @@ Platform produksi konten **UGC (*User Generated Content*)** berbasis AI sekaligu
 | Variabel | Wajib | Keterangan |
 |---|---|---|
 | `GEMINI_API_KEY` | Ya | API Key utama Google Gemini (hanya diakses di server-side API Routes). |
-| `GEMINI_API_KEYS` | Tidak | Daftar API key tambahan dipisahkan koma (atau gunakan `GEMINI_API_KEY_2`, `GEMINI_API_KEY_3`, dst.) untuk rotasi otomatis saat terkena limit `429`. |
+| `GEMINI_API_KEYS` | Tidak | Daftar API key tambahan dipisahkan koma (atau `GEMINI_API_KEY_2`, `GEMINI_API_KEY_3`, dst.) untuk rotasi otomatis saat terkena limit `429`. |
 | `APP_URL` | Ya | URL publik aplikasi (contoh: `http://localhost:3000` atau domain produksi). |
 | `PORT` | Tidak | Port HTTP server (default: `3000`). |
 | `HOSTNAME` | Tidak | Host binding (default: `0.0.0.0`). |
@@ -203,6 +265,7 @@ sudo apt install -y nodejs
 sudo npm install -g pm2
 
 npm install
+bash scripts/build-native.sh
 npm run build
 pm2 start server.js --name "ugc-master"
 pm2 save
@@ -245,6 +308,8 @@ gcloud run deploy ugc-master \
   --set-env-vars GEMINI_API_KEY="AIzaSy...",APP_URL="https://URL_CLOUD_RUN_ANDA"
 ```
 
+> **Catatan CPU & RAM**: Batas CPU dan RAM diatur oleh container hosting (bukan dari kode aplikasi). Jika panel beban server menampilkan kapasitas `~1 vCPU` dan terjadi *CPU throttling* tinggi saat merender video, naikkan alokasi di **Cloud Run → Edit & deploy new revision → Container → CPU (`2 vCPU` atau lebih) & Memory (`4 GiB` atau lebih)**.
+
 ### 4. GitHub Actions CI/CD (GHCR)
 
 File `.github/workflows/docker-build.yml` otomatis membangun Docker image (`linux/amd64`) dan melakukan push ke `ghcr.io/<username>/<repo>` saat ada *push* ke branch `main`/`master` atau tag semver (`v*.*.*`).
@@ -253,7 +318,7 @@ File `.github/workflows/docker-build.yml` otomatis membangun Docker image (`linu
 
 ## 🧹 Pemeliharaan & Auto-Clean Server
 
-- **Auto-Clean TTL (5 Menit)**: Video input/output sementara di `/tmp` dihapus otomatis setelah TTL berakhir.
+- **Auto-Clean TTL (5 Menit)**: Video input/output sementara di `os.tmpdir()` dihapus otomatis setelah TTL berakhir. Gunakan tombol **Simpan Offline** sebelum 5 menit berakhir (atau otomatis tersimpan di memori browser untuk video ≤ 40 MB).
 - **Background Sweeper**: Membersihkan file *dormant/orphan* di server secara berkala.
 - **Sweep Manual via HTTP**:
   ```bash
@@ -264,6 +329,9 @@ File `.github/workflows/docker-build.yml` otomatis membangun Docker image (`linu
 
 ## 🛟 Troubleshooting
 
+- **CPU menyentuh 100% / Throttling tinggi saat render**: Pastikan container hosting memakai minimal **2 vCPU** (atau lebih di Cloud Run). Aplikasi sudah menargetkan 2 thread encoder/filter, `veryfast`, dan probe berurutan 1 thread agar penggunaan CPU lebih efisien.
+- **HTTP 429 (`Rate exceeded`)**: Biarkan backoff otomatis berjalan beberapa detik; aplikasi sudah memperlambat polling panel server (15s), memberi jeda antar-chunk upload (180 ms), dan membatasi retry SSE/probe secara eksponensial.
+- **Tombol `Simpan Offline` tidak muncul**: Cache memori browser dibatasi hingga **40 MB** untuk menjaga stabilitas RAM ponsel. Video di atas 40 MB diunduh langsung melalui tombol unduh server sebelum batas auto-clean 5 menit.
 - **HTTP 413 (`Payload Too Large`)**: Pastikan `client_max_body_size 500M;` sudah dipasang di konfigurasi Nginx.
 - **Health Check**: Jalankan `curl -I http://127.0.0.1:3000/api/health` (harus mengembalikan `200 OK`).
 - **OOM saat render 1080p**: Gunakan minimal 4 GB RAM atau aktifkan *swap file* di VPS.
