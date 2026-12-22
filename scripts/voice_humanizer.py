@@ -27,6 +27,16 @@ def _get_voice_dsp_binary() -> str | None:
                 pass
         if os.access(_PREBUILT_BIN, os.X_OK):
             return _PREBUILT_BIN
+        try:
+            import tempfile
+            tmp_bin = os.path.join(tempfile.gettempdir(), "mc_voice_humanizer_bin")
+            if not os.path.isfile(tmp_bin) or os.path.getsize(tmp_bin) != os.path.getsize(_PREBUILT_BIN):
+                shutil.copyfile(_PREBUILT_BIN, tmp_bin)
+            os.chmod(tmp_bin, 0o755)
+            if os.access(tmp_bin, os.X_OK):
+                return tmp_bin
+        except Exception:
+            pass
     if os.environ.get("MC_ALLOW_RUNTIME_CC") != "1":
         return None
     gcc = shutil.which("gcc")

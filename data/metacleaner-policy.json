@@ -50,7 +50,7 @@
     "samsung": {
       "label": "Samsung Galaxy S24 (MediaCodec / One UI ISP)",
       "majorBrand": "mp42",
-      "compatibleBrands": "mp42isomiso5",
+      "compatibleBrands": "mp42isom",
       "minorVersion": "0",
       "videoHandler": "VideoHandle",
       "audioHandler": "SoundHandle",

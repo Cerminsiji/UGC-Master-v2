@@ -392,7 +392,8 @@ int main(int argc, char **argv) {
         int keep = 1;
         double dm0 = 0.0, dp0 = 0.0;
         check_frame_pair(k0, win[1], dw, dh, &dm0, &dp0);
-        if (dm0 < 0.14 && dp0 <= 1.0 && consec_dup_drop < 2) {
+        int is_dup_frame = (dm0 < 0.45 && dp0 <= 1.0) || (dm0 < 0.28 && dp0 <= 2.0);
+        if (is_dup_frame && consec_dup_drop < 2) {
             keep = 0;
             dropped_dup++;
             consec_dup_drop++;

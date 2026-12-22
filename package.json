@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "NODE_OPTIONS='--max-old-space-size=1536' NODE_ENV=production next build && node scripts/prepare-standalone.js",
-    "start": "node server.js",
+    "start": "sh -c 'if [ -f server.js ]; then exec node server.js; elif [ -f .next/standalone/server.js ]; then exec node .next/standalone/server.js; else APP_PORT=\"$PORT\"; if [ -n \"$NGINX_PORT\" ] && [ \"$PORT\" = \"$NGINX_PORT\" ] && [ -n \"$DEFAULT_APP_PORT\" ]; then APP_PORT=\"$DEFAULT_APP_PORT\"; fi; exec ./node_modules/.bin/next start -H 0.0.0.0 -p \"${APP_PORT:-3000}\"; fi'",
     "lint": "NODE_OPTIONS='--max-old-space-size=1024' tsc --noEmit && NODE_OPTIONS='--max-old-space-size=1024' eslint .",
     "clean": "next clean"
   },

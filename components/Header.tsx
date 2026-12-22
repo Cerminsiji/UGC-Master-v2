@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { StoryboardViewMode, Scene } from '../types';
 import { formatDuration } from '../utils/helpers';
+import { ServerResourceBar } from './ServerResourceBar';
 
 interface HeaderProps {
   title: string;
@@ -245,17 +246,18 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Right: Tools & Primary Actions */}
         {viewMode === 'meta_cleaner' ? (
-          onLogout && (
-            <div className="hidden xl:flex items-center justify-end shrink-0">
+          <div className="flex items-center justify-start sm:justify-end gap-2 shrink-0 max-w-full">
+            <ServerResourceBar />
+            {onLogout && (
               <button
                 onClick={onLogout}
-                className="p-2 rounded-xl bg-[#121927] hover:bg-red-950/40 text-slate-400 hover:text-red-300 border border-[#222e47] hover:border-red-800/40 transition-all active:scale-95"
+                className="hidden xl:flex p-2 rounded-xl bg-[#121927] hover:bg-red-950/40 text-slate-400 hover:text-red-300 border border-[#222e47] hover:border-red-800/40 transition-all active:scale-95 shrink-0"
                 title="Keluar & Kunci Studio"
               >
                 <Lock className="w-3.5 h-3.5" />
               </button>
-            </div>
-          )
+            )}
+          </div>
         ) : (
         <div className="flex items-center flex-wrap gap-2 justify-end">
           

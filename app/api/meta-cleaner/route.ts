@@ -27,7 +27,7 @@ import {
   writeProgressAtomicSync,
   writeUploadMeta,
 } from '@/lib/meta-cleaner-progress';
-import { resolveMediaBinary } from '@/lib/video-probe';
+import { probeVideoFile, resolveMediaBinary, type ExternalProbeReport } from '@/lib/video-probe';
 import {
   buildDecisionPlan,
   detInt,
@@ -41,6 +41,12 @@ import {
   scrambleWatermarkBitstreamsInPlace,
   type SynthIdScrambleMode,
 } from '@/lib/bitstream-scrambler';
+import {
+  classifyProbeTriggers,
+  getProfileTuningOverrides,
+  recordProbeOutcomeAndAutoTune,
+  type ProfileTuningDeltas,
+} from '@/lib/metacleaner-learning';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -120,6 +126,78 @@ function resolveVoiceHumanizerScriptPath(): string | null {
     try {
       if (fsSync.existsSync(candidate) && fsSync.statSync(candidate).isFile()) {
         return candidate;
+      }
+    } catch {}
+  }
+  return null;
+}
+
+function resolveFrameHumanizerBinary(): string | null {
+  const candidates = [
+    path.join(process.cwd(), 'scripts', 'bin', 'frame_humanizer'),
+    path.join(process.cwd(), '.next', 'standalone', 'scripts', 'bin', 'frame_humanizer'),
+    path.resolve(process.cwd(), '..', '..', 'scripts', 'bin', 'frame_humanizer'),
+    '/workspace/scripts/bin/frame_humanizer',
+    '/app/applet/scripts/bin/frame_humanizer',
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (!fsSync.existsSync(candidate) || !fsSync.statSync(candidate).isFile()) continue;
+      try {
+        fsSync.accessSync(candidate, fsSync.constants.X_OK);
+        return candidate;
+      } catch {
+        try {
+          fsSync.chmodSync(candidate, 0o755);
+          fsSync.accessSync(candidate, fsSync.constants.X_OK);
+          return candidate;
+        } catch {
+          const tmpBin = path.join(os.tmpdir(), 'mc_frame_humanizer_node_bin');
+          const srcSize = fsSync.statSync(candidate).size;
+          const dstSize = fsSync.existsSync(tmpBin) ? fsSync.statSync(tmpBin).size : -1;
+          if (dstSize !== srcSize) {
+            fsSync.copyFileSync(candidate, tmpBin);
+          }
+          fsSync.chmodSync(tmpBin, 0o755);
+          fsSync.accessSync(tmpBin, fsSync.constants.X_OK);
+          return tmpBin;
+        }
+      }
+    } catch {}
+  }
+  return null;
+}
+
+function resolveVoiceHumanizerBinary(): string | null {
+  const candidates = [
+    path.join(process.cwd(), 'scripts', 'bin', 'voice_humanizer'),
+    path.join(process.cwd(), '.next', 'standalone', 'scripts', 'bin', 'voice_humanizer'),
+    path.resolve(process.cwd(), '..', '..', 'scripts', 'bin', 'voice_humanizer'),
+    '/workspace/scripts/bin/voice_humanizer',
+    '/app/applet/scripts/bin/voice_humanizer',
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (!fsSync.existsSync(candidate) || !fsSync.statSync(candidate).isFile()) continue;
+      try {
+        fsSync.accessSync(candidate, fsSync.constants.X_OK);
+        return candidate;
+      } catch {
+        try {
+          fsSync.chmodSync(candidate, 0o755);
+          fsSync.accessSync(candidate, fsSync.constants.X_OK);
+          return candidate;
+        } catch {
+          const tmpBin = path.join(os.tmpdir(), 'mc_voice_humanizer_node_bin');
+          const srcSize = fsSync.statSync(candidate).size;
+          const dstSize = fsSync.existsSync(tmpBin) ? fsSync.statSync(tmpBin).size : -1;
+          if (dstSize !== srcSize) {
+            fsSync.copyFileSync(candidate, tmpBin);
+          }
+          fsSync.chmodSync(tmpBin, 0o755);
+          fsSync.accessSync(tmpBin, fsSync.constants.X_OK);
+          return tmpBin;
+        }
       }
     } catch {}
   }
@@ -363,7 +441,8 @@ async function runPythonCleaner(
   progressFilePath?: string,
   deepScan = true,
   humanizationPreset = 'full_human',
-  synthidScrambleMode: SynthIdScrambleMode = 'aggressive'
+  synthidScrambleMode: SynthIdScrambleMode = 'aggressive',
+  tuningOverrides?: ProfileTuningDeltas | null
 ): Promise<{
   success: boolean;
   timedOut?: boolean;
@@ -402,6 +481,19 @@ async function runPythonCleaner(
     '--defer-fail-to-caller',
     'true',
   ];
+  if (tuningOverrides) {
+    args.push(
+      '--tuning-json',
+      JSON.stringify({
+        grainMultDelta: tuningOverrides.grainMultDelta,
+        aqBiasDelta: tuningOverrides.aqBiasDelta,
+        warpScaleDelta: tuningOverrides.warpScaleDelta,
+        pinkScaleDelta: tuningOverrides.pinkScaleDelta,
+        bframeMinFloor: tuningOverrides.bframeMinFloor,
+        preferMcfiDedup: tuningOverrides.preferMcfiDedup,
+      })
+    );
+  }
   if (progressFilePath) {
     args.push('--progress-file', progressFilePath, '--job-id', jobId);
   }
@@ -1204,9 +1296,9 @@ async function auditWavForensicsNode(wavPath: string, maxDur = 18.0): Promise<Wa
       [
         '-hide_banner',
         '-threads',
-        '2',
+        '1',
         '-filter_threads',
-        '2',
+        '1',
         '-t',
         tLim,
         '-i',
@@ -1307,9 +1399,9 @@ async function auditVisualForensicsNode(videoPath: string): Promise<VisualForens
       [
         '-hide_banner',
         '-threads',
-        '2',
+        '1',
         '-filter_threads',
-        '2',
+        '1',
         '-t',
         '2.5',
         '-i',
@@ -1334,9 +1426,9 @@ async function auditVisualForensicsNode(videoPath: string): Promise<VisualForens
       [
         '-hide_banner',
         '-threads',
-        '2',
+        '1',
         '-filter_threads',
-        '2',
+        '1',
         '-t',
         '6',
         '-i',
@@ -1495,8 +1587,9 @@ async function renderCalibratedAudioWavNode(params: {
   let sourceAudioPath = params.effectiveInputPath;
   const humRawWav = `${params.wavPath}.hum_raw.wav`;
   const humProcWav = `${params.wavPath}.hum_proc.wav`;
-  const humScript = resolveVoiceHumanizerScriptPath();
-  if (humScript && !suppressHfHiss && params.audioMeanDb > -65.0) {
+  const vhBin = resolveVoiceHumanizerBinary();
+  const humScript = vhBin ? null : resolveVoiceHumanizerScriptPath();
+  if ((vhBin || humScript) && !suppressHfHiss && params.audioMeanDb > -65.0) {
     try {
       await runFfmpeg(
         [
@@ -1522,11 +1615,19 @@ async function renderCalibratedAudioWavNode(params: {
       );
       const rawSt = await fs.stat(humRawWav).catch(() => null);
       if (rawSt && rawSt.size > 4096) {
-        await execFileAsync(
-          'python3',
-          [humScript, humRawWav, humProcWav, String(params.jobProfile.seedAir || 123456)],
-          { env: getExecEnv(), timeout: 35000, maxBuffer: 4 * 1024 * 1024 }
-        );
+        if (vhBin) {
+          await execFileAsync(
+            vhBin,
+            [humRawWav, humProcWav, String(params.jobProfile.seedAir || 123456), '0'],
+            { env: getExecEnv(), timeout: 35000, maxBuffer: 4 * 1024 * 1024 }
+          );
+        } else if (humScript) {
+          await execFileAsync(
+            'python3',
+            [humScript, humRawWav, humProcWav, String(params.jobProfile.seedAir || 123456)],
+            { env: getExecEnv(), timeout: 35000, maxBuffer: 4 * 1024 * 1024 }
+          );
+        }
         const procSt = await fs.stat(humProcWav).catch(() => null);
         if (procSt && procSt.size > 4096) {
           sourceAudioPath = humProcWav;
@@ -2286,7 +2387,779 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
   const warpYPath = path.join(os.tmpdir(), `metacleaner_wy_${activeJobId}_${Date.now()}.nut`);
 
   try {
+    const activeTuning = await getProfileTuningOverrides(cameraProfileField).catch(() => null);
+    const shouldRunClosedLoopProbe = cleanerMode === 'all_in_one' || cleanerMode === 'safe_mode';
+
+    const neutralizeFileInPlace = async (filePath: string): Promise<boolean> => {
+      const st = await fs.stat(filePath).catch(() => null);
+      if (!st || st.size <= 16384 || st.size > 250 * 1024 * 1024) return false;
+      const rawBuf = await fs.readFile(filePath);
+      const cleanBuf = neutralizeContainerMetadataInPlace(rawBuf, cameraProfileField);
+      const tmpPath = `${filePath}.neut.${process.pid}.${Date.now()}.mp4`;
+      try {
+        await fs.writeFile(tmpPath, cleanBuf);
+        await fs.rename(tmpPath, filePath);
+        return true;
+      } catch (err) {
+        await fs.unlink(tmpPath).catch(() => {});
+        throw err;
+      }
+    };
+
+    const runClosedLoopProbeAutoHeal = async (
+      targetPath: string,
+      engineLabel: string,
+      existingLogs: string[],
+      fallbackReason?: string
+    ): Promise<{
+      selfHeal: CleanerProgressState['selfHeal'];
+      logs: string[];
+    }> => {
+      const extraLogs: string[] = [];
+      let initialProbe: ExternalProbeReport | null = null;
+      const emitCycleStatus = async (
+        percentFloor: number,
+        message: string,
+        cycleStatus: NonNullable<CleanerProgressState['cycleStatus']>
+      ) => {
+        const snap = await readProgressSafe(activeJobId);
+        await writeProgressAtomic({
+          ...(snap || nodeProgressState),
+          stage: 'binary_sanitize',
+          percent: Math.max(snap?.percent || 0, percentFloor),
+          message,
+          cycleStatus,
+        });
+      };
+
+      await emitCycleStatus(94, 'Probe akhir menyeluruh: memeriksa sisa metadata, visual & audio...', {
+        phase: 'probing_final',
+        healPass: 0,
+        maxHealPasses: 2,
+      });
+
+      try {
+        initialProbe = await probeVideoFile(targetPath);
+      } catch (probeErr: any) {
+        extraLogs.push(
+          `[AUTO-HEAL PROBE] Probe akhir dilewati (${probeErr?.message || 'probe unavailable'}).`
+        );
+        return { selfHeal: undefined, logs: [...existingLogs, ...extraLogs] };
+      }
+
+      let currentProbe = initialProbe;
+      const appliedActions: string[] = [];
+      let healPasses = 0;
+      const spec = getContainerSpec(cameraProfileField);
+      const brand = spec.majorBrand || 'mp42';
+      const vHandler =
+        spec.videoHandler && !spec.videoHandler.toLowerCase().includes('core media')
+          ? spec.videoHandler
+          : 'VideoHandler';
+      const aHandler =
+        spec.audioHandler && !spec.audioHandler.toLowerCase().includes('core media')
+          ? spec.audioHandler
+          : 'SoundHandler';
+      const langTag = spec.language || (cameraProfileField === 'neutral' ? 'und' : 'eng');
+      const vTimescale = String(spec.videoTimescale || 90000);
+      const aacBitrate = String(spec.aacBitrate || '192k');
+      const hasAudStream = Boolean(currentProbe.audioStream);
+      const maxHealPasses = 2;
+
+      const isBetterProbe = (cand: ExternalProbeReport, prev: ExternalProbeReport): boolean => {
+        if (cand.cleanliness.overallClean && !prev.cleanliness.overallClean) return true;
+        const cRisk = Number(cand.audioVisualForensics?.aiRiskScore ?? 100);
+        const pRisk = Number(prev.audioVisualForensics?.aiRiskScore ?? 100);
+        if (cRisk < pRisk) return true;
+        const cTrig = cand.ffprobeDiagnostic?.aiTriggerChecklist?.length ?? 0;
+        const pTrig = prev.ffprobeDiagnostic?.aiTriggerChecklist?.length ?? 0;
+        return cRisk === pRisk && cTrig < pTrig;
+      };
+
+      const neutralRemuxInPlace = async (srcFile: string, dstFile: string): Promise<void> => {
+        const remuxArgs = [
+          '-y',
+          '-i',
+          srcFile,
+          '-map',
+          '0:V:0',
+          ...(hasAudStream ? ['-map', '0:a:0'] : []),
+          '-c:v',
+          'copy',
+          '-bsf:v',
+          'filter_units=remove_types=6',
+          ...(hasAudStream ? ['-c:a', 'copy'] : ['-an']),
+          '-map_metadata',
+          '-1',
+          '-map_metadata:g',
+          '-1',
+          '-map_metadata:s:v',
+          '-1',
+          '-map_metadata:s:a',
+          '-1',
+          '-map_chapters',
+          '-1',
+          '-write_tmcd',
+          '0',
+          '-metadata:s:v:0',
+          `handler_name=${vHandler}`,
+          '-metadata:s:v:0',
+          `language=${langTag}`,
+          ...(hasAudStream
+            ? ['-metadata:s:a:0', `handler_name=${aHandler}`, '-metadata:s:a:0', `language=${langTag}`]
+            : []),
+          '-brand',
+          brand,
+          '-fflags',
+          '+genpts+bitexact',
+          '-flags:v',
+          '+bitexact',
+          '-flags:a',
+          '+bitexact',
+          '-movflags',
+          '+faststart',
+          dstFile,
+        ];
+        await runFfmpeg(remuxArgs, 90000);
+        const rawBuf = await fs.readFile(dstFile);
+        const cleanBuf = neutralizeContainerMetadataInPlace(rawBuf, cameraProfileField);
+        await fs.writeFile(dstFile, cleanBuf);
+      };
+
+      const runNodeMcfiDedupHeal = async (
+        videoSrcFile: string,
+        audioSrcFile: string,
+        dstFile: string,
+        passNum: number,
+        probeSnap: ExternalProbeReport
+      ): Promise<boolean> => {
+        const fhBin = resolveFrameHumanizerBinary();
+        if (!fhBin) {
+          extraLogs.push('[AUTO-HEAL NODE MCFI] Binary frame_humanizer tidak ditemukan / tidak dapat dieksekusi.');
+          return false;
+        }
+        const vW = Number(probeSnap.videoStream?.width || 0);
+        const vH = Number(probeSnap.videoStream?.height || 0);
+        if (vW < 64 || vH < 64) return false;
+        const evenW = Math.floor(vW / 2) * 2;
+        const evenH = Math.floor(vH / 2) * 2;
+        const rateStr = String(
+          probeSnap.videoStream?.avgFrameRate || probeSnap.videoStream?.rFrameRate || '30/1'
+        );
+        const rateParts = rateStr.split('/');
+        const rawFps =
+          rateParts.length === 2 && Number(rateParts[1]) > 0
+            ? Number(rateParts[0]) / Number(rateParts[1])
+            : Number(rateStr) || 30;
+        const inFps = Number.isFinite(rawFps) && rawFps >= 5 && rawFps <= 120 ? rawFps : 30;
+        const outFps = 30;
+        const grainAmp = passNum === 1 ? '1.850' : '2.250';
+        const aqStr = passNum === 1 ? '1.22' : '1.28';
+        const seed = String(181000 + passNum * 997);
+        const ffmpegBin = resolveMediaBinary('ffmpeg');
+        const execEnv = getExecEnv();
+
+        const preArgs = [
+          '-nostdin',
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-threads',
+          '1',
+          '-i',
+          videoSrcFile,
+          '-vf',
+          `scale=${evenW}:${evenH}:flags=lanczos+accurate_rnd:in_color_matrix=auto:out_color_matrix=bt709:out_range=tv,format=yuv420p`,
+          '-vsync',
+          'passthrough',
+          '-an',
+          '-f',
+          'rawvideo',
+          '-pix_fmt',
+          'yuv420p',
+          '-',
+        ];
+        const fhArgs = [
+          String(evenW),
+          String(evenH),
+          inFps.toFixed(5),
+          outFps.toFixed(2),
+          '1.350',
+          '1.150',
+          grainAmp,
+          seed,
+        ];
+        const encArgs = [
+          '-nostdin',
+          '-y',
+          '-threads',
+          CLOUD_ENC_THREADS,
+          '-f',
+          'rawvideo',
+          '-pix_fmt',
+          'yuv420p',
+          '-s',
+          `${evenW}x${evenH}`,
+          '-r',
+          String(outFps),
+          '-i',
+          '-',
+          ...(hasAudStream ? ['-i', audioSrcFile, '-map', '0:v:0', '-map', '1:a:0', '-c:a', 'copy'] : ['-map', '0:v:0', '-an']),
+          '-vf',
+          'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,setsar=1',
+          '-r',
+          String(outFps),
+          '-fps_mode',
+          'cfr',
+          '-video_track_timescale',
+          vTimescale,
+          '-c:v',
+          'libx264',
+          '-preset',
+          'veryfast',
+          '-threads',
+          CLOUD_ENC_THREADS,
+          '-profile:v',
+          'high',
+          '-level',
+          '4.1',
+          '-crf',
+          '20',
+          '-bf',
+          '4',
+          '-pix_fmt',
+          'yuv420p',
+          '-x264-params',
+          `ref=${spec.refs || 3}:bframes=4:b-adapt=1:b-pyramid=normal:rc-lookahead=15:weightp=1:psy-rd=1.22,0.22:aq-mode=3:aq-strength=${aqStr}:deblock=-1,-1:trellis=0:me=hex:subme=5:no-dct-decimate=1:no-fast-pskip=1:nal-hrd=none:force-cfr=1:open-gop=0:scenecut=40:keyint=56:min-keyint=16`,
+          '-bsf:v',
+          'filter_units=remove_types=6',
+          '-map_metadata',
+          '-1',
+          '-map_metadata:g',
+          '-1',
+          '-map_metadata:s:v',
+          '-1',
+          '-map_metadata:s:a',
+          '-1',
+          '-map_chapters',
+          '-1',
+          '-write_tmcd',
+          '0',
+          '-metadata:s:v:0',
+          `handler_name=${vHandler}`,
+          '-metadata:s:v:0',
+          `language=${langTag}`,
+          ...(hasAudStream
+            ? ['-metadata:s:a:0', `handler_name=${aHandler}`, '-metadata:s:a:0', `language=${langTag}`]
+            : []),
+          '-brand',
+          brand,
+          '-fflags',
+          '+genpts+bitexact',
+          '-flags:v',
+          '+bitexact',
+          '-flags:a',
+          '+bitexact',
+          '-movflags',
+          '+faststart',
+          '-shortest',
+          dstFile,
+        ];
+
+        const ok = await new Promise<boolean>((resolve) => {
+          let settled = false;
+          const pPre = spawn(ffmpegBin, preArgs, { env: execEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+          const pFh = spawn(fhBin, fhArgs, { env: execEnv, stdio: ['pipe', 'pipe', 'pipe'] });
+          const pEnc = spawn(ffmpegBin, encArgs, { env: execEnv, stdio: ['pipe', 'ignore', 'pipe'] });
+
+          const killAll = () => {
+            try { pPre.kill('SIGKILL'); } catch {}
+            try { pFh.kill('SIGKILL'); } catch {}
+            try { pEnc.kill('SIGKILL'); } catch {}
+          };
+
+          const finish = (val: boolean) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            killAll();
+            resolve(val);
+          };
+
+          const timer = setTimeout(() => finish(false), 180000);
+
+          let encErr = '';
+          let fhErr = '';
+          pPre.stdout.pipe(pFh.stdin);
+          pFh.stdout.pipe(pEnc.stdin);
+          pFh.stdin.on('error', () => {});
+          pEnc.stdin.on('error', () => {});
+          pPre.stderr.on('data', () => {});
+          pFh.stderr.on('data', (c: Buffer) => {
+            if (fhErr.length < 1024) fhErr += c.toString('utf8');
+          });
+          pEnc.stderr.on('data', (c: Buffer) => {
+            if (encErr.length < 2048) encErr += c.toString('utf8');
+          });
+          pPre.on('error', () => finish(false));
+          pFh.on('error', () => finish(false));
+          pEnc.on('error', () => finish(false));
+
+          let encCode: number | null = null;
+          let fhCode: number | null = null;
+          let preCode: number | null = null;
+          const maybeDone = () => {
+            if (encCode === null) return;
+            const allOk = encCode === 0 && (fhCode === null || fhCode === 0) && (preCode === null || preCode === 0);
+            if (!allOk && (fhErr || encErr)) {
+              extraLogs.push(
+                `[AUTO-HEAL NODE MCFI] Pipe exit (pre=${preCode}, fh=${fhCode}, enc=${encCode}): ${(fhErr || encErr).replace(/\s+/g, ' ').trim().slice(0, 220)}`
+              );
+            }
+            finish(encCode === 0 && fsSync.existsSync(dstFile));
+          };
+          pPre.on('close', (code) => {
+            preCode = code;
+            if (code !== 0 && code !== null) killAll();
+          });
+          pFh.on('close', (code) => {
+            fhCode = code;
+            if (code !== 0 && code !== null) killAll();
+          });
+          pEnc.on('close', (code) => {
+            encCode = code;
+            maybeDone();
+          });
+        });
+
+        if (!ok) return false;
+        const stDst = await fs.stat(dstFile).catch(() => null);
+        if (!stDst || stDst.size <= 16384) return false;
+        if (stDst.size <= 250 * 1024 * 1024) {
+          await neutralizeFileInPlace(dstFile);
+        }
+        return true;
+      };
+
+      const attemptedActions = new Set<string>();
+      let metaScrubAttempted = false;
+
+      while (!currentProbe.cleanliness.overallClean && healPasses < maxHealPasses) {
+        const triggers = classifyProbeTriggers(currentProbe);
+        if (triggers.length === 0) break;
+        const hasMetaOrBrandTrigger =
+          triggers.includes('metadata_residual') || triggers.includes('container_brand');
+
+        const nextPass = healPasses + 1;
+        const healTmp = `${targetPath}.loopheal${nextPass}.mp4`;
+        await emitCycleStatus(
+          nextPass === 1 ? 95 : 97,
+          `Self-Heal otomatis (${nextPass}/${maxHealPasses}): memperbaiki ${triggers.join(', ')}...`,
+          {
+            phase: 'healing',
+            healPass: nextPass,
+            maxHealPasses,
+            activeTriggers: triggers,
+            initialRisk: Number(initialProbe.audioVisualForensics?.aiRiskScore ?? 0),
+            currentRisk: Number(currentProbe.audioVisualForensics?.aiRiskScore ?? 0),
+          }
+        );
+
+        let actionTaken = '';
+        let ran = false;
+
+        try {
+          const needsMetaOnly = triggers.every(
+            (t) => t === 'metadata_residual' || t === 'container_brand'
+          );
+          const needsDedup =
+            triggers.includes('pulldown_duplicates') || triggers.includes('blended_ghost_frames');
+          const needsVisual =
+            needsDedup ||
+            triggers.includes('plastic_zero_grain') ||
+            triggers.includes('zero_bframes') ||
+            triggers.includes('color_matrix') ||
+            triggers.includes('resolution_sub1080');
+          const needsAudio =
+            triggers.includes('audio_digital_silence') ||
+            triggers.includes('audio_vocoder_cliff') ||
+            triggers.includes('audio_hiss') ||
+            triggers.includes('audio_stereo_ms');
+
+          if (needsMetaOnly && !metaScrubAttempted) {
+            actionTaken = 'lossless_meta_brand_scrub';
+            metaScrubAttempted = true;
+            await neutralRemuxInPlace(targetPath, healTmp);
+            ran = true;
+          } else if (needsDedup && !attemptedActions.has(`dedup_p${nextPass}`)) {
+            attemptedActions.add(`dedup_p${nextPass}`);
+            const skipPyHeal = engineLabel === 'node_fallback';
+            if (!skipPyHeal) {
+              actionTaken = `mcfi_dedup_reheal_p${nextPass}`;
+              const boostedTune: ProfileTuningDeltas = {
+                grainMultDelta: Math.min(0.28, (activeTuning?.grainMultDelta ?? 0) + 0.06 * nextPass),
+                aqBiasDelta: Math.min(0.12, (activeTuning?.aqBiasDelta ?? 0) + 0.03 * nextPass),
+                warpScaleDelta: Math.min(0.2, (activeTuning?.warpScaleDelta ?? 0) + 0.04 * nextPass),
+                pinkScaleDelta: Math.min(0.35, (activeTuning?.pinkScaleDelta ?? 0) + 0.05),
+                bframeMinFloor: 4,
+                preferMcfiDedup: true,
+                lastTunedAt: activeTuning?.lastTunedAt ?? null,
+                tuneEvents: activeTuning?.tuneEvents ?? 0,
+              };
+              const pyHeal = await runPythonCleaner(
+                targetPath,
+                healTmp,
+                cleanerMode,
+                true,
+                true,
+                cameraProfileField,
+                upscale1080p,
+                activeJobId,
+                undefined,
+                true,
+                humanizationPreset,
+                'aggressive',
+                boostedTune
+              );
+              ran = Boolean(pyHeal?.success && fsSync.existsSync(healTmp));
+              if (!ran) {
+                const reasonTxt = String(pyHeal?.error || pyHeal?.logs?.slice(-1)[0] || 'unknown')
+                  .replace(/\s+/g, ' ')
+                  .trim()
+                  .slice(0, 220);
+                extraLogs.push(
+                  `[AUTO-HEAL LAPIS-1 #${nextPass}] Python MCFI heal gagal (${reasonTxt}) — mencoba fallback Node MCFI...`
+                );
+              }
+            }
+            if (!ran) {
+              actionTaken = `node_mcfi_dedup_reheal_p${nextPass}`;
+              const cleanVideoSrc =
+                fsSync.existsSync(inputPath) && cleanerMode !== 'remux_only' ? inputPath : targetPath;
+              ran = await runNodeMcfiDedupHeal(cleanVideoSrc, targetPath, healTmp, nextPass, currentProbe);
+            }
+            if (!ran && hasMetaOrBrandTrigger && !metaScrubAttempted) {
+              actionTaken = 'lossless_meta_brand_scrub';
+              metaScrubAttempted = true;
+              await neutralRemuxInPlace(targetPath, healTmp);
+              ran = true;
+            }
+          } else if (needsVisual && !attemptedActions.has(`visual_p${nextPass}`)) {
+            attemptedActions.add(`visual_p${nextPass}`);
+            actionTaken = `visual_grain_bframe_reheal_p${nextPass}`;
+            const ny = nextPass === 1 ? 4 : 5;
+            const aq = nextPass === 1 ? '1.22' : '1.28';
+            const needScale = triggers.includes('resolution_sub1080');
+            const vWidth = currentProbe.videoStream?.width || 1080;
+            const vHeight = currentProbe.videoStream?.height || 1920;
+            const scaleExpr = needScale
+              ? vHeight >= vWidth
+                ? 'scale=1080:1920:flags=lanczos,'
+                : 'scale=1920:1080:flags=lanczos,'
+              : '';
+            const vf = `${scaleExpr}fps=30,noise=c0s=${ny}:c1s=1:c2s=1:allf=t:all_seed=${170000 + nextPass * 913},setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,setsar=1`;
+            await runFfmpeg(
+              [
+                '-y',
+                '-threads',
+                CLOUD_ENC_THREADS,
+                '-i',
+                targetPath,
+                '-vf',
+                vf,
+                '-r',
+                '30',
+                '-fps_mode',
+                'cfr',
+                '-video_track_timescale',
+                vTimescale,
+                '-c:v',
+                'libx264',
+                '-preset',
+                'veryfast',
+                '-threads',
+                CLOUD_ENC_THREADS,
+                '-profile:v',
+                'high',
+                '-level',
+                '4.1',
+                '-crf',
+                '20',
+                '-bf',
+                '4',
+                '-pix_fmt',
+                'yuv420p',
+                '-x264-params',
+                `ref=${spec.refs || 3}:bframes=4:b-adapt=1:b-pyramid=normal:rc-lookahead=15:weightp=1:psy-rd=1.22,0.22:aq-mode=3:aq-strength=${aq}:deblock=-1,-1:trellis=0:me=hex:subme=5:no-dct-decimate=1:no-fast-pskip=1:nal-hrd=none:force-cfr=1:open-gop=0:scenecut=40:keyint=56:min-keyint=16`,
+                '-bsf:v',
+                'filter_units=remove_types=6',
+                ...(hasAudStream ? ['-c:a', 'copy'] : ['-an']),
+                '-map_metadata',
+                '-1',
+                '-map_metadata:g',
+                '-1',
+                '-map_metadata:s:v',
+                '-1',
+                '-map_metadata:s:a',
+                '-1',
+                '-map_chapters',
+                '-1',
+                '-write_tmcd',
+                '0',
+                '-metadata:s:v:0',
+                `handler_name=${vHandler}`,
+                '-metadata:s:v:0',
+                `language=${langTag}`,
+                ...(hasAudStream
+                  ? ['-metadata:s:a:0', `handler_name=${aHandler}`, '-metadata:s:a:0', `language=${langTag}`]
+                  : []),
+                '-brand',
+                brand,
+                '-fflags',
+                '+genpts+bitexact',
+                '-flags:v',
+                '+bitexact',
+                '-flags:a',
+                '+bitexact',
+                '-movflags',
+                '+faststart',
+                '-shortest',
+                healTmp,
+              ],
+              180000
+            );
+            const rawBuf = await fs.readFile(healTmp);
+            await fs.writeFile(healTmp, neutralizeContainerMetadataInPlace(rawBuf, cameraProfileField));
+            ran = true;
+          } else if (needsAudio && hasAudStream) {
+            actionTaken = `audio_floor_reheal_p${nextPass}`;
+            const addBed = triggers.includes('audio_digital_silence');
+            const fixCliff = triggers.includes('audio_vocoder_cliff');
+            const pinkAirAmp = nextPass === 1 ? '0.0018' : '0.0032';
+            const exVol = nextPass === 1 ? '0.16' : '0.26';
+            let filterComplex = '[0:a:0]highpass=f=24,lowpass=f=20500[aout]';
+            if (fixCliff && addBed) {
+              filterComplex =
+                `[0:a:0]highpass=f=24,asplit=2[va][exsrc];` +
+                `[exsrc]highpass=f=3000,lowpass=f=8800,aexciter=level_in=1:level_out=1:amount=1.8:drive=4.5:blend=0:freq=6800:ceil=20000,highpass=f=7800,lowpass=f=20500,equalizer=f=10000:t=q:w=1.0:g=2.5,equalizer=f=18500:t=q:w=1.2:g=-3.0,volume=${exVol}[exair];` +
+                `anoisesrc=c=pink:r=48000:a=0.0022,lowpass=f=560[lowbed];` +
+                `anoisesrc=c=pink:r=48000:a=${pinkAirAmp},highpass=f=7500,lowpass=f=19500,equalizer=f=10000:t=q:w=1.0:g=3.0,equalizer=f=18200:t=q:w=1.2:g=-4.5[airbed];` +
+                `[va][exair][lowbed][airbed]amix=inputs=4:duration=first:dropout_transition=0:normalize=0[aout]`;
+            } else if (fixCliff) {
+              actionTaken = `audio_vocoder_bridge_reheal_p${nextPass}`;
+              filterComplex =
+                `[0:a:0]highpass=f=24,asplit=2[va][exsrc];` +
+                `[exsrc]highpass=f=3000,lowpass=f=8800,aexciter=level_in=1:level_out=1:amount=1.8:drive=4.5:blend=0:freq=6800:ceil=20000,highpass=f=7800,lowpass=f=20500,equalizer=f=10000:t=q:w=1.0:g=2.5,equalizer=f=18500:t=q:w=1.2:g=-3.0,volume=${exVol}[exair];` +
+                `anoisesrc=c=pink:r=48000:a=${pinkAirAmp},highpass=f=7500,lowpass=f=19500,equalizer=f=10000:t=q:w=1.0:g=3.0,equalizer=f=18200:t=q:w=1.2:g=-4.5[airbed];` +
+                `[va][exair][airbed]amix=inputs=3:duration=first:dropout_transition=0:normalize=0[aout]`;
+            } else if (addBed) {
+              filterComplex =
+                '[0:a:0]highpass=f=24,volume=1.0[va];anoisesrc=c=pink:r=48000:a=0.0022,lowpass=f=560[bed];[va][bed]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]';
+            }
+            await runFfmpeg(
+              [
+                '-y',
+                '-i',
+                targetPath,
+                '-filter_complex',
+                filterComplex,
+                '-map',
+                '0:V:0',
+                '-map',
+                '[aout]',
+                '-c:v',
+                'copy',
+                '-bsf:v',
+                'filter_units=remove_types=6',
+                '-c:a',
+                'aac',
+                '-b:a',
+                aacBitrate,
+                '-ar',
+                '48000',
+                '-cutoff',
+                '22050',
+                '-map_metadata',
+                '-1',
+                '-map_metadata:g',
+                '-1',
+                '-map_metadata:s:v',
+                '-1',
+                '-map_metadata:s:a',
+                '-1',
+                '-map_chapters',
+                '-1',
+                '-write_tmcd',
+                '0',
+                '-metadata:s:v:0',
+                `handler_name=${vHandler}`,
+                '-metadata:s:v:0',
+                `language=${langTag}`,
+                '-metadata:s:a:0',
+                `handler_name=${aHandler}`,
+                '-metadata:s:a:0',
+                `language=${langTag}`,
+                '-brand',
+                brand,
+                '-fflags',
+                '+genpts+bitexact',
+                '-flags:v',
+                '+bitexact',
+                '-flags:a',
+                '+bitexact',
+                '-movflags',
+                '+faststart',
+                '-shortest',
+                healTmp,
+              ],
+              90000
+            );
+            const rawBuf = await fs.readFile(healTmp);
+            await fs.writeFile(healTmp, neutralizeContainerMetadataInPlace(rawBuf, cameraProfileField));
+            ran = true;
+          }
+
+          if (ran && fsSync.existsSync(healTmp)) {
+            const stHeal = await fs.stat(healTmp).catch(() => null);
+            if (stHeal && stHeal.size > 16384) {
+              const healedProbe = await probeVideoFile(healTmp);
+              if (isBetterProbe(healedProbe, currentProbe)) {
+                const prevRisk = currentProbe.audioVisualForensics?.aiRiskScore ?? 0;
+                const nextRisk = healedProbe.audioVisualForensics?.aiRiskScore ?? 0;
+                await fs.rename(healTmp, targetPath);
+                currentProbe = healedProbe;
+                healPasses = nextPass;
+                appliedActions.push(actionTaken);
+                extraLogs.push(
+                  `✓ [AUTO-HEAL LAPIS-1 #${nextPass}] ${actionTaken} berhasil (Risiko ${prevRisk} → ${nextRisk}, Bersih=${healedProbe.cleanliness.overallClean}).`
+                );
+              } else {
+                await fs.unlink(healTmp).catch(() => {});
+                extraLogs.push(
+                  `[AUTO-HEAL LAPIS-1 #${nextPass}] ${actionTaken} tidak menurunkan skor risiko — mempertahankan output terbaik sebelumnya.`
+                );
+                if (hasMetaOrBrandTrigger && !metaScrubAttempted && actionTaken !== 'lossless_meta_brand_scrub') {
+                  metaScrubAttempted = true;
+                  try {
+                    await neutralRemuxInPlace(targetPath, healTmp);
+                    const metaProbe = await probeVideoFile(healTmp);
+                    if (isBetterProbe(metaProbe, currentProbe)) {
+                      const prevRisk = currentProbe.audioVisualForensics?.aiRiskScore ?? 0;
+                      const nextRisk = metaProbe.audioVisualForensics?.aiRiskScore ?? 0;
+                      await fs.rename(healTmp, targetPath);
+                      currentProbe = metaProbe;
+                      healPasses = nextPass;
+                      appliedActions.push('lossless_meta_brand_scrub');
+                      extraLogs.push(
+                        `✓ [AUTO-HEAL LAPIS-1 #${nextPass}] lossless_meta_brand_scrub berhasil (Risiko ${prevRisk} → ${nextRisk}, Bersih=${metaProbe.cleanliness.overallClean}).`
+                      );
+                    } else {
+                      await fs.unlink(healTmp).catch(() => {});
+                    }
+                  } catch {
+                    await fs.unlink(healTmp).catch(() => {});
+                  }
+                }
+                break;
+              }
+            } else {
+              await fs.unlink(healTmp).catch(() => {});
+              break;
+            }
+          } else if (hasMetaOrBrandTrigger && !metaScrubAttempted) {
+            metaScrubAttempted = true;
+            try {
+              await neutralRemuxInPlace(targetPath, healTmp);
+              const metaProbe = await probeVideoFile(healTmp);
+              if (isBetterProbe(metaProbe, currentProbe)) {
+                const prevRisk = currentProbe.audioVisualForensics?.aiRiskScore ?? 0;
+                const nextRisk = metaProbe.audioVisualForensics?.aiRiskScore ?? 0;
+                await fs.rename(healTmp, targetPath);
+                currentProbe = metaProbe;
+                healPasses = nextPass;
+                appliedActions.push('lossless_meta_brand_scrub');
+                extraLogs.push(
+                  `✓ [AUTO-HEAL LAPIS-1 #${nextPass}] lossless_meta_brand_scrub berhasil (Risiko ${prevRisk} → ${nextRisk}, Bersih=${metaProbe.cleanliness.overallClean}).`
+                );
+                continue;
+              }
+            } catch {}
+            await fs.unlink(healTmp).catch(() => {});
+            break;
+          } else {
+            await fs.unlink(healTmp).catch(() => {});
+            break;
+          }
+        } catch (healErr: any) {
+          await fs.unlink(healTmp).catch(() => {});
+          extraLogs.push(
+            `[AUTO-HEAL LAPIS-1 #${nextPass}] Gagal (${healErr?.message || 'error'}) — mempertahankan output terbaik sebelumnya.`
+          );
+          break;
+        }
+      }
+
+      let recorded: Awaited<ReturnType<typeof recordProbeOutcomeAndAutoTune>> | null = null;
+      await emitCycleStatus(98, 'Menyimpan log referensi & mengevaluasi auto-tuning aman...', {
+        phase: 'auto_tuning',
+        healPass: healPasses,
+        maxHealPasses,
+        initialRisk: Number(initialProbe.audioVisualForensics?.aiRiskScore ?? 0),
+        currentRisk: Number(currentProbe.audioVisualForensics?.aiRiskScore ?? 0),
+      });
+      try {
+        recorded = await recordProbeOutcomeAndAutoTune({
+          cameraProfile: cameraProfileField,
+          mode: cleanerMode,
+          engine: engineLabel,
+          initialProbe,
+          finalProbe: currentProbe,
+          healPasses,
+          appliedActions,
+          ...(fallbackReason ? { fallbackReason } : {}),
+        });
+        const tuneKeys = Object.keys(recorded.tuningApplied || {});
+        if (tuneKeys.length > 0) {
+          extraLogs.push(
+            `✓ [AUTO-TUNE LAPIS-2] Profil ${cameraProfileField.toUpperCase()} diperbarui aman: ${tuneKeys.join(', ')}.`
+          );
+        }
+        if (recorded.remainingTriggers.length > 0) {
+          extraLogs.push(
+            `[CATATAN LAPIS-3] Sisa trigger (${recorded.remainingTriggers.join(', ')}) dicatat ke referensi perbaikan sistem.`
+          );
+        }
+        await emitCycleStatus(99, 'Siklus 3-lapis selesai — menyelesaikan output bersih...', {
+          phase: 'done',
+          healPass: healPasses,
+          maxHealPasses,
+          initialRisk: Number(initialProbe.audioVisualForensics?.aiRiskScore ?? 0),
+          currentRisk: Number(currentProbe.audioVisualForensics?.aiRiskScore ?? 0),
+          tuningUpdated: tuneKeys.length > 0,
+          tuningKeys: tuneKeys,
+        });
+      } catch (learnErr: any) {
+        extraLogs.push(`[CATATAN LAPIS-3] Gagal menyimpan log tuning (${learnErr?.message || 'error'}).`);
+      }
+
+      const selfHealSummary: CleanerProgressState['selfHeal'] = {
+        cameraProfile: cameraProfileField,
+        initialClean: Boolean(initialProbe.cleanliness?.overallClean),
+        finalClean: Boolean(currentProbe.cleanliness?.overallClean),
+        initialRisk: Number(initialProbe.audioVisualForensics?.aiRiskScore ?? 0),
+        finalRisk: Number(currentProbe.audioVisualForensics?.aiRiskScore ?? 0),
+        healPasses,
+        appliedActions,
+        initialTriggers: recorded?.initialTriggers || classifyProbeTriggers(initialProbe),
+        remainingTriggers: recorded?.remainingTriggers || classifyProbeTriggers(currentProbe),
+        tuningUpdated: Boolean(recorded && Object.keys(recorded.tuningApplied || {}).length > 0),
+      };
+
+      return { selfHeal: selfHealSummary, logs: [...existingLogs, ...extraLogs] };
+    };
+
     // PRIMARY CLOUD ENGINE: Cloud Python FFmpeg Wrapper with Strict Frame-by-Frame Filtering
+    let pyFallbackReason: string | undefined = undefined;
     try {
       const pyResult = await runPythonCleaner(
         inputPath,
@@ -2300,7 +3173,8 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
         progressFilePath,
         deepScan,
         humanizationPreset,
-        synthidScrambleMode
+        synthidScrambleMode,
+        activeTuning
       );
 
       if (pyResult?.timedOut) {
@@ -2324,8 +3198,17 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
             message: 'Memverifikasi integritas atom MP4 & menyiapkan download aman...',
           });
 
+          let pySelfHeal: CleanerProgressState['selfHeal'] = undefined;
+          let pyLogs: string[] = Array.isArray(pyResult.logs) ? [...pyResult.logs] : [];
+          if (shouldRunClosedLoopProbe) {
+            const loopRes = await runClosedLoopProbeAutoHeal(outputPath, 'python', pyLogs);
+            pySelfHeal = loopRes.selfHeal;
+            pyLogs = loopRes.logs;
+          }
+
           let cleanedBuffer: Buffer = Buffer.alloc(0);
-          let finalSizeBytes = statPy.size;
+          const refreshedStatPy = (await fs.stat(outputPath).catch(() => statPy)) || statPy;
+          let finalSizeBytes = refreshedStatPy.size;
           let persisted: {
             downloadUrl: string;
             completedAt: string;
@@ -2382,7 +3265,8 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
             downloadUrl: persisted.downloadUrl,
             appliedFilter,
             scrambleStats: pyResult.scramble_stats || existingPyProgress?.scrambleStats,
-            logs: Array.isArray(pyResult.logs) ? pyResult.logs : existingPyProgress?.logs || [],
+            selfHeal: pySelfHeal,
+            logs: pyLogs.length > 0 ? pyLogs : existingPyProgress?.logs || [],
             message: `Selesai 100% (${(finalSizeBytes / (1024 * 1024)).toFixed(2)} MB) • Auto-Clean server dalam 5 menit`,
           });
 
@@ -2392,7 +3276,8 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
               jobId: activeJobId,
               synthIdScrubbed: true,
               deepMetaPurge,
-              logs: pyResult.logs || [],
+              selfHeal: pySelfHeal,
+              logs: pyLogs,
             }),
             'utf-8'
           ).toString('base64');
@@ -2407,11 +3292,22 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
             ttlSeconds: persisted.ttlSeconds,
           };
         }
+        pyFallbackReason = `Python output missing or too small (<16KB, size=${statPy?.size ?? 0})`;
+      } else {
+        const lastLog = Array.isArray(pyResult?.logs) && pyResult.logs.length > 0 ? pyResult.logs[pyResult.logs.length - 1] : '';
+        pyFallbackReason = String(pyResult?.error || lastLog || 'Python returned success=false')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 400);
       }
     } catch (pyErr: any) {
       if (String(pyErr?.message || '').includes('batas waktu')) {
         throw pyErr;
       }
+      pyFallbackReason = String(pyErr?.message || pyErr || 'Unknown Python error')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 400);
       console.warn('Cloud Python FFmpeg cleaner initial attempt error:', pyErr);
     }
 
@@ -2427,6 +3323,9 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
     }
 
     const serverLogs: string[] = [...(nodeProgressState.logs || [])];
+    if (pyFallbackReason) {
+      serverLogs.push(`[PYTHON FALLBACK REASON] ${pyFallbackReason}`);
+    }
     let effectiveInputPath = inputPath;
     if (synthidScrambleMode !== 'off') {
       try {
@@ -2841,9 +3740,9 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
       'tv',
     ];
 
-    const bAdaptMode = '2';
+    const bAdaptMode = '1';
     const x264ParamString =
-      `ref=${jobProfile.refs}:bframes=${jobProfile.bframes}:b-adapt=${bAdaptMode}:b-pyramid=normal:rc-lookahead=30:weightp=2:psy-rd=${jobProfile.psyRd}:aq-mode=${jobProfile.aqMode}:aq-strength=${jobProfile.aqStrength}:deblock=${jobProfile.deblock}:trellis=1:me=umh:subme=8:no-dct-decimate=1:no-fast-pskip=1:deadzone-inter=3:deadzone-intra=3:pbratio=1.18:nal-hrd=none:force-cfr=1:open-gop=0:scenecut=40:keyint=${jobProfile.keyint}:min-keyint=${jobProfile.minKeyint}`;
+      `ref=${jobProfile.refs}:bframes=${jobProfile.bframes}:b-adapt=${bAdaptMode}:b-pyramid=normal:rc-lookahead=15:weightp=1:psy-rd=${jobProfile.psyRd}:aq-mode=${jobProfile.aqMode}:aq-strength=${jobProfile.aqStrength}:deblock=${jobProfile.deblock}:trellis=0:me=hex:subme=5:no-dct-decimate=1:no-fast-pskip=1:deadzone-inter=3:deadzone-intra=3:pbratio=1.18:nal-hrd=none:force-cfr=1:open-gop=0:scenecut=40:keyint=${jobProfile.keyint}:min-keyint=${jobProfile.minKeyint}`;
 
     const movflagsStr = '+faststart';
     const shouldUpscale = upscale1080p;
@@ -2894,7 +3793,7 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
       const vFcNode = usesComplexV ? dynamicSynthIdVideoFilter : `[0:v]${dynamicSynthIdVideoFilter}[vout]`;
       const warpInputArgs = hasWarpMaps ? ['-stream_loop', '-1', '-i', warpXPath, '-stream_loop', '-1', '-i', warpYPath] : [];
       const audioInIdxNode = hasWarpMaps ? 3 : 1;
-      const encodePreset = 'faster';
+      const encodePreset = 'veryfast';
       const expectedOutDur =
         probedDurationSec > 0
           ? isAllInOne
@@ -2902,9 +3801,331 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
             : Math.max(0.2, probedDurationSec * effSpeedPts)
           : 0;
 
+      const [fhTargetW, fhTargetH] = computeTargetDimensions(vidW, vidH, shouldUpscale);
+      const fhBinNode = resolveFrameHumanizerBinary();
+      const canUseNodeFhPipe =
+        Boolean(fhBinNode) &&
+        vidW >= 64 &&
+        vidH >= 64 &&
+        fhTargetW >= 64 &&
+        fhTargetH >= 64;
+
+      const buildNodeFhPreVf = (isAio: boolean): string => {
+        const trimPre =
+          isAio && probedDurationSec > 2.0 ? `trim=start=${jobProfile.trimStart},setpts=PTS-STARTPTS,` : '';
+        const curvesPre = isAio
+          ? "curves=r='0/0 0.25/0.24 0.5/0.51 0.75/0.76 1/1':b='0/0 0.25/0.26 0.5/0.49 0.75/0.74 1/1',"
+          : "curves=all='0/0 0.24/0.232 0.52/0.528 0.78/0.790 1/1',";
+        const staticBal =
+          humanizationPreset === 'warmth' || humanizationPreset === 'full_human'
+            ? 'colorbalance=rs=0.006:gs=0.002:bs=-0.006,'
+            : '';
+        const unsharpL = Math.min(0.09, Math.max(0.07, Number(jobProfile.unsharpLuma || 0.08))).toFixed(2);
+        const unsharpC = Math.min(0.04, Math.max(0.03, Number(jobProfile.unsharpChroma || 0.03))).toFixed(2);
+        const casS = Math.min(0.12, Math.max(0.08, Number(jobProfile.casStrength || 0.1))).toFixed(2);
+        return (
+          `${trimPre}` +
+          'format=yuv420p,' +
+          `colorchannelmixer=rr=${jobProfile.wbR}:rg=-0.005:rb=-0.002:gr=-0.003:gg=${jobProfile.wbG}:gb=-0.002:br=-0.002:bg=-0.003:bb=${jobProfile.wbB},` +
+          curvesPre +
+          `eq=contrast=${jobProfile.contrast}:saturation=${jobProfile.saturation}:gamma=${jobProfile.gamma},` +
+          staticBal +
+          `scale=${fhTargetW}:${fhTargetH}:flags=lanczos+accurate_rnd:in_color_matrix=auto:out_color_matrix=bt709:out_range=tv,` +
+          `unsharp=luma_msize_x=3:luma_msize_y=3:luma_amount=${unsharpL}:chroma_msize_x=3:chroma_msize_y=3:chroma_amount=${unsharpC},` +
+          `cas=strength=${casS},format=yuv420p`
+        );
+      };
+
+      const buildNodeFhPostVf = (): string => {
+        const parts: string[] = [
+          `eq=brightness='0.0016*sin(t*${jobProfile.briF1.toFixed(2)})+0.0010*cos(t*${jobProfile.briF2.toFixed(2)})':eval=frame`,
+        ];
+        if (synthidScrambleMode === 'aggressive') {
+          parts.push(
+            `hue=h='${jobProfile.hueAmp1}*sin(t*${jobProfile.hueF1.toFixed(2)})+${jobProfile.hueAmp2}*cos(t*${jobProfile.hueF2.toFixed(2)})'`
+          );
+        }
+        parts.push('setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,setsar=1');
+        return parts.join(',');
+      };
+
+      const runNodePrimaryFrameHumanizerPipe = async (params: {
+        isAio: boolean;
+        audioWavPath?: string;
+        audioFcFallback?: string;
+        outPath: string;
+        stageLabel: string;
+      }): Promise<{ ok: boolean; statsText?: string }> => {
+        if (!fhBinNode) return { ok: false };
+        const ffmpegBin = resolveMediaBinary('ffmpeg');
+        const execEnv = getExecEnv();
+        const fhInFps = (srcFps >= 8.0 ? srcFps : 30.0) / (effSpeedPts || 1.0);
+        const tuneGrainBoost = activeTuning?.grainMultDelta ? activeTuning.grainMultDelta * 1.5 : 0;
+        const fhGrainAmp = Math.max(
+          1.45,
+          Math.min(2.65, 0.62 * Number(jobProfile.postNoiseY || 3) + tuneGrainBoost)
+        );
+        const tuneWarpMult = activeTuning?.warpScaleDelta ? 1 + activeTuning.warpScaleDelta : 1;
+        const fhWarpX =
+          Math.abs(Number(jobProfile.warpAx || 2.4)) *
+          (synthidScrambleMode === 'off' ? 0.0 : 0.78 * tuneWarpMult);
+        const fhWarpY =
+          Math.abs(Number(jobProfile.warpAy || 2.0)) *
+          (synthidScrambleMode === 'off' ? 0.0 : 0.78 * tuneWarpMult);
+        const fhBframes = Math.max(Number(jobProfile.bframes || 3), activeTuning?.bframeMinFloor || 3);
+        const fhSeed = Math.max(1, Number(jobProfile.seedVPost || 170001));
+        const preVf = buildNodeFhPreVf(params.isAio);
+        const postVf = buildNodeFhPostVf();
+
+        const preArgs = [
+          '-nostdin',
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-threads',
+          '1',
+          '-i',
+          effectiveInputPath,
+          '-vf',
+          preVf,
+          '-vsync',
+          'passthrough',
+          '-an',
+          '-f',
+          'rawvideo',
+          '-pix_fmt',
+          'yuv420p',
+          '-',
+        ];
+        const fhArgs = [
+          String(fhTargetW),
+          String(fhTargetH),
+          fhInFps.toFixed(5),
+          Number(outFps).toFixed(2),
+          fhWarpX.toFixed(3),
+          fhWarpY.toFixed(3),
+          fhGrainAmp.toFixed(3),
+          String(fhSeed),
+        ];
+        const encArgs = [
+          '-nostdin',
+          '-y',
+          '-stats_period',
+          '0.5',
+          '-threads',
+          CLOUD_ENC_THREADS,
+          '-f',
+          'rawvideo',
+          '-pix_fmt',
+          'yuv420p',
+          '-s',
+          `${fhTargetW}x${fhTargetH}`,
+          '-r',
+          String(outFps),
+          '-i',
+          '-',
+          ...(params.audioWavPath
+            ? [
+                '-i',
+                params.audioWavPath,
+                '-map',
+                '0:v:0',
+                '-map',
+                '1:a:0',
+                '-c:a',
+                'aac',
+                '-b:a',
+                nodeAacBitrate,
+                '-ar',
+                '48000',
+                '-cutoff',
+                '22050',
+              ]
+            : params.audioFcFallback
+              ? [
+                  '-i',
+                  effectiveInputPath,
+                  '-filter_complex',
+                  params.audioFcFallback.replace(/\[0:a([^\]]*)\]/g, '[1:a$1]'),
+                  '-map',
+                  '0:v:0',
+                  '-map',
+                  '[aout]',
+                  '-c:a',
+                  'aac',
+                  '-b:a',
+                  nodeAacBitrate,
+                  '-ar',
+                  '48000',
+                  '-cutoff',
+                  '22050',
+                ]
+              : ['-map', '0:v:0', '-an']),
+          '-vf',
+          postVf,
+          '-dn',
+          '-sn',
+          '-r',
+          String(outFps),
+          '-fps_mode',
+          'cfr',
+          '-video_track_timescale',
+          nodeTimescaleStr,
+          '-c:v',
+          'libx264',
+          '-preset',
+          encodePreset,
+          '-threads',
+          CLOUD_ENC_THREADS,
+          '-profile:v',
+          'high',
+          '-level',
+          '4.1',
+          '-crf',
+          jobProfile.crf,
+          '-maxrate',
+          maxrateK,
+          '-bufsize',
+          bufsizeK,
+          '-bf',
+          String(fhBframes),
+          '-pix_fmt',
+          'yuv420p',
+          ...keyframeInsertionFlags,
+          '-x264-params',
+          x264ParamString,
+          '-bsf:v',
+          'filter_units=remove_types=6',
+          '-map_metadata',
+          '-1',
+          '-map_metadata:g',
+          '-1',
+          '-map_metadata:s:v',
+          '-1',
+          '-map_metadata:s:a',
+          '-1',
+          '-map_chapters',
+          '-1',
+          '-write_tmcd',
+          '0',
+          ...cameraMetadataArgs,
+          '-metadata:s:v:0',
+          `handler_name=${videoHandlerName}`,
+          '-metadata:s:v:0',
+          `language=${nodeLangTag}`,
+          ...(params.audioWavPath || params.audioFcFallback
+            ? ['-metadata:s:a:0', `handler_name=${audioHandlerName}`, '-metadata:s:a:0', `language=${nodeLangTag}`]
+            : []),
+          '-brand',
+          cameraBrand,
+          '-fflags',
+          '+genpts+bitexact',
+          '-flags:v',
+          '+bitexact',
+          '-flags:a',
+          '+bitexact',
+          '-shortest',
+          params.outPath,
+        ];
+
+        nodeProgressState.stage = 'pass1_reencode';
+        nodeProgressState.percent = Math.max(nodeProgressState.percent || 0, 12);
+        nodeProgressState.message = params.stageLabel;
+        await writeProgressAtomic(nodeProgressState);
+
+        return new Promise<{ ok: boolean; statsText?: string }>((resolve) => {
+          let settled = false;
+          const pPre = spawn(ffmpegBin, preArgs, { env: execEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+          const pFh = spawn(fhBinNode, fhArgs, { env: execEnv, stdio: ['pipe', 'pipe', 'pipe'] });
+          const pEnc = spawn(ffmpegBin, encArgs, { env: execEnv, stdio: ['pipe', 'ignore', 'pipe'] });
+
+          const killAll = () => {
+            try { pPre.kill('SIGKILL'); } catch {}
+            try { pFh.kill('SIGKILL'); } catch {}
+            try { pEnc.kill('SIGKILL'); } catch {}
+          };
+          const finish = (res: { ok: boolean; statsText?: string }) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            clearInterval(hb);
+            killAll();
+            resolve(res);
+          };
+          const timer = setTimeout(() => finish({ ok: false }), 420000);
+          let lastPct = Math.max(nodeProgressState.percent || 12, 12);
+          const hb = setInterval(() => {
+            if (settled) return;
+            if (lastPct < 79) {
+              lastPct += 1;
+              nodeProgressState.percent = lastPct;
+              nodeProgressState.message = `${params.stageLabel} — C99 MCFI + PRNU...`;
+              void writeProgressAtomic(nodeProgressState);
+            }
+          }, 1800);
+
+          let fhStderr = '';
+          let encStderr = '';
+          pPre.stdout.pipe(pFh.stdin);
+          pFh.stdout.pipe(pEnc.stdin);
+          pFh.stdin.on('error', () => {});
+          pEnc.stdin.on('error', () => {});
+          pPre.stderr.on('data', () => {});
+          pFh.stderr.on('data', (c: Buffer) => {
+            if (fhStderr.length < 4096) fhStderr += c.toString('utf8');
+          });
+          pEnc.stderr.on('data', (c: Buffer) => {
+            const chunk = c.toString('utf8');
+            if (encStderr.length < 4096) encStderr += chunk;
+            const timeM = chunk.match(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/);
+            if (timeM && expectedOutDur > 0.2) {
+              const sec = Number(timeM[1]) * 3600 + Number(timeM[2]) * 60 + Number(timeM[3]);
+              const pct = Math.min(80, Math.max(lastPct, Math.round(10 + (sec / expectedOutDur) * 70)));
+              if (pct > lastPct) {
+                lastPct = pct;
+                nodeProgressState.percent = pct;
+                void writeProgressAtomic(nodeProgressState);
+              }
+            }
+          });
+          pPre.on('error', () => finish({ ok: false }));
+          pFh.on('error', () => finish({ ok: false }));
+          pEnc.on('error', () => finish({ ok: false }));
+          pPre.on('close', (code) => {
+            if (code !== 0 && code !== null) killAll();
+          });
+          pFh.on('close', (code) => {
+            if (code !== 0 && code !== null) killAll();
+          });
+          pEnc.on('close', (code) => {
+            const ok = code === 0 && fsSync.existsSync(params.outPath);
+            if (!ok) {
+              serverLogs.push(
+                `[NODE C99 MCFI PIPE] Exit ${code}: ${(fhStderr || encStderr).replace(/\s+/g, ' ').trim().slice(0, 220)}`
+              );
+              finish({ ok: false });
+              return;
+            }
+            let statsText: string | undefined;
+            const jsonLine = fhStderr
+              .split(/\r?\n/)
+              .map((l) => l.trim())
+              .reverse()
+              .find((l) => l.startsWith('{') && l.endsWith('}'));
+            if (jsonLine) {
+              try {
+                const st = JSON.parse(jsonLine) as Record<string, number>;
+                statsText = `in=${st.frames_in ?? '?'} kept=${st.frames_kept ?? '?'} dup_drop=${st.dropped_dup ?? 0} blend_drop=${st.dropped_blend ?? 0} out=${st.frames_out ?? '?'}`;
+              } catch {}
+            }
+            finish({ ok: true, statsText });
+          });
+        });
+      };
+
       if (isAllInOne) {
         serverLogs.push(
-          `[ALL-IN-ONE SINGLE PIPELINE V 8.0] ${pulldownDetected ? `Zero-Dup Pulldown (${effectiveFps}fps->${outFps}fps)` : `Crisp ${outFps}fps Zero-Ghosting (${srcFps || outFps}fps)`} + ${hasWarpMaps ? 'Time-Varying Zero-Crop Warp + ' : ''}Dual-Layer CMOS PRNU/Grain + Coherent Pink Room & Monotonic Air (CRF ${jobProfile.crf}, max ${maxrateK}, bf=${jobProfile.bframes})...`
+          `[ALL-IN-ONE SINGLE PIPELINE V 8.0] ${canUseNodeFhPipe ? 'Native C99 MCFI + ' : ''}${pulldownDetected ? `Zero-Dup Pulldown (${effectiveFps}fps->${outFps}fps)` : `Crisp ${outFps}fps Zero-Ghosting (${srcFps || outFps}fps)`} + ${hasWarpMaps ? 'Time-Varying Zero-Crop Warp + ' : ''}Dual-Layer CMOS PRNU/Grain + Coherent Pink Room & Monotonic Air (CRF ${jobProfile.crf}, max ${maxrateK}, bf=${jobProfile.bframes})...`
         );
 
         const langTag = nodeLangTag;
@@ -3113,7 +4334,27 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
         ];
 
         let aioDone = false;
-        if (hasAudio) {
+        if (canUseNodeFhPipe) {
+          const fhRes = await runNodePrimaryFrameHumanizerPipe({
+            isAio: true,
+            audioWavPath: hasAudio && preparedAioAudioOk ? pass0AudioWavPath : undefined,
+            audioFcFallback: hasAudio && !preparedAioAudioOk ? aioAudioFc : undefined,
+            outPath: pass1Path,
+            stageLabel: 'Pass 1/2 Native C99 MCFI (Node): De-Dup/De-Ghost + PRNU + Clean Audio',
+          });
+          const statFh = await fs.stat(pass1Path).catch(() => null);
+          if (fhRes.ok && statFh && statFh.size > 16384) {
+            aioDone = true;
+            sourceForSeiStrip = pass1Path;
+            synthIdScrubbed = true;
+            serverLogs.push(
+              `✓ [PASS 1/2 NATIVE C99 MCFI (NODE)] Frame-by-frame de-dup/de-ghost selesai${fhRes.statsText ? ` (${fhRes.statsText})` : ''} — melanjutkan Pass 2 Zero-SEI Remux...`
+            );
+          } else {
+            await fs.unlink(pass1Path).catch(() => {});
+          }
+        }
+        if (!aioDone && hasAudio) {
           try {
             await runFfmpegWithProgress(aioWithAudioArgs, 420000, {
               state: nodeProgressState,
@@ -3367,7 +4608,27 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
 
         let reencodeDone = false;
         const ptsScale = jobProfile.speedPts;
-        if (hasAudio) {
+        if (canUseNodeFhPipe) {
+          const fhRes = await runNodePrimaryFrameHumanizerPipe({
+            isAio: false,
+            audioWavPath: hasAudio && preparedSafeAudioOk ? pass0AudioWavPath : undefined,
+            audioFcFallback: hasAudio && !preparedSafeAudioOk ? safeAudioFc : undefined,
+            outPath: pass1Path,
+            stageLabel: 'Pass 1/2 Native C99 MCFI (Node Safe Mode): De-Dup/De-Ghost + PRNU',
+          });
+          const statFh = await fs.stat(pass1Path).catch(() => null);
+          if (fhRes.ok && statFh && statFh.size > 16384) {
+            sourceForSeiStrip = pass1Path;
+            synthIdScrubbed = true;
+            reencodeDone = true;
+            serverLogs.push(
+              `✓ [STEP 1/2 NATIVE C99 MCFI SAFE MODE (NODE)] Re-encoding de-dup/de-ghost selesai${fhRes.statsText ? ` (${fhRes.statsText})` : ''}.`
+            );
+          } else {
+            await fs.unlink(pass1Path).catch(() => {});
+          }
+        }
+        if (!reencodeDone && hasAudio) {
           try {
             await runFfmpegWithProgress(pass1WithAudioArgs, 420000, {
               state: nodeProgressState,
@@ -3448,7 +4709,9 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
           '-c:v',
           'libx264',
           '-preset',
-          probedDurationSec <= 12 ? 'fast' : 'faster',
+          'veryfast',
+          '-threads',
+          CLOUD_ENC_THREADS,
           '-profile:v',
           'high',
           '-level',
@@ -3588,7 +4851,7 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
       const primaryArgs = normalizeFfmpegArgs([
         '-y',
         '-threads',
-        '0',
+        CLOUD_ENC_THREADS,
         '-i',
         sourceForSeiStrip,
         ...(cleanerMode === 'remux_only' || (effectiveForceKeyframes && sourceForSeiStrip === effectiveInputPath)
@@ -3750,7 +5013,7 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
               '-c:v',
               'libx264',
               '-preset',
-              'faster',
+              'veryfast',
               '-threads',
               CLOUD_ENC_THREADS,
               '-profile:v',
@@ -3769,7 +5032,7 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
               'yuv420p',
               ...keyframeInsertionFlags,
               '-x264-params',
-              `ref=${jobProfile.refs}:bframes=${healBframes}:b-adapt=2:b-pyramid=normal:rc-lookahead=30:weightp=2:psy-rd=${jobProfile.psyRd}:aq-mode=3:aq-strength=${healAq}:deblock=-1,-1:trellis=1:me=umh:subme=8:no-dct-decimate=1:no-fast-pskip=1:deadzone-inter=3:deadzone-intra=3:pbratio=1.18:nal-hrd=none:force-cfr=1:open-gop=0:scenecut=40:keyint=${jobProfile.keyint}:min-keyint=${jobProfile.minKeyint}`,
+              `ref=${jobProfile.refs}:bframes=${healBframes}:b-adapt=1:b-pyramid=normal:rc-lookahead=15:weightp=1:psy-rd=${jobProfile.psyRd}:aq-mode=3:aq-strength=${healAq}:deblock=-1,-1:trellis=0:me=hex:subme=5:no-dct-decimate=1:no-fast-pskip=1:deadzone-inter=3:deadzone-intra=3:pbratio=1.18:nal-hrd=none:force-cfr=1:open-gop=0:scenecut=40:keyint=${jobProfile.keyint}:min-keyint=${jobProfile.minKeyint}`,
               '-bsf:v',
               'filter_units=remove_types=6',
               ...(hasAudio ? ['-c:a', 'copy'] : ['-an']),
@@ -3967,11 +5230,34 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
       }
     }
 
-    // Neutralize any residual udta, meta, ilst, or uuid boxes created by FFmpeg in-place into safe free padding
+    // Neutralize any residual udta, meta, ilst, free, or non-camera ftyp brand boxes BEFORE the closed-loop final probe
     nodeProgressState.stage = 'binary_sanitize';
     nodeProgressState.percent = Math.max(nodeProgressState.percent || 0, 93);
     nodeProgressState.message = 'Eksisi box C2PA/UUID & kompaksi atom free MP4...';
     await writeProgressAtomic(nodeProgressState);
+
+    let nodePreNeutralized = false;
+    try {
+      nodePreNeutralized = await neutralizeFileInPlace(outputPath);
+      if (nodePreNeutralized) {
+        serverLogs.push('✓ [BINARY SANITIZE (NODE)] Neutralisasi atom ftyp/udta/meta/free selesai sebelum probe akhir.');
+      }
+    } catch (neutErr: any) {
+      serverLogs.push(`[BINARY SANITIZE (NODE)] Peringatan pre-neutralize: ${neutErr?.message || 'error'}`);
+    }
+
+    let nodeSelfHeal: CleanerProgressState['selfHeal'] = undefined;
+    if (shouldRunClosedLoopProbe) {
+      const loopRes = await runClosedLoopProbeAutoHeal(
+        outputPath,
+        'node_fallback',
+        serverLogs,
+        pyFallbackReason
+      );
+      nodeSelfHeal = loopRes.selfHeal;
+      serverLogs.length = 0;
+      serverLogs.push(...loopRes.logs);
+    }
 
     let cleanedBuffer: Buffer = Buffer.alloc(0);
     let finalSizeBytes = (await fs.stat(outputPath).catch(() => outStat))?.size ?? outStat.size;
@@ -3983,6 +5269,10 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
     };
 
     if (!returnBuffer && finalSizeBytes > 25 * 1024 * 1024) {
+      if (!nodePreNeutralized && finalSizeBytes <= 250 * 1024 * 1024) {
+        await neutralizeFileInPlace(outputPath).catch(() => {});
+        finalSizeBytes = (await fs.stat(outputPath).catch(() => outStat))?.size ?? finalSizeBytes;
+      }
       nodeProgressState.percent = Math.max(nodeProgressState.percent || 0, 97);
       nodeProgressState.message = 'Memverifikasi integritas atom MOOV/MDAT & menulis file akhir...';
       await writeProgressAtomic(nodeProgressState);
@@ -3994,7 +5284,9 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
       );
     } else {
       const rawCleanedBuffer = await fs.readFile(outputPath);
-      cleanedBuffer = neutralizeContainerMetadataInPlace(rawCleanedBuffer, cameraProfileField);
+      cleanedBuffer = nodePreNeutralized
+        ? rawCleanedBuffer
+        : neutralizeContainerMetadataInPlace(rawCleanedBuffer, cameraProfileField);
       nodeProgressState.percent = Math.max(nodeProgressState.percent || 0, 97);
       nodeProgressState.message = 'Memverifikasi 0 sisa metadata & menyimpan file hasil...';
       await writeProgressAtomic(nodeProgressState);
@@ -4021,6 +5313,7 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
     nodeProgressState.outputSizeBytes = finalSizeBytes;
     nodeProgressState.downloadUrl = persisted.downloadUrl;
     nodeProgressState.appliedFilter = appliedFilter;
+    nodeProgressState.selfHeal = nodeSelfHeal;
     nodeProgressState.logs = serverLogs;
     nodeProgressState.message = `Selesai 100% (${(finalSizeBytes / (1024 * 1024)).toFixed(2)} MB) • Auto-Clean server dalam 5 menit`;
     await writeProgressAtomic(nodeProgressState);
@@ -4032,6 +5325,7 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
         jobId: activeJobId,
         synthIdScrubbed: true,
         deepMetaPurge,
+        selfHeal: nodeSelfHeal,
         logs: serverLogs,
       }),
       'utf-8'

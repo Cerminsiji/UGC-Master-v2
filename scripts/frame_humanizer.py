@@ -24,6 +24,17 @@ def ensure_frame_humanizer_binary() -> str | None:
                 pass
         if os.access(_PREBUILT_BIN, os.X_OK):
             return _PREBUILT_BIN
+        # Read-only container fallback: copy prebuilt binary to writable tmp dir with +x
+        try:
+            import tempfile
+            tmp_bin = os.path.join(tempfile.gettempdir(), "mc_frame_humanizer_bin")
+            if not os.path.isfile(tmp_bin) or os.path.getsize(tmp_bin) != os.path.getsize(_PREBUILT_BIN):
+                shutil.copyfile(_PREBUILT_BIN, tmp_bin)
+            os.chmod(tmp_bin, 0o755)
+            if os.access(tmp_bin, os.X_OK):
+                return tmp_bin
+        except Exception:
+            pass
     # Optional opt-in dev fallback only (disabled by default in production/read-only containers)
     if os.environ.get("MC_ALLOW_RUNTIME_CC") != "1":
         return None

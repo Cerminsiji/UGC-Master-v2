@@ -22,6 +22,7 @@ import {
   FileVideo,
   Layers,
   RefreshCw,
+  RotateCcw,
   Share2,
   ShieldAlert,
   ShieldCheck,
@@ -32,11 +33,25 @@ import {
   Volume2,
   WifiOff,
 } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import type { ExternalProbeReport } from '@/lib/video-probe';
 import type { CleanerProgressState } from '@/lib/meta-cleaner-progress';
-import { WatermarkNoiseVisualizer } from './WatermarkNoiseVisualizer';
+import { MetaCleanerLearningPanel } from './MetaCleanerLearningPanel';
+import { SelfHealCycleIndicator } from './SelfHealCycleIndicator';
 import { analyzeVideoHumanization } from '@/lib/humanization-analyzer';
 import { safeJsonParse, safeParseJsonResponse } from '@/utils/helpers';
+
+const WatermarkNoiseVisualizer = dynamic(
+  () => import('./WatermarkNoiseVisualizer').then((mod) => mod.WatermarkNoiseVisualizer),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="bg-[#090d16] rounded-xl p-6 text-center text-xs text-slate-400 animate-pulse">
+        Memuat visualisasi heatmap noise...
+      </div>
+    ),
+  }
+);
 
 interface LogEntry {
   id: string;
@@ -613,6 +628,11 @@ export const MetaCleanerPro: React.FC = () => {
   const [isServerCleanedUp, setIsServerCleanedUp] = useState(false);
   const [isCleaningServerNow, setIsCleaningServerNow] = useState(false);
   const [isSweepingDormant, setIsSweepingDormant] = useState(false);
+  const [isCheckingServerStatus, setIsCheckingServerStatus] = useState(false);
+  const [serverStatusNote, setServerStatusNote] = useState<{
+    text: string;
+    tone: 'emerald' | 'amber' | 'rose';
+  } | null>(null);
 
   const [logs, setLogs] = useState<LogEntry[]>([
     {
@@ -635,6 +655,10 @@ export const MetaCleanerPro: React.FC = () => {
   const serverUploadIdRef = useRef<string | null>(null);
   const lastJobIdRef = useRef<string | null>(null);
   const currentFileRef = useRef<File | null>(null);
+  const cameraProfileRef = useRef(cameraProfile);
+  const upscale1080pRef = useRef(upscale1080p);
+  const hasAttemptedSessionRestoreRef = useRef<boolean>(false);
+  const sessionRestoreCancelRef = useRef<boolean>(false);
 
   useEffect(() => {
     currentFileRef.current = currentFile;
@@ -647,6 +671,14 @@ export const MetaCleanerPro: React.FC = () => {
   useEffect(() => {
     lastJobIdRef.current = lastJobId;
   }, [lastJobId]);
+
+  useEffect(() => {
+    cameraProfileRef.current = cameraProfile;
+  }, [cameraProfile]);
+
+  useEffect(() => {
+    upscale1080pRef.current = upscale1080p;
+  }, [upscale1080p]);
 
   useEffect(() => {
     setSupportsNativeShare(
@@ -702,14 +734,69 @@ export const MetaCleanerPro: React.FC = () => {
   }, []);
 
   const ACTIVE_JOB_STORAGE_KEY = 'metacleaner_active_job';
+  const BEFORE_PROBE_STORAGE_KEY = 'metacleaner_before_probe';
+
+  const persistBeforeProbe = useCallback(
+    (payload: {
+      probe: ExternalProbeReport;
+      uploadId?: string;
+      jobId?: string;
+      fileName?: string;
+    }) => {
+      try {
+        const serialized = JSON.stringify({ ...payload, savedAt: Date.now() });
+        try {
+          sessionStorage.setItem(BEFORE_PROBE_STORAGE_KEY, serialized);
+        } catch {}
+        try {
+          localStorage.setItem(BEFORE_PROBE_STORAGE_KEY, serialized);
+        } catch {}
+      } catch {}
+    },
+    []
+  );
+
+  const readPersistedBeforeProbe = useCallback((): {
+    probe: ExternalProbeReport;
+    uploadId?: string;
+    jobId?: string;
+    fileName?: string;
+    savedAt?: number;
+  } | null => {
+    let raw: string | null = null;
+    try {
+      raw = sessionStorage.getItem(BEFORE_PROBE_STORAGE_KEY);
+    } catch {}
+    if (!raw) {
+      try {
+        raw = localStorage.getItem(BEFORE_PROBE_STORAGE_KEY);
+      } catch {}
+    }
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed?.probe?.cleanliness) return null;
+      if (typeof parsed.savedAt === 'number' && Date.now() - parsed.savedAt > 30 * 60 * 1000) {
+        try {
+          sessionStorage.removeItem(BEFORE_PROBE_STORAGE_KEY);
+          localStorage.removeItem(BEFORE_PROBE_STORAGE_KEY);
+        } catch {}
+        return null;
+      }
+      return parsed;
+    } catch {
+      return null;
+    }
+  }, []);
 
   const persistActiveJob = useCallback(
     (payload: {
-      jobId: string;
+      jobId?: string;
       uploadId?: string;
       fileName: string;
       cameraProfile?: 'samsung' | 'apple' | 'xiaomi' | 'neutral';
       upscale1080p?: boolean;
+      completed?: boolean;
     }) => {
       const serialized = JSON.stringify({ ...payload, savedAt: Date.now() });
       try {
@@ -728,6 +815,7 @@ export const MetaCleanerPro: React.FC = () => {
     fileName?: string;
     cameraProfile?: 'samsung' | 'apple' | 'xiaomi' | 'neutral';
     upscale1080p?: boolean;
+    completed?: boolean;
     savedAt?: number;
   } | null => {
     let raw: string | null = null;
@@ -742,7 +830,7 @@ export const MetaCleanerPro: React.FC = () => {
     if (!raw) return null;
     try {
       const parsed = JSON.parse(raw);
-      if (!parsed?.jobId) return null;
+      if (!parsed?.jobId && !parsed?.uploadId) return null;
       if (typeof parsed.savedAt === 'number' && Date.now() - parsed.savedAt > 30 * 60 * 1000) {
         try {
           sessionStorage.removeItem(ACTIVE_JOB_STORAGE_KEY);
@@ -759,9 +847,11 @@ export const MetaCleanerPro: React.FC = () => {
   const clearPersistedActiveJob = useCallback(() => {
     try {
       sessionStorage.removeItem(ACTIVE_JOB_STORAGE_KEY);
+      sessionStorage.removeItem(BEFORE_PROBE_STORAGE_KEY);
     } catch {}
     try {
       localStorage.removeItem(ACTIVE_JOB_STORAGE_KEY);
+      localStorage.removeItem(BEFORE_PROBE_STORAGE_KEY);
     } catch {}
   }, []);
 
@@ -949,13 +1039,28 @@ export const MetaCleanerPro: React.FC = () => {
 
             const json = await safeParseJsonResponse<{ success?: boolean; probe?: ExternalProbeReport; error?: string }>(res);
             if (!res.ok || !json?.success || !json?.probe) {
-              throw new Error(json?.error || `FFprobe status ${res.status}`);
+              const errMsg = json?.error || `FFprobe status ${res.status}`;
+              const isRateLimited =
+                res.status === 429 || /rate\s*exceeded|too\s*many\s*requests/i.test(errMsg);
+              const err = Object.assign(
+                new Error(isRateLimited ? 'Server membatasi request sementara (Rate exceeded).' : errMsg),
+                { status: isRateLimited ? 429 : res.status, isRateLimited }
+              );
+              throw err;
             }
             data = json;
             break;
           } catch (err: any) {
             lastErr = err instanceof Error ? err : new Error(String(err));
-            if (attempt < 3) await new Promise((r) => setTimeout(r, attempt * 1200));
+            const isRateLimited =
+              Boolean(err?.isRateLimited) ||
+              err?.status === 429 ||
+              /rate\s*exceeded|too\s*many\s*requests/i.test(lastErr.message);
+            if (attempt < 3) {
+              await new Promise((r) =>
+                setTimeout(r, isRateLimited ? attempt * 4000 : attempt * 1500)
+              );
+            }
           }
         }
 
@@ -1020,6 +1125,12 @@ export const MetaCleanerPro: React.FC = () => {
         if (target === 'before') {
           setBeforeProbe(probe);
           setBeforeState((prev) => mapProbeState(prev));
+          persistBeforeProbe({
+            probe,
+            uploadId: source.uploadId || serverUploadIdRef.current || undefined,
+            jobId: source.jobId || activeJobIdRef.current || undefined,
+            fileName: source.filename,
+          });
           if (options?.openAudit) setDiagTarget('before');
         } else {
           setAfterProbe(probe);
@@ -1116,7 +1227,7 @@ export const MetaCleanerPro: React.FC = () => {
       setUploadError(null);
       setIsServerCleanedUp(false);
 
-      const CHUNK_SIZE = file.size > 12 * 1024 * 1024 ? 1 * 1024 * 1024 : 2 * 1024 * 1024;
+      const CHUNK_SIZE = 4 * 1024 * 1024;
       const totalChunks = Math.max(1, Math.ceil(file.size / CHUNK_SIZE));
       setUploadChunkInfo({ current: 0, total: totalChunks });
 
@@ -1140,7 +1251,15 @@ export const MetaCleanerPro: React.FC = () => {
               setUploadedBytes(file.size);
               setUploadPercent(100);
               setUploadStatus('uploaded');
+              setFileStatus({ text: 'Video sudah terupload', color: 'emerald' });
               setUploadChunkInfo({ current: totalChunks, total: totalChunks });
+              persistActiveJob({
+                jobId: activeJobIdRef.current || '',
+                uploadId,
+                fileName: file.name,
+                cameraProfile: cameraProfileRef.current,
+                upscale1080p: upscale1080pRef.current,
+              });
               return uploadId;
             }
             if (Array.isArray(checkData?.receivedChunks)) {
@@ -1188,11 +1307,23 @@ export const MetaCleanerPro: React.FC = () => {
               }
             } else {
               let msg = `HTTP ${xhr.status}`;
+              const rawText = xhr.responseText || '';
               try {
-                const parsed = JSON.parse(xhr.responseText || '{}');
+                const parsed = JSON.parse(rawText || '{}');
                 if (parsed?.error) msg = parsed.error;
-              } catch {}
-              reject(new Error(msg));
+              } catch {
+                if (/rate\s*exceeded|too\s*many\s*requests/i.test(rawText)) {
+                  msg = 'Rate exceeded';
+                }
+              }
+              const isRateLimited =
+                xhr.status === 429 || /rate\s*exceeded|too\s*many\s*requests/i.test(msg);
+              reject(
+                Object.assign(
+                  new Error(isRateLimited ? 'Server membatasi request sementara (Rate exceeded).' : msg),
+                  { status: isRateLimited ? 429 : xhr.status, isRateLimited }
+                )
+              );
             }
           };
           xhr.onerror = () => {
@@ -1243,20 +1374,28 @@ export const MetaCleanerPro: React.FC = () => {
             } catch (err: any) {
               if (err?.name === 'AbortError') throw err;
               lastChunkErr = err instanceof Error ? err : new Error(String(err));
-              try {
-                const verifyRes = await fetch(`/api/meta-cleaner/upload?uploadId=${encodeURIComponent(uploadId)}`, {
-                  cache: 'no-store',
-                  credentials: 'include',
-                  signal: buildVerifySignal(10000),
-                });
-                if (verifyRes.ok) {
-                  const vData = await safeParseJsonResponse<any>(verifyRes);
-                  if (vData?.assembled || (Array.isArray(vData?.receivedChunks) && vData.receivedChunks.includes(idx))) {
-                    chunkUploaded = true;
-                    break;
+              const isRateLimited =
+                Boolean(err?.isRateLimited) ||
+                err?.status === 429 ||
+                /rate\s*exceeded|too\s*many\s*requests/i.test(lastChunkErr.message);
+
+              // Never fire an extra verify GET request while the proxy/server is rate-limiting us
+              if (!isRateLimited) {
+                try {
+                  const verifyRes = await fetch(`/api/meta-cleaner/upload?uploadId=${encodeURIComponent(uploadId)}`, {
+                    cache: 'no-store',
+                    credentials: 'include',
+                    signal: buildVerifySignal(10000),
+                  });
+                  if (verifyRes.ok) {
+                    const vData = await safeParseJsonResponse<any>(verifyRes);
+                    if (vData?.assembled || (Array.isArray(vData?.receivedChunks) && vData.receivedChunks.includes(idx))) {
+                      chunkUploaded = true;
+                      break;
+                    }
                   }
-                }
-              } catch {}
+                } catch {}
+              }
               if (attempt < 8) {
                 const isOfflineNow =
                   (typeof navigator !== 'undefined' && navigator.onLine === false) ||
@@ -1264,6 +1403,10 @@ export const MetaCleanerPro: React.FC = () => {
                 if (isOfflineNow) {
                   setUploadError(`Upload dijeda sementara (layar mati/offline) — melanjutkan otomatis...`);
                   await waitForOnlineAndVisible(abortCtrl.signal, 180_000);
+                } else if (isRateLimited) {
+                  const waitMs = Math.min(20000, 3000 * Math.pow(2, Math.min(attempt - 1, 3)));
+                  setUploadError(`Rate limit sementara bagian ${idx + 1}/${totalChunks} — jeda ${Math.round(waitMs / 1000)}d (${attempt}/8)...`);
+                  await new Promise((r) => setTimeout(r, waitMs));
                 } else {
                   setUploadError(`Koneksi lambat bagian ${idx + 1}/${totalChunks} — retry ${attempt}/8...`);
                   await new Promise((r) => setTimeout(r, Math.min(10000, attempt * 1500)));
@@ -1276,12 +1419,23 @@ export const MetaCleanerPro: React.FC = () => {
           completedBytes += end - start;
           setUploadedBytes(completedBytes);
           setUploadPercent(Math.min(100, Math.round((completedBytes / file.size) * 100)));
+          if (idx + 1 < totalChunks) {
+            await new Promise((r) => setTimeout(r, 180));
+          }
         }
 
         setUploadPercent(100);
         setUploadedBytes(file.size);
         setUploadStatus('uploaded');
+        setFileStatus({ text: 'Video sudah terupload', color: 'emerald' });
         setUploadError(null);
+        persistActiveJob({
+          jobId: activeJobIdRef.current || '',
+          uploadId,
+          fileName: file.name,
+          cameraProfile: cameraProfileRef.current,
+          upscale1080p: upscale1080pRef.current,
+        });
         appendLog(`✓ [UPLOAD SELESAI] "${file.name}" siap di server.`, 'emerald');
         return uploadId;
       } catch (err: any) {
@@ -1293,7 +1447,7 @@ export const MetaCleanerPro: React.FC = () => {
         throw err;
       }
     },
-    [appendLog, waitForOnlineAndVisible]
+    [appendLog, persistActiveJob, waitForOnlineAndVisible]
   );
 
   const handleFileSelected = async (file: File | null | undefined) => {
@@ -1310,6 +1464,8 @@ export const MetaCleanerPro: React.FC = () => {
       } catch {}
       eventSourceRef.current = null;
     }
+    sessionRestoreCancelRef.current = true;
+    hasAttemptedSessionRestoreRef.current = true;
     setIsProcessing(false);
     clearPersistedActiveJob();
     if (serverUploadIdRef.current || lastJobIdRef.current) {
@@ -1619,7 +1775,13 @@ export const MetaCleanerPro: React.FC = () => {
           }
         );
         if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
+          const text = await res.text().catch(() => '');
+          const isRateLimited =
+            res.status === 429 || /rate\s*exceeded|too\s*many\s*requests/i.test(text);
+          throw Object.assign(
+            new Error(isRateLimited ? 'Rate exceeded' : `HTTP ${res.status}`),
+            { status: isRateLimited ? 429 : res.status, isRateLimited }
+          );
         }
         const rawJson = await safeParseJsonResponse<any>(res);
         if (!rawJson) {
@@ -1775,52 +1937,79 @@ export const MetaCleanerPro: React.FC = () => {
         });
 
       try {
+        let consecutiveStreamErrors = 0;
+        let consecutiveResyncErrors = 0;
+        let sseCooldownUntil = 0;
+
         while (!abortPollingRef.current && Date.now() - startedAt < maxWaitMs) {
-          // 1. Always perform a quick resync snapshot first if reconnecting/offline recovery
-          const sseOutcome = await runSsePass(currentJobId);
-          if (abortPollingRef.current || sseOutcome.kind === 'aborted') return;
+          let sseOutcome:
+            | { kind: 'completed'; state: CleanerProgressState }
+            | { kind: 'failed'; state: CleanerProgressState }
+            | { kind: 'lost'; state: CleanerProgressState }
+            | { kind: 'expired'; state: CleanerProgressState }
+            | { kind: 'rollover' }
+            | { kind: 'wake_resync' }
+            | { kind: 'error' }
+            | { kind: 'aborted' } = { kind: 'wake_resync' };
 
-          if (sseOutcome.kind === 'completed') {
-            finalState = sseOutcome.state;
-            break;
-          }
-          if (sseOutcome.kind === 'expired') {
-            setIsServerCleanedUp(true);
-            clearPersistedActiveJob();
-            throw new Error('File melewati batas 5 menit dan sudah dihapus otomatis di server.');
-          }
-          if (sseOutcome.kind === 'rollover') {
-            continue;
+          // Skip reopening EventSource during cooldown so proxy rate limits can recover cleanly
+          if (Date.now() >= sseCooldownUntil) {
+            sseOutcome = await runSsePass(currentJobId);
+            if (abortPollingRef.current || sseOutcome.kind === 'aborted') return;
+
+            if (sseOutcome.kind === 'completed') {
+              finalState = sseOutcome.state;
+              break;
+            }
+            if (sseOutcome.kind === 'expired') {
+              setIsServerCleanedUp(true);
+              clearPersistedActiveJob();
+              throw new Error('File melewati batas 5 menit dan sudah dihapus otomatis di server.');
+            }
+            if (sseOutcome.kind === 'rollover') {
+              consecutiveStreamErrors = 0;
+              continue;
+            }
+
+            if (sseOutcome.kind === 'lost' || (sseOutcome.kind === 'failed' && sseOutcome.state.recoverable)) {
+              const recovered = await attemptContainerAutoRecovery(
+                sseOutcome.state.message || 'Container server direset'
+              );
+              if (recovered) {
+                consecutiveStreamErrors = 0;
+                consecutiveResyncErrors = 0;
+                continue;
+              }
+              throw new Error(
+                sseOutcome.state.error ||
+                  sseOutcome.state.message ||
+                  'Sesi worker server terhenti. Silakan proses ulang.'
+              );
+            }
+            if (sseOutcome.kind === 'failed') {
+              throw new Error(
+                sseOutcome.state.error ||
+                  sseOutcome.state.message ||
+                  'Server gagal memproses video.'
+              );
+            }
+
+            consecutiveStreamErrors += 1;
+            const cooldownMs = Math.min(30000, consecutiveStreamErrors >= 2 ? 15000 : 4000);
+            sseCooldownUntil = Date.now() + cooldownMs;
           }
 
-          if (sseOutcome.kind === 'lost' || (sseOutcome.kind === 'failed' && sseOutcome.state.recoverable)) {
-            const recovered = await attemptContainerAutoRecovery(
-              sseOutcome.state.message || 'Container server direset'
-            );
-            if (recovered) continue;
-            throw new Error(
-              sseOutcome.state.error ||
-                sseOutcome.state.message ||
-                'Sesi worker server terhenti. Silakan proses ulang.'
-            );
-          }
-          if (sseOutcome.kind === 'failed') {
-            throw new Error(
-              sseOutcome.state.error ||
-                sseOutcome.state.message ||
-                'Server gagal memproses video.'
-            );
-          }
-
-          // 'error' or 'wake_resync': check network/visibility & pull authoritative state via ?resync=1
+          // 'error' or 'wake_resync' or SSE cooldown: check network/visibility & pull authoritative state via ?resync=1
           if (typeof navigator !== 'undefined' && navigator.onLine === false) {
             setNetworkWarning('Jaringan HP offline — menunggu koneksi kembali untuk lanjutkan progres...');
             await waitForOnlineAndVisible(undefined, 180_000).catch(() => {});
             if (abortPollingRef.current) return;
           }
 
+          let sleepMs = 3500;
           try {
             const snap = await fetchResyncSnapshot();
+            consecutiveResyncErrors = 0;
             setNetworkWarning(null);
             if (snap.state) {
               if (snap.state.expired) {
@@ -1837,7 +2026,10 @@ export const MetaCleanerPro: React.FC = () => {
                 const recovered = await attemptContainerAutoRecovery(
                   snap.state.message || 'Sesi container berpindah'
                 );
-                if (recovered) continue;
+                if (recovered) {
+                  consecutiveStreamErrors = 0;
+                  continue;
+                }
                 throw new Error(
                   snap.state.error ||
                     snap.state.message ||
@@ -1861,13 +2053,28 @@ export const MetaCleanerPro: React.FC = () => {
             ) {
               throw resyncErr;
             }
-            setNetworkWarning(
-              'Koneksi stream terputus sementara — proses tetap berjalan di server, menyambung ulang...'
-            );
-            wakeTriggerRef.current = () => wakeResolve?.();
-            await sleepInterruptible(2000);
-            wakeTriggerRef.current = null;
+            consecutiveResyncErrors += 1;
+            const isRateLimited =
+              Boolean(resyncErr?.isRateLimited) ||
+              resyncErr?.status === 429 ||
+              /rate\s*exceeded|too\s*many\s*requests/i.test(resyncErr?.message || '');
+            if (isRateLimited) {
+              sleepMs = Math.min(30000, 4000 * Math.pow(2, Math.min(consecutiveResyncErrors - 1, 3)));
+              sseCooldownUntil = Date.now() + Math.max(25000, sleepMs);
+              setNetworkWarning(
+                `Server membatasi request sementara (Rate exceeded) — cek ulang dalam ${Math.round(sleepMs / 1000)}d...`
+              );
+            } else {
+              sleepMs = Math.min(15000, 2500 * Math.min(consecutiveResyncErrors, 6));
+              setNetworkWarning(
+                'Koneksi stream terputus sementara — proses tetap berjalan di server, menyambung ulang...'
+              );
+            }
           }
+
+          wakeTriggerRef.current = () => wakeResolve?.();
+          await sleepInterruptible(sleepMs);
+          wakeTriggerRef.current = null;
         }
 
         if (abortPollingRef.current) return;
@@ -1964,6 +2171,14 @@ export const MetaCleanerPro: React.FC = () => {
         });
         setDisplayedPercent(100);
         setProgressText('SELESAI 100%');
+        persistActiveJob({
+          jobId: currentJobId,
+          uploadId: opts.uploadId || serverUploadIdRef.current || undefined,
+          fileName: finalOriginalName || opts.fileName,
+          cameraProfile: opts.cameraProfile,
+          upscale1080p: opts.upscale1080p,
+          completed: true,
+        });
 
         if (downloadHeaderVerified) {
           setProgressText('AUDIT FORENSIK SERVER (99%)...');
@@ -1975,7 +2190,7 @@ export const MetaCleanerPro: React.FC = () => {
         const shouldCacheInBrowserRam =
           typeof finalState.outputSizeBytes === 'number' &&
           finalState.outputSizeBytes > 0 &&
-          finalState.outputSizeBytes <= 25 * 1024 * 1024;
+          finalState.outputSizeBytes <= 40 * 1024 * 1024;
         if (shouldCacheInBrowserRam) {
           for (let dlAttempt = 1; dlAttempt <= 3; dlAttempt++) {
             if (abortPollingRef.current) return;
@@ -2043,6 +2258,30 @@ export const MetaCleanerPro: React.FC = () => {
     ]
   );
 
+  const cacheOutputBlobForOffline = useCallback(
+    async (jobId: string, outName: string, outputSizeBytes?: number | null) => {
+      if (typeof outputSizeBytes === 'number' && outputSizeBytes > 40 * 1024 * 1024) return;
+      const streamUrl = `/api/meta-cleaner/download?jobId=${encodeURIComponent(jobId)}&inline=1&filename=${encodeURIComponent(outName)}&t=${Date.now()}`;
+      try {
+        const res = await fetch(streamUrl, {
+          cache: 'no-store',
+          credentials: 'include',
+          signal: AbortSignal.timeout(45000),
+        });
+        if (!res.ok) return;
+        const buf = new Uint8Array(await res.arrayBuffer());
+        if (buf.byteLength === 0 || buf.byteLength > 40 * 1024 * 1024) return;
+        if (!validateMp4Buffer(buf, outputSizeBytes || buf.byteLength).valid) return;
+        const cachedBlob = new Blob([buf as unknown as BlobPart], { type: 'video/mp4' });
+        setProcessedBlob(cachedBlob);
+        setPreviewUrlAfter(URL.createObjectURL(cachedBlob));
+      } catch {
+        // Offline copy is best-effort; server download link stays active
+      }
+    },
+    []
+  );
+
   // Wake-up listener for mobile screen unlock / tab return / network reconnect
   useEffect(() => {
     const handleWake = () => {
@@ -2061,12 +2300,108 @@ export const MetaCleanerPro: React.FC = () => {
     };
   }, []);
 
-  // Restore active or completed session job after reload / mobile background discard
+  // Restore active, completed, or uploaded-only session after reload / mobile background discard
   useEffect(() => {
     let cancelled = false;
+
+    const applyRestoredBeforeProbe = (
+      uploadId?: string,
+      jobId?: string,
+      fallbackName?: string
+    ): boolean => {
+      const saved = readPersistedBeforeProbe();
+      if (!saved?.probe) return false;
+      const matchesUpload = Boolean(uploadId && saved.uploadId && saved.uploadId === uploadId);
+      const matchesJob = Boolean(jobId && saved.jobId && saved.jobId === jobId);
+      const matchesName = Boolean(fallbackName && saved.fileName && saved.fileName === fallbackName);
+      if (!matchesUpload && !matchesJob && !matchesName) return false;
+      const p = saved.probe;
+      const av = p.audioVisualForensics;
+      const seiTotal = p.seiReport?.totalSeiUnits ?? 0;
+      const isClean = Boolean(p.cleanliness?.overallClean);
+      const asciiHint = (p.seiReport?.asciiTraces || []).slice(0, 2).join(', ');
+      const avSummary = av
+        ? `Risk ${av.aiRiskScore}/100 • ${av.visual.fps}fps${av.visual.hasBFrames ? ' (B-Frame)' : ' (0 B-Frame)'} • Grain Δ=${av.visual.staticPatchTemporalDiff}${av.audio.hasAudio ? ` • >17k=${av.audio.highBand17kDb}dB • M/S=${av.audio.stereoSideGapDb}dB` : ''}`
+        : '';
+      setBeforeProbe(p);
+      setBeforeState((prev) => ({
+        ...prev,
+        synthId:
+          av && (!av.visual.visualClean || !av.audio.audioClean)
+            ? `TERDETEKSI SINYAL AI (${[...av.visual.visualAiFlags, ...av.audio.audioAiFlags].length} indikator)`
+            : 'TIDAK TERDETEKSI SINYAL AI',
+        synthIdClean: av ? av.visual.visualClean && av.audio.audioClean : true,
+        encoder: !p.cleanliness?.isZeroAiVendor
+          ? `TERDETEKSI (${p.videoStream?.handlerName || 'Vendor/AI Tag'})`
+          : `${p.videoStream?.handlerName || 'VideoHandle'} • Bebas Lavf`,
+        encoderClean: Boolean(p.cleanliness?.isZeroAiVendor),
+        sei:
+          seiTotal > 0
+            ? `TERDETEKSI (${seiTotal} unit${asciiHint ? ` • ${asciiHint}` : ''})`
+            : '0 Unit SEI (Bersih)',
+        seiClean: seiTotal === 0,
+        seiCount: seiTotal,
+        riskText: isClean ? `LOLOS 100% (${avSummary})` : `TERDETEKSI AI • ${avSummary}`,
+        riskClean: isClean,
+        badgeText: isClean
+          ? 'CLEAN ORGANIC (0 RISK)'
+          : av
+            ? `${av.aiVerdict} (${av.aiRiskScore}/100)`
+            : 'TERDETEKSI AI',
+        badgeClean: isClean,
+      }));
+      return true;
+    };
+
     const restoreSessionJob = async () => {
+      if (hasAttemptedSessionRestoreRef.current) return;
+      hasAttemptedSessionRestoreRef.current = true;
+      sessionRestoreCancelRef.current = false;
+
+      if (currentFileRef.current || lastJobIdRef.current || serverUploadIdRef.current) return;
+
       const parsed = readPersistedActiveJob();
-      if (!parsed?.jobId || monitoredJobIdRef.current === parsed.jobId) return;
+      if (!parsed) return;
+
+      // Case 1: Video was already uploaded to server, waiting to start processing
+      if (!parsed.jobId && parsed.uploadId) {
+        try {
+          const checkRes = await fetch(
+            `/api/meta-cleaner/upload?uploadId=${encodeURIComponent(parsed.uploadId)}`,
+            {
+              cache: 'no-store',
+              credentials: 'include',
+              signal: AbortSignal.timeout(10000),
+            }
+          );
+          if (!checkRes.ok || cancelled || sessionRestoreCancelRef.current) return;
+          const checkData = await safeParseJsonResponse<any>(checkRes);
+          if (cancelled || sessionRestoreCancelRef.current) return;
+          if (!checkData?.assembled) {
+            clearPersistedActiveJob();
+            return;
+          }
+          const recoveredName = parsed.fileName || checkData.fileName || 'video_input.mp4';
+          setServerUploadId(parsed.uploadId);
+          setRestoredFileName(recoveredName);
+          if (parsed.cameraProfile) setCameraProfile(parsed.cameraProfile);
+          if (typeof parsed.upscale1080p === 'boolean') setUpscale1080p(parsed.upscale1080p);
+          setUploadStatus('uploaded');
+          setUploadPercent(100);
+          setFileStatus({ text: 'Video sudah terupload', color: 'emerald' });
+          const restoredProbe = applyRestoredBeforeProbe(parsed.uploadId, undefined, recoveredName);
+          if (!restoredProbe) {
+            void runExternalProbe({ uploadId: parsed.uploadId, filename: recoveredName }, 'before');
+          }
+          appendLog(
+            `↻ [SESI DIPULIHKAN] "${recoveredName}" sudah terupload di server.`,
+            'emerald'
+          );
+        } catch {}
+        return;
+      }
+
+      if (!parsed.jobId || monitoredJobIdRef.current === parsed.jobId) return;
 
       try {
         const res = await fetch(
@@ -2077,11 +2412,11 @@ export const MetaCleanerPro: React.FC = () => {
             signal: AbortSignal.timeout(12000),
           }
         );
-        if (!res.ok || cancelled) return;
+        if (!res.ok || cancelled || sessionRestoreCancelRef.current) return;
         const rawJson = await safeParseJsonResponse<any>(res);
         if (!rawJson) return;
         const pData = (rawJson?.state ? rawJson.state : rawJson) as CleanerProgressState;
-        if (cancelled || !pData) return;
+        if (cancelled || sessionRestoreCancelRef.current || !pData) return;
 
         if (pData.expired) {
           clearPersistedActiveJob();
@@ -2104,18 +2439,35 @@ export const MetaCleanerPro: React.FC = () => {
           pData.outputFileName ||
           (restoredBase ? `${restoredBase}_output_bersih.mp4` : 'video_output_bersih.mp4');
 
+        const isCompletedJob = Boolean(
+          pData.resultReady || (pData.stage === 'completed' && Boolean(pData.downloadUrl))
+        );
+
         setLastJobId(parsed.jobId);
         if (resolvedOriginalName) setRestoredFileName(resolvedOriginalName);
         if (parsed.uploadId) setServerUploadId(parsed.uploadId);
         if (parsed.cameraProfile) setCameraProfile(parsed.cameraProfile);
         if (typeof parsed.upscale1080p === 'boolean') setUpscale1080p(parsed.upscale1080p);
+        setUploadStatus('uploaded');
+        setUploadPercent(100);
         setCloudProgress({
           ...pData,
           originalFileName: resolvedOriginalName,
           outputFileName: outName,
         });
 
-        if (pData.resultReady || (pData.stage === 'completed' && Boolean(pData.downloadUrl))) {
+        const restoredBefore = applyRestoredBeforeProbe(
+          parsed.uploadId,
+          parsed.jobId,
+          resolvedOriginalName
+        );
+        // Only auto-probe input file on reload if job is still active (never for finished jobs)
+        if (!restoredBefore && parsed.uploadId && !isCompletedJob) {
+          void runExternalProbe({ uploadId: parsed.uploadId, filename: recoveredName }, 'before');
+        }
+
+        if (isCompletedJob) {
+          setFileStatus({ text: 'Video sudah terupload · Selesai', color: 'emerald' });
           setAutoCleanExpiresAt(pData.expiresAt || new Date(Date.now() + 5 * 60 * 1000).toISOString());
           setIsServerCleanedUp(false);
           setServerDownloadUrl(
@@ -2127,6 +2479,7 @@ export const MetaCleanerPro: React.FC = () => {
           setProgressText('SELESAI 100%');
           setDisplayedPercent(100);
           void runExternalProbe({ jobId: parsed.jobId, filename: outName }, 'after');
+          void cacheOutputBlobForOffline(parsed.jobId, outName, pData.outputSizeBytes);
           return;
         }
 
@@ -2138,6 +2491,7 @@ export const MetaCleanerPro: React.FC = () => {
           pData.stage === 'binary_sanitize';
 
         if (isStillActive) {
+          setFileStatus({ text: 'Video sudah terupload · Memproses', color: 'emerald' });
           appendLog(
             `↻ [RESUME SESI] Melanjutkan pemantauan pekerjaan server yang masih berjalan (${pData.percent || 0}%)...`,
             'indigo'
@@ -2164,14 +2518,280 @@ export const MetaCleanerPro: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [appendLog, clearPersistedActiveJob, monitorAndCompleteJob, readPersistedActiveJob, runExternalProbe]);
+  }, [
+    appendLog,
+    cacheOutputBlobForOffline,
+    clearPersistedActiveJob,
+    monitorAndCompleteJob,
+    readPersistedActiveJob,
+    readPersistedBeforeProbe,
+    runExternalProbe,
+  ]);
 
-  const executeAutoSanitization = async () => {
-    if (!currentFile || isProcessing) return;
+  const handleStartOver = useCallback(() => {
+    uploadAbortRef.current?.abort();
+    abortPollingRef.current = true;
+    activeJobIdRef.current = null;
+    monitoredJobIdRef.current = null;
+    wakeTriggerRef.current = null;
+    if (eventSourceRef.current) {
+      try {
+        eventSourceRef.current.close();
+      } catch {}
+      eventSourceRef.current = null;
+    }
+    if (deepScanIntervalRef.current) {
+      window.clearInterval(deepScanIntervalRef.current);
+      deepScanIntervalRef.current = null;
+    }
+    sessionRestoreCancelRef.current = true;
+    hasAttemptedSessionRestoreRef.current = true;
+    seenServerLogRef.current.clear();
+
+    const prevJobId = lastJobIdRef.current;
+    const prevUploadId = serverUploadIdRef.current;
+    clearPersistedActiveJob();
+    if (prevJobId || prevUploadId) {
+      void cleanupServerFilesNow({ jobId: prevJobId, uploadId: prevUploadId, silent: true });
+    }
+
+    if (previewUrlBefore?.startsWith('blob:')) URL.revokeObjectURL(previewUrlBefore);
+    if (previewUrlAfter?.startsWith('blob:')) URL.revokeObjectURL(previewUrlAfter);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+
+    setCurrentFile(null);
+    setRestoredFileName(null);
+    setProcessedBlob(null);
+    setPreviewUrlBefore(null);
+    setPreviewUrlAfter(null);
+    setServerDownloadUrl(null);
+    setLastJobId(null);
+    setServerUploadId(null);
+    setUploadStatus('idle');
+    setUploadPercent(0);
+    setUploadedBytes(0);
+    setUploadChunkInfo(null);
+    setUploadError(null);
+    setNetworkWarning(null);
+    setServerStatusNote(null);
+    setIsCheckingServerStatus(false);
+    setIsProcessing(false);
+    setProgressText('SIAP');
+    setDisplayedPercent(0);
+    setCloudProgress(null);
+    setAutoCleanExpiresAt(null);
+    setAutoCleanRemainingSec(null);
+    setIsServerCleanedUp(false);
+    setBeforeState(INITIAL_BEFORE_STATE);
+    setAfterState(INITIAL_AFTER_STATE);
+    setBeforeProbe(null);
+    setAfterProbe(null);
+    setProbeErrorBefore(null);
+    setProbeErrorAfter(null);
+    setIsProbingBefore(false);
+    setIsProbingAfter(false);
+    setDeepScanActive(false);
+    setDeepScanPercent(0);
+    setDeepScanStage('');
+    setShowAuditDrawer(false);
+    setStageViewMode('split');
+    setFileStatus({ text: 'Menunggu Berkas', color: 'amber' });
+    setLogs([]);
+  }, [cleanupServerFilesNow, clearPersistedActiveJob, previewUrlAfter, previewUrlBefore]);
+
+  const handleCheckServerStatus = useCallback(async () => {
+    const targetJobId = activeJobIdRef.current || lastJobIdRef.current;
+    if (!targetJobId) {
+      setServerStatusNote({
+        text: 'Belum ada render aktif untuk diperiksa di server.',
+        tone: 'amber',
+      });
+      return;
+    }
+
+    setIsCheckingServerStatus(true);
+    setServerStatusNote(null);
+    try {
+      const res = await fetch(
+        `/api/meta-cleaner/progress?jobId=${encodeURIComponent(targetJobId)}&resync=1`,
+        {
+          cache: 'no-store',
+          credentials: 'include',
+          signal: AbortSignal.timeout(12000),
+        }
+      );
+      if (res.status === 429) {
+        setServerStatusNote({
+          text: 'Server sedang membatasi request (Rate exceeded). Tunggu beberapa detik lalu cek lagi.',
+          tone: 'amber',
+        });
+        return;
+      }
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const rawJson = await safeParseJsonResponse<any>(res);
+      const pData = (rawJson?.state ? rawJson.state : rawJson) as CleanerProgressState | null;
+      if (!pData) throw new Error('Respons status server tidak valid.');
+
+      if (pData.expired) {
+        setIsProcessing(false);
+        setIsServerCleanedUp(true);
+        setServerDownloadUrl(null);
+        setServerStatusNote({
+          text: 'File hasil di server sudah terhapus otomatis (lewat 5 menit). Tekan Mulai Ulang Render.',
+          tone: 'amber',
+        });
+        appendLog('ℹ️ [CEK SERVER] Job sudah melewati batas simpan 5 menit.', 'amber');
+        return;
+      }
+
+      const resolvedOriginal =
+        currentFileRef.current?.name || pData.originalFileName || restoredFileName || 'video_input.mp4';
+      const outName =
+        pData.outputFileName ||
+        `${resolvedOriginal.replace(/\.[^/.]+$/, '').replace(/_output_bersih$/i, '').trim() || 'video'}_output_bersih.mp4`;
+
+      setCloudProgress({
+        ...pData,
+        originalFileName: resolvedOriginal,
+        outputFileName: outName,
+      });
+
+      const isDone =
+        (pData.stage === 'completed' || Boolean(rawJson?.resultReady)) &&
+        !pData.expired &&
+        Boolean(pData.downloadUrl || rawJson?.resultReady);
+
+      if (isDone) {
+        abortPollingRef.current = true;
+        if (eventSourceRef.current) {
+          try {
+            eventSourceRef.current.close();
+          } catch {}
+          eventSourceRef.current = null;
+        }
+        setIsProcessing(false);
+        setNetworkWarning(null);
+        setIsServerCleanedUp(false);
+        setLastJobId(targetJobId);
+        setDisplayedPercent(100);
+        setProgressText('SELESAI 100%');
+        setFileStatus({ text: 'Video sudah terupload · Selesai', color: 'emerald' });
+        setAutoCleanExpiresAt(pData.expiresAt || new Date(Date.now() + 5 * 60 * 1000).toISOString());
+        setServerDownloadUrl(
+          `/api/meta-cleaner/download?jobId=${encodeURIComponent(targetJobId)}&filename=${encodeURIComponent(outName)}`
+        );
+        setPreviewUrlAfter(
+          `/api/meta-cleaner/download?jobId=${encodeURIComponent(targetJobId)}&inline=1&filename=${encodeURIComponent(outName)}&t=${Date.now()}`
+        );
+        persistActiveJob({
+          jobId: targetJobId,
+          uploadId: pData.uploadId || serverUploadIdRef.current || '',
+          fileName: resolvedOriginal,
+          cameraProfile: cameraProfileRef.current,
+          upscale1080p: upscale1080pRef.current,
+          completed: true,
+        });
+        setServerStatusNote({
+          text: 'Render sudah selesai 100% di server! Menjalankan verifikasi hasil output...',
+          tone: 'emerald',
+        });
+        appendLog('✓ [CEK SERVER] Render terkonfirmasi selesai di server. Memverifikasi hasil...', 'emerald');
+        void runExternalProbe({ jobId: targetJobId, filename: outName }, 'after');
+        void cacheOutputBlobForOffline(targetJobId, outName, pData.outputSizeBytes);
+        return;
+      }
+
+      const isActive =
+        pData.stage === 'queued' ||
+        pData.stage === 'probing' ||
+        pData.stage === 'pass1_reencode' ||
+        pData.stage === 'pass2_remux' ||
+        pData.stage === 'binary_sanitize';
+
+      if (isActive) {
+        setServerStatusNote({
+          text: `Render masih berjalan di server (${pData.percent || 0}% · ${pData.message}). Melanjutkan pemantauan...`,
+          tone: 'emerald',
+        });
+        appendLog(`↻ [CEK SERVER] Job masih aktif (${pData.percent || 0}%). Pemantauan disambung ulang.`, 'indigo');
+        if (monitoredJobIdRef.current !== targetJobId) {
+          abortPollingRef.current = false;
+          setIsProcessing(true);
+          void monitorAndCompleteJob({
+            jobId: targetJobId,
+            uploadId: pData.uploadId || serverUploadIdRef.current || '',
+            fileName: resolvedOriginal,
+            cameraProfile: cameraProfileRef.current,
+            upscale1080p: upscale1080pRef.current,
+            fileForRecovery: currentFileRef.current,
+            allowAutoRecover: Boolean(currentFileRef.current),
+            initialState: pData,
+          });
+        }
+        return;
+      }
+
+      setIsProcessing(false);
+      setServerStatusNote({
+        text: pData.error || pData.message || 'Job di server terhenti/hilang. Silakan tekan Mulai Ulang Render.',
+        tone: 'rose',
+      });
+      appendLog(`⚠️ [CEK SERVER] ${pData.message || 'Job terhenti di server.'}`, 'amber');
+    } catch (err: any) {
+      setServerStatusNote({
+        text: `Gagal mengecek status server: ${err?.message || 'koneksi terputus'}.`,
+        tone: 'amber',
+      });
+    } finally {
+      setIsCheckingServerStatus(false);
+    }
+  }, [
+    appendLog,
+    cacheOutputBlobForOffline,
+    monitorAndCompleteJob,
+    persistActiveJob,
+    restoredFileName,
+    runExternalProbe,
+  ]);
+
+  const executeAutoSanitization = async (opts?: { forceRestart?: boolean }) => {
+    const forceRestart = Boolean(opts?.forceRestart);
+    const hasLocalFile = Boolean(currentFile);
+    const hasServerUpload = Boolean(serverUploadIdRef.current && !isServerCleanedUp);
+
+    if (!hasLocalFile && !hasServerUpload) {
+      setServerStatusNote({
+        text: 'File video tidak tersedia di browser maupun server. Tekan Mulai dari Awal lalu pilih video.',
+        tone: 'rose',
+      });
+      return;
+    }
+    if (isProcessing && !forceRestart) return;
+
+    if (forceRestart) {
+      abortPollingRef.current = true;
+      monitoredJobIdRef.current = null;
+      wakeTriggerRef.current = null;
+      if (eventSourceRef.current) {
+        try {
+          eventSourceRef.current.close();
+        } catch {}
+        eventSourceRef.current = null;
+      }
+      if (deepScanIntervalRef.current) {
+        window.clearInterval(deepScanIntervalRef.current);
+        deepScanIntervalRef.current = null;
+      }
+      setDeepScanActive(false);
+      appendLog('↻ [MULAI ULANG RENDER] Menghentikan pantauan lama dan memulai render baru...', 'indigo');
+    }
 
     abortPollingRef.current = false;
     setIsProcessing(true);
     setNetworkWarning(null);
+    setServerStatusNote(null);
     setProcessedBlob(null);
     if (previewUrlAfter?.startsWith('blob:')) URL.revokeObjectURL(previewUrlAfter);
     setPreviewUrlAfter(null);
@@ -2182,6 +2802,7 @@ export const MetaCleanerPro: React.FC = () => {
     setAutoCleanExpiresAt(null);
     setAutoCleanRemainingSec(null);
     setIsServerCleanedUp(false);
+    setAfterState(INITIAL_AFTER_STATE);
     seenServerLogRef.current.clear();
 
     const jobId = `mc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -2189,12 +2810,17 @@ export const MetaCleanerPro: React.FC = () => {
 
     try {
       let activeUploadId = serverUploadIdRef.current;
-      if (!activeUploadId || uploadStatus !== 'uploaded' || isServerCleanedUp) {
+      const targetFileName =
+        currentFile?.name || restoredFileName || cloudProgress?.originalFileName || 'video_input.mp4';
+      if ((!activeUploadId || uploadStatus !== 'uploaded' || isServerCleanedUp) && currentFile) {
         setProgressText('MENGUNGGAH KE SERVER...');
         activeUploadId = await uploadVideoToServer(
           currentFile,
           activeUploadId && !isServerCleanedUp ? activeUploadId : undefined
         );
+      }
+      if (!activeUploadId) {
+        throw new Error('Sumber video di server tidak ditemukan. Silakan Mulai dari Awal.');
       }
       if (abortPollingRef.current) return;
 
@@ -2229,10 +2855,11 @@ export const MetaCleanerPro: React.FC = () => {
       if (!submitted.accepted || abortPollingRef.current) return;
 
       activeUploadId = submitted.uploadId;
+      setLastJobId(jobId);
       persistActiveJob({
         jobId,
         uploadId: activeUploadId,
-        fileName: currentFile.name,
+        fileName: targetFileName,
         cameraProfile,
         upscale1080p,
       });
@@ -2240,12 +2867,12 @@ export const MetaCleanerPro: React.FC = () => {
       await monitorAndCompleteJob({
         jobId,
         uploadId: activeUploadId,
-        fileName: currentFile.name,
+        fileName: targetFileName,
         cameraProfile,
         upscale1080p,
         fileForRecovery: currentFile,
-        sourceByteLength: currentFile.size,
-        allowAutoRecover: true,
+        sourceByteLength: currentFile?.size,
+        allowAutoRecover: Boolean(currentFile),
         initialState: initialQueuedState,
       });
     } catch (serverErr: any) {
@@ -2355,10 +2982,15 @@ export const MetaCleanerPro: React.FC = () => {
     : { duration: 0.2, ease: [0.16, 1, 0.3, 1] as const };
 
   const hasActiveWorkspace = Boolean(
-    currentFile || afterProbe || processedBlob || (lastJobId && !isServerCleanedUp)
+    currentFile ||
+      afterProbe ||
+      processedBlob ||
+      (serverUploadId && !isServerCleanedUp) ||
+      (lastJobId && !isServerCleanedUp)
   );
   const activeFileName = currentFile?.name || restoredFileName || 'Video Sesi Terakhir';
   const hasOutputReady = Boolean(processedBlob || (serverDownloadUrl && lastJobId && !isServerCleanedUp));
+  const canRestartRender = Boolean(currentFile || (serverUploadId && !isServerCleanedUp));
 
   const renderBeforeSummaryList = (horizontal = false) => (
     <dl
@@ -2543,13 +3175,12 @@ export const MetaCleanerPro: React.FC = () => {
               </button>
               <button
                 type="button"
-                disabled={isSweepingDormant}
-                onClick={() => void sweepDormantServerNow()}
-                title="Bersihkan sisa file sementara di server"
-                className="min-h-[42px] sm:min-h-[36px] px-3 py-1.5 rounded-xl bg-[#0c1220] sm:bg-transparent border border-white/[0.06] sm:border-transparent text-xs font-medium text-slate-300 sm:text-slate-400 hover:text-slate-200 hover:bg-white/[0.04] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 transition-colors duration-150 whitespace-nowrap shrink-0"
+                onClick={handleStartOver}
+                title="Bersihkan sesi saat ini dan kembali ke layar awal"
+                className="min-h-[42px] sm:min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#0c1220] hover:bg-rose-950/35 border border-white/[0.08] hover:border-rose-500/35 text-xs font-medium text-slate-300 hover:text-rose-200 flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/50"
               >
                 <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                <span>{isSweepingDormant ? 'Membersihkan...' : 'Bersihkan Server'}</span>
+                <span>Mulai dari Awal</span>
               </button>
             </div>
           )}
@@ -2712,7 +3343,11 @@ export const MetaCleanerPro: React.FC = () => {
                     {activeFileName}
                   </p>
                   <p className="text-[11px] text-slate-400 tabular-nums truncate">
-                    {currentFile ? `${(currentFile.size / (1024 * 1024)).toFixed(2)} MB` : 'Sesi dipulihkan'}
+                    {currentFile
+                      ? `${(currentFile.size / (1024 * 1024)).toFixed(2)} MB`
+                      : uploadStatus === 'uploaded'
+                        ? 'Sesi dipulihkan (di server)'
+                        : 'Sesi dipulihkan'}
                     <span aria-hidden="true" className="mx-1.5 text-slate-600">·</span>
                     <span
                       className={
@@ -2729,24 +3364,7 @@ export const MetaCleanerPro: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto shrink-0">
-                {currentFile && uploadStatus === 'error' && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      try {
-                        const upId = await uploadVideoToServer(currentFile, serverUploadId || undefined);
-                        setFileStatus({ text: 'Siap Diproses', color: 'emerald' });
-                        void runExternalProbe({ uploadId: upId, filename: currentFile.name }, 'before');
-                      } catch {}
-                    }}
-                    className="w-full sm:w-auto min-h-[40px] sm:min-h-[32px] px-3 py-1 rounded-xl sm:rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <WifiOff className="w-3.5 h-3.5 shrink-0" />
-                    <span>Lanjutkan Upload</span>
-                  </button>
-                )}
-
+              <div className="flex items-center justify-end w-full sm:w-auto shrink-0">
                 {/* Theater View Switcher */}
                 <div
                   role="tablist"
@@ -2786,7 +3404,12 @@ export const MetaCleanerPro: React.FC = () => {
 
             {/* Integrated Upload / Processing / Deep-Scan Progress Ribbon */}
             <AnimatePresence initial={false}>
-              {(uploadStatus === 'uploading' || (isProcessing && cloudProgress) || cloudProgress?.stage === 'failed' || deepScanActive) && (
+              {(uploadStatus === 'uploading' ||
+                uploadStatus === 'error' ||
+                (isProcessing && cloudProgress) ||
+                cloudProgress?.stage === 'failed' ||
+                deepScanActive ||
+                Boolean(serverStatusNote)) && (
                 <motion.div
                   key="stage-progress-ribbon"
                   initial={{ opacity: 0 }}
@@ -2795,6 +3418,51 @@ export const MetaCleanerPro: React.FC = () => {
                   transition={motionTransition}
                   className="px-4 sm:px-5 py-3 border-b border-white/[0.07] bg-[#090d16]/50 space-y-2.5"
                 >
+                  {uploadStatus === 'error' && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="text-amber-300 flex items-center gap-1.5">
+                        <WifiOff className="w-3.5 h-3.5 shrink-0" />
+                        <span>{uploadError || 'Upload terjeda — periksa koneksi Anda.'}</span>
+                      </span>
+                      <div className="flex items-center gap-2">
+                        {currentFile && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                const upId = await uploadVideoToServer(currentFile, serverUploadId || undefined);
+                                setFileStatus({ text: 'Video sudah terupload', color: 'emerald' });
+                                void runExternalProbe({ uploadId: upId, filename: currentFile.name }, 'before');
+                              } catch {}
+                            }}
+                            className="min-h-[34px] px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                            <span>Lanjutkan Upload</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {serverStatusNote && (
+                    <div
+                      className={`flex items-start gap-2 text-xs rounded-xl px-3 py-2 border ${
+                        serverStatusNote.tone === 'emerald'
+                          ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-200'
+                          : serverStatusNote.tone === 'rose'
+                            ? 'bg-rose-500/10 border-rose-500/25 text-rose-200'
+                            : 'bg-amber-500/10 border-amber-500/25 text-amber-200'
+                      }`}
+                    >
+                      {serverStatusNote.tone === 'emerald' ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 mt-0.5 shrink-0 text-emerald-400" />
+                      ) : (
+                        <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                      )}
+                      <span className="leading-snug">{serverStatusNote.text}</span>
+                    </div>
+                  )}
                   {currentFile && uploadStatus === 'uploading' && (
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
@@ -2857,16 +3525,42 @@ export const MetaCleanerPro: React.FC = () => {
                           <span>{networkWarning}</span>
                         </div>
                       )}
-                      {cloudProgress.stage === 'failed' && currentFile && (
-                        <button
-                          type="button"
-                          onClick={() => executeAutoSanitization()}
-                          className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                        >
-                          <RefreshCw className="w-3.5 h-3.5 shrink-0" />
-                          <span>Coba Lagi</span>
-                        </button>
+                      {(cloudProgress.stage === 'failed' || networkWarning || (isProcessing && lastJobId)) && (
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                          {(lastJobId || cloudProgress?.jobId) && (
+                            <button
+                              type="button"
+                              disabled={isCheckingServerStatus}
+                              onClick={() => void handleCheckServerStatus()}
+                              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#141c2e] hover:bg-[#1a243b] border border-white/[0.1] text-slate-200 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                            >
+                              <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isCheckingServerStatus ? 'animate-spin' : ''}`} />
+                              <span>{isCheckingServerStatus ? 'Mengecek...' : 'Cek Status Server'}</span>
+                            </button>
+                          )}
+                          {canRestartRender && (
+                            <button
+                              type="button"
+                              onClick={() => void executeAutoSanitization({ forceRestart: true })}
+                              className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                                cloudProgress.stage === 'failed'
+                                  ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                                  : 'bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200'
+                              }`}
+                            >
+                              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                              <span>Mulai Ulang Render</span>
+                            </button>
+                          )}
+                        </div>
                       )}
+                      <SelfHealCycleIndicator
+                        compact
+                        isProcessing={isProcessing}
+                        stage={cloudProgress.stage}
+                        cycleStatus={cloudProgress.cycleStatus}
+                        selfHeal={cloudProgress.selfHeal}
+                      />
                     </div>
                   )}
 
@@ -3192,49 +3886,61 @@ export const MetaCleanerPro: React.FC = () => {
               </p>
             </div>
 
-            {/* Primary CTA & Delivery Actions */}
+            {/* Primary CTA, Verification Verdict & Organized Actions */}
             <div className="pt-4 border-t border-white/[0.07] space-y-3">
-              <button
-                type="button"
-                onClick={() => executeAutoSanitization()}
-                disabled={!currentFile || isProcessing || uploadStatus === 'uploading'}
-                className={
-                  !currentFile || isProcessing || uploadStatus === 'uploading'
-                    ? 'w-full min-h-[48px] sm:min-h-[44px] py-2.5 px-5 bg-slate-800/90 text-slate-500 font-semibold text-sm rounded-xl flex items-center justify-center gap-2 cursor-not-allowed whitespace-nowrap'
-                    : 'w-full min-h-[48px] sm:min-h-[44px] py-2.5 px-5 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-semibold text-sm rounded-xl transition-all duration-150 flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shadow-lg shadow-emerald-950/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0c1220]'
-                }
-              >
-                {isProcessing ? (
-                  <>
-                    <Activity className="w-4 h-4 animate-spin shrink-0" />
-                    <span className="truncate">{progressText}</span>
-                  </>
-                ) : uploadStatus === 'uploading' ? (
-                  <>
-                    <UploadCloud className="w-4 h-4 shrink-0" />
-                    <span className="tabular-nums">Mengunggah ({uploadPercent}%)...</span>
-                  </>
-                ) : hasOutputReady ? (
-                  <>
-                    <RefreshCw className="w-4 h-4 shrink-0" />
-                    <span>Proses Ulang</span>
-                  </>
-                ) : (
-                  <>
-                    <ShieldCheck className="w-4 h-4 shrink-0" />
-                    <span>Bersihkan Video</span>
-                    <ArrowRight className="w-4 h-4 shrink-0" />
-                  </>
-                )}
-              </button>
+              {/* Inline Output Verification Status */}
+              {(hasOutputReady || isProbingAfter) && (
+                <div
+                  className={`rounded-xl border px-3 py-2.5 text-xs flex items-start gap-2 ${
+                    isProbingAfter
+                      ? 'bg-[#090d16] border-white/[0.08] text-slate-300'
+                      : afterProbe?.cleanliness.overallClean
+                        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+                        : afterProbe
+                          ? 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                          : 'bg-[#090d16] border-white/[0.08] text-slate-300'
+                  }`}
+                >
+                  {isProbingAfter ? (
+                    <RefreshCw className="w-3.5 h-3.5 mt-0.5 shrink-0 animate-spin text-emerald-400" />
+                  ) : afterProbe?.cleanliness.overallClean ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 mt-0.5 shrink-0 text-emerald-400" />
+                  ) : afterProbe ? (
+                    <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0 text-amber-300" />
+                  ) : (
+                    <FileSearch className="w-3.5 h-3.5 mt-0.5 shrink-0 text-slate-400" />
+                  )}
+                  <div className="min-w-0 leading-snug">
+                    <div className="font-semibold">
+                      {isProbingAfter
+                        ? 'Memverifikasi hasil output...'
+                        : afterProbe?.cleanliness.overallClean
+                          ? 'Hasil Terverifikasi Bersih'
+                          : afterProbe
+                            ? 'Hasil Perlu Dicek'
+                            : 'Output Siap · Belum Diverifikasi'}
+                    </div>
+                    <div className="text-[11px] opacity-85 mt-0.5">
+                      {isProbingAfter
+                        ? 'Memeriksa metadata, SEI, visual & spektrum audio.'
+                        : afterProbe?.cleanliness.overallClean
+                          ? `0 pemicu AI${afterHumanReport ? ` · ${afterHumanReport.humanizationScore}% organik` : ''}. Aman untuk diunduh.`
+                          : afterProbe
+                            ? `${afterTriggerCount} indikator tersisa — tekan Verifikasi Hasil atau Mulai Ulang Render.`
+                            : 'Tekan Verifikasi Hasil untuk memastikan file output benar.'}
+                    </div>
+                  </div>
+                </div>
+              )}
 
-              {hasOutputReady && (
-                <div className="space-y-2.5 pt-1">
+              {/* Primary Action: Download when ready, otherwise Clean Video */}
+              {hasOutputReady ? (
+                <div className="space-y-2">
                   {serverDownloadUrl && lastJobId && !isServerCleanedUp ? (
                     <a
                       href={serverDownloadUrl}
                       download={getOutputFileName()}
-                      className="w-full min-h-[46px] sm:min-h-[44px] py-2.5 px-4 bg-[#141c2e] hover:bg-[#1a243b] border border-emerald-500/35 text-emerald-300 font-semibold text-sm rounded-xl transition-colors duration-150 flex items-center justify-center gap-2 whitespace-nowrap tabular-nums"
+                      className="w-full min-h-[48px] sm:min-h-[44px] py-2.5 px-5 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-semibold text-sm rounded-xl transition-all duration-150 flex items-center justify-center gap-2 whitespace-nowrap tabular-nums shadow-lg shadow-emerald-950/50"
                     >
                       <Download className="w-4 h-4 shrink-0" />
                       <span>
@@ -3246,29 +3952,29 @@ export const MetaCleanerPro: React.FC = () => {
                       <button
                         type="button"
                         onClick={downloadFromMemoryBlob}
-                        className="w-full min-h-[46px] sm:min-h-[44px] py-2.5 px-4 bg-[#141c2e] hover:bg-[#1a243b] border border-emerald-500/35 text-emerald-300 font-semibold text-sm rounded-xl transition-colors duration-150 flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap tabular-nums"
+                        className="w-full min-h-[48px] sm:min-h-[44px] py-2.5 px-5 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-semibold text-sm rounded-xl transition-all duration-150 flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap tabular-nums shadow-lg shadow-emerald-950/50"
                       >
                         <Download className="w-4 h-4 shrink-0" />
                         <span>Unduh MP4 ({(processedBlob.size / (1024 * 1024)).toFixed(2)} MB)</span>
                       </button>
                     )
                   )}
-
                   {processedBlob && (
-                    <div className="flex gap-2">
+                    <div className={`grid gap-2 ${supportsNativeShare ? 'grid-cols-2' : 'grid-cols-1'}`}>
                       <button
                         type="button"
                         onClick={downloadFromMemoryBlob}
-                        className="flex-1 min-h-[42px] sm:min-h-[36px] py-1.5 px-3 bg-[#090d16] hover:bg-[#141c2e] border border-white/[0.06] text-slate-300 font-medium text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-150 whitespace-nowrap"
+                        title="Unduh langsung dari salinan memori browser (tetap aktif walau file server terhapus atau koneksi putus)"
+                        className="min-h-[40px] sm:min-h-[36px] py-1.5 px-3 bg-[#090d16] hover:bg-[#141c2e] border border-white/[0.08] text-slate-200 font-medium text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-150 whitespace-nowrap"
                       >
-                        <Download className="w-3.5 h-3.5 shrink-0" />
-                        <span>Simpan Salinan</span>
+                        <Download className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        <span>Simpan Offline</span>
                       </button>
                       {supportsNativeShare && (
                         <button
                           type="button"
                           onClick={shareCleanFileMobile}
-                          className="flex-1 min-h-[42px] sm:min-h-[36px] py-1.5 px-3 bg-[#090d16] hover:bg-[#141c2e] border border-white/[0.06] text-slate-300 font-medium text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-150 whitespace-nowrap"
+                          className="min-h-[40px] sm:min-h-[36px] py-1.5 px-3 bg-[#090d16] hover:bg-[#141c2e] border border-white/[0.08] text-slate-200 font-medium text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-150 whitespace-nowrap"
                         >
                           <Share2 className="w-3.5 h-3.5 shrink-0" />
                           <span>Bagikan</span>
@@ -3276,25 +3982,104 @@ export const MetaCleanerPro: React.FC = () => {
                       )}
                     </div>
                   )}
+                  <p className="text-[11px] text-slate-400 leading-snug">
+                    {processedBlob
+                      ? 'Salinan offline tersimpan di memori browser — tetap bisa diunduh walau file server dihapus.'
+                      : outBytes > 40 * 1024 * 1024
+                        ? 'Video di atas 40 MB diunduh langsung dari server sebelum batas 5 menit.'
+                        : 'Menyiapkan salinan offline di memori browser...'}
+                  </p>
                 </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void executeAutoSanitization()}
+                  disabled={!canRestartRender || isProcessing || uploadStatus === 'uploading'}
+                  className={
+                    !canRestartRender || isProcessing || uploadStatus === 'uploading'
+                      ? 'w-full min-h-[48px] sm:min-h-[44px] py-2.5 px-5 bg-slate-800/90 text-slate-500 font-semibold text-sm rounded-xl flex items-center justify-center gap-2 cursor-not-allowed whitespace-nowrap'
+                      : 'w-full min-h-[48px] sm:min-h-[44px] py-2.5 px-5 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-semibold text-sm rounded-xl transition-all duration-150 flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shadow-lg shadow-emerald-950/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0c1220]'
+                  }
+                >
+                  {isProcessing ? (
+                    <>
+                      <Activity className="w-4 h-4 animate-spin shrink-0" />
+                      <span className="truncate">{progressText}</span>
+                    </>
+                  ) : uploadStatus === 'uploading' ? (
+                    <>
+                      <UploadCloud className="w-4 h-4 shrink-0" />
+                      <span className="tabular-nums">Mengunggah ({uploadPercent}%)...</span>
+                    </>
+                  ) : (
+                    <>
+                      <ShieldCheck className="w-4 h-4 shrink-0" />
+                      <span>Bersihkan Video</span>
+                      <ArrowRight className="w-4 h-4 shrink-0" />
+                    </>
+                  )}
+                </button>
               )}
 
+              {/* Secondary Controls: Restart Render & Verify Status/Output */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={!canRestartRender || uploadStatus === 'uploading'}
+                  onClick={() => void executeAutoSanitization({ forceRestart: true })}
+                  title="Hentikan status lama dan render ulang video ini dengan pengaturan sekarang"
+                  className="min-h-[42px] sm:min-h-[38px] px-3 py-1.5 rounded-xl bg-[#090d16] hover:bg-[#141c2e] border border-white/[0.08] text-slate-200 text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-center leading-tight"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span>Mulai Ulang Render</span>
+                </button>
+
+                {hasOutputReady ? (
+                  <button
+                    type="button"
+                    disabled={isProbingAfter}
+                    onClick={() =>
+                      lastJobId && !isServerCleanedUp
+                        ? void runExternalProbe({ jobId: lastJobId, filename: getOutputFileName() }, 'after', { openAudit: false })
+                        : processedBlob && void runExternalProbe({ blob: processedBlob, filename: getOutputFileName() }, 'after', { openAudit: false })
+                    }
+                    title="Pindai ulang file hasil untuk memastikan sudah bersih dan valid"
+                    className="min-h-[42px] sm:min-h-[38px] px-3 py-1.5 rounded-xl bg-[#090d16] hover:bg-[#141c2e] border border-emerald-500/30 text-emerald-300 text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 transition-colors text-center leading-tight"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isProbingAfter ? 'animate-spin' : ''}`} />
+                    <span>{isProbingAfter ? 'Memverifikasi...' : 'Verifikasi Hasil'}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={(!lastJobId && !cloudProgress?.jobId) || isCheckingServerStatus}
+                    onClick={() => void handleCheckServerStatus()}
+                    title="Periksa ke server apakah render masih jalan atau sudah selesai (berguna setelah layar HP mati)"
+                    className="min-h-[42px] sm:min-h-[38px] px-3 py-1.5 rounded-xl bg-[#090d16] hover:bg-[#141c2e] border border-white/[0.08] text-slate-200 text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-center leading-tight"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 text-emerald-400 shrink-0 ${isCheckingServerStatus ? 'animate-spin' : ''}`} />
+                    <span>{isCheckingServerStatus ? 'Mengecek...' : 'Cek Status Server'}</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Session Cleanup & Auto-Clean Countdown */}
               {(lastJobId || isServerCleanedUp) && (
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs tabular-nums">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.06] text-xs tabular-nums">
                   {!isServerCleanedUp && autoCleanExpiresAt ? (
                     <>
                       <span className="flex items-center gap-1.5 text-amber-300">
                         <Clock className="w-3.5 h-3.5 shrink-0" />
-                        <span>Hapus dalam {formatCountdown(autoCleanRemainingSec)}</span>
+                        <span>Hapus otomatis {formatCountdown(autoCleanRemainingSec)}</span>
                       </span>
                       <button
                         type="button"
                         disabled={isCleaningServerNow}
                         onClick={() => void cleanupServerFilesNow()}
-                        className="min-h-[36px] sm:min-h-[30px] px-2.5 py-1 rounded-lg text-rose-300 hover:bg-rose-500/15 font-medium text-xs flex items-center gap-1 cursor-pointer transition-colors duration-150 whitespace-nowrap shrink-0"
+                        className="min-h-[34px] sm:min-h-[28px] px-2.5 py-1 rounded-lg text-rose-300 hover:bg-rose-500/15 font-medium text-xs flex items-center gap-1 cursor-pointer transition-colors duration-150 whitespace-nowrap shrink-0"
                       >
                         <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                        <span>{isCleaningServerNow ? 'Menghapus...' : 'Hapus'}</span>
+                        <span>{isCleaningServerNow ? 'Menghapus...' : 'Hapus File Server'}</span>
                       </button>
                     </>
                   ) : (
@@ -3375,18 +4160,16 @@ export const MetaCleanerPro: React.FC = () => {
                 <span>Periksa Output</span>
               </button>
             )}
-            {!hasActiveWorkspace && (
-              <button
-                type="button"
-                disabled={isSweepingDormant}
-                onClick={() => void sweepDormantServerNow()}
-                className="min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-medium text-slate-400 hover:text-slate-200 hover:bg-white/[0.04] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 transition-colors duration-150 whitespace-nowrap shrink-0"
-                title="Bersihkan sisa file sementara di server"
-              >
-                <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                <span>{isSweepingDormant ? 'Membersihkan...' : 'Bersihkan Server'}</span>
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={isSweepingDormant}
+              onClick={() => void sweepDormantServerNow()}
+              className="min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-medium text-slate-400 hover:text-slate-200 hover:bg-white/[0.04] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 transition-colors duration-150 whitespace-nowrap shrink-0"
+              title="Bersihkan sisa file sementara yang mengendap di server"
+            >
+              <Trash2 className="w-3.5 h-3.5 shrink-0" />
+              <span>{isSweepingDormant ? 'Membersihkan...' : 'Bersihkan Server'}</span>
+            </button>
           </div>
         </div>
 
@@ -3873,6 +4656,16 @@ export const MetaCleanerPro: React.FC = () => {
         </AnimatePresence>
       </div>
 
+      {/* 3-LAYER SELF-HEALING, AUTO-TUNING & IMPROVEMENT REFERENCE */}
+      <MetaCleanerLearningPanel
+        refreshToken={`${lastJobId || ''}:${cloudProgress?.completedAt || ''}:${cloudProgress?.selfHeal?.finalRisk ?? ''}:${cloudProgress?.cycleStatus?.phase ?? ''}`}
+        activeCameraProfile={cameraProfile}
+        isProcessing={isProcessing}
+        progressStage={cloudProgress?.stage}
+        cycleStatus={cloudProgress?.cycleStatus}
+        lastSelfHeal={cloudProgress?.selfHeal || null}
+      />
+
       {/* MOBILE STICKY BOTTOM ACTION DOCK (THUMB-ZONE) */}
       {hasActiveWorkspace && (
         <div className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#090d16]/95 backdrop-blur-md border-t border-white/[0.1] px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-10px_30px_rgba(0,0,0,0.65)]">
@@ -3932,6 +4725,19 @@ export const MetaCleanerPro: React.FC = () => {
                 )
               )}
 
+              {processedBlob && (
+                <button
+                  type="button"
+                  onClick={downloadFromMemoryBlob}
+                  aria-label="Simpan salinan offline"
+                  title="Simpan Offline"
+                  className="min-h-[46px] px-3 py-2.5 bg-[#141c2e] border border-emerald-500/25 text-emerald-300 font-medium text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Download className="w-4 h-4 shrink-0" />
+                  <span className="hidden sm:inline">Offline</span>
+                </button>
+              )}
+
               {processedBlob && supportsNativeShare && (
                 <button
                   type="button"
@@ -3946,13 +4752,13 @@ export const MetaCleanerPro: React.FC = () => {
 
               <button
                 type="button"
-                disabled={!currentFile || isProcessing}
-                onClick={() => executeAutoSanitization()}
-                aria-label="Proses ulang video"
-                title="Proses ulang"
-                className="min-h-[46px] min-w-[46px] px-3 bg-[#141c2e] border border-white/[0.08] text-slate-200 rounded-xl flex items-center justify-center cursor-pointer disabled:opacity-40 shrink-0"
+                disabled={!canRestartRender}
+                onClick={() => void executeAutoSanitization({ forceRestart: true })}
+                aria-label="Mulai ulang render"
+                title="Mulai Ulang Render"
+                className="min-h-[46px] min-w-[46px] px-3 bg-[#141c2e] border border-white/[0.08] text-amber-300 rounded-xl flex items-center justify-center cursor-pointer disabled:opacity-40 shrink-0"
               >
-                <RefreshCw className="w-4 h-4 shrink-0" />
+                <RotateCcw className="w-4 h-4 shrink-0" />
               </button>
             </div>
           ) : (

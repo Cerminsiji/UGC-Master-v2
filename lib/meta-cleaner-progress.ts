@@ -67,6 +67,29 @@ export interface CleanerProgressState {
     totalBytesScrambled: number;
     targetedMarkers?: string[];
   };
+  selfHeal?: {
+    cameraProfile: string;
+    initialClean: boolean;
+    finalClean: boolean;
+    initialRisk: number;
+    finalRisk: number;
+    healPasses: number;
+    appliedActions: string[];
+    initialTriggers: string[];
+    remainingTriggers: string[];
+    tuningUpdated: boolean;
+  };
+  cycleStatus?: {
+    phase: 'cleaning' | 'probing_final' | 'healing' | 'auto_tuning' | 'recording' | 'done';
+    healPass: number;
+    maxHealPasses: number;
+    activeAction?: string;
+    activeTriggers?: string[];
+    initialRisk?: number;
+    currentRisk?: number;
+    tuningUpdated?: boolean;
+    tuningKeys?: string[];
+  };
 }
 
 const globalForJobs = globalThis as typeof globalThis & {

@@ -186,12 +186,50 @@ def _compute_curve_outputs(metrics: dict[str, Any]) -> dict[str, float]:
     }
 
 
+def _clamp_tuning_overrides(raw: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        return {
+            "grain_mult_delta": 0.0,
+            "aq_bias_delta": 0.0,
+            "warp_scale_delta": 0.0,
+            "pink_scale_delta": 0.0,
+            "bframe_min_floor": 3,
+            "prefer_mcfi_dedup": False,
+        }
+
+    def _f(k1: str, k2: str, lo: float, hi: float) -> float:
+        val = raw.get(k1, raw.get(k2, 0.0))
+        try:
+            f = float(val)
+        except Exception:
+            f = 0.0
+        if not math.isfinite(f):
+            f = 0.0
+        return max(lo, min(hi, f))
+
+    bf_raw = raw.get("bframeMinFloor", raw.get("bframe_min_floor", 3))
+    try:
+        bf_floor = 4 if int(bf_raw) >= 4 else 3
+    except Exception:
+        bf_floor = 3
+
+    return {
+        "grain_mult_delta": _f("grainMultDelta", "grain_mult_delta", -0.12, 0.28),
+        "aq_bias_delta": _f("aqBiasDelta", "aq_bias_delta", -0.04, 0.12),
+        "warp_scale_delta": _f("warpScaleDelta", "warp_scale_delta", -0.08, 0.20),
+        "pink_scale_delta": _f("pinkScaleDelta", "pink_scale_delta", -0.20, 0.35),
+        "bframe_min_floor": bf_floor,
+        "prefer_mcfi_dedup": bool(raw.get("preferMcfiDedup", raw.get("prefer_mcfi_dedup", False))),
+    }
+
+
 def build_deterministic_profile(
     metrics: dict[str, Any] | None = None,
     synthid_scramble: str = "aggressive",
     humanization_preset: str = "full_human",
     fingerprint: str = "",
     camera_profile: str = "apple",
+    tuning_overrides: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
     Build a deterministic, curve-interpolated camera/ISP/GOP profile.
@@ -243,22 +281,23 @@ def build_deterministic_profile(
     if abs(pitch_ratio - 1.0) < 0.002:
         pitch_ratio = 0.996 if sign < 0 else 1.004
 
+    tune = _clamp_tuning_overrides(tuning_overrides)
     keyint = max(36, min(90, int(round(cv["keyint"] + float(cam_spec.get("keyintBias", 0))))))
     min_keyint = max(12, min(24, int(round(keyint * 0.28))))
-    bframes = int(cam_spec.get("bframes", vd.get("bframes", 3)))
+    bframes = max(tune["bframe_min_floor"], int(cam_spec.get("bframes", vd.get("bframes", 3))))
     refs = int(cam_spec.get("refs", vd.get("refs", 3)))
     aq_mode = int(vd.get("aqMode", 3))
     crf_val = str(vd.get("crf", "20"))
     deblock = str(vd.get("deblock", "-1,-1"))
 
-    # Continuous curve-driven warp, grain, sharpening, and AQ shaped by camera ISP signature
+    # Continuous curve-driven warp, grain, sharpening, and AQ shaped by camera ISP signature + safe auto-tuning
     scramble_mult = 1.08 if is_agg else (0.94 if synthid_scramble == "balanced" else 0.0)
-    warp_mag = round(max(0.0, cv["effective_warp_px"] * scramble_mult), 2)
+    warp_mag = round(max(0.0, cv["effective_warp_px"] * scramble_mult * (1.0 + tune["warp_scale_delta"])), 2)
     warp_ax = round(sign * warp_mag, 2)
     warp_ay = round(sign * warp_mag * 0.88, 2)
 
     low_entropy = 0.0 <= entropy_y < float(vt["lowEntropyMax"])
-    cam_grain_mult = float(cam_spec.get("grainMult", 1.0))
+    cam_grain_mult = max(0.75, float(cam_spec.get("grainMult", 1.0)) + tune["grain_mult_delta"])
     base_grain = (1.35 if has_grain else 1.0) * cv["grain_bias"] * cam_grain_mult
     noise_y = max(1, min(3, int(round(base_grain))))
     post_noise_y = max(2, min(5, int(round(base_grain + (1.25 if (is_plastic or low_entropy) else 0.75)))))
@@ -270,7 +309,10 @@ def build_deterministic_profile(
     k1_cyc, k2_cyc = cycles[dg[5] % len(cycles)]
 
     aq_floor = 1.18 if (is_plastic or low_entropy) else cv["aq_strength"]
-    aq_strength_f = round(min(1.28, max(cv["aq_strength"], aq_floor) + float(cam_spec.get("aqBias", 0.0))), 2)
+    aq_strength_f = round(
+        min(1.34, max(cv["aq_strength"], aq_floor) + float(cam_spec.get("aqBias", 0.0)) + tune["aq_bias_delta"]),
+        2,
+    )
     echo_d1 = 7 if is_high_motion else 8
     echo_d2 = 16 if is_high_motion else 17
     echo_d3 = 27 if is_high_motion else 29
@@ -407,8 +449,10 @@ def build_decision_plan(
     synthid_scramble: str = "aggressive",
     humanization_preset: str = "full_human",
     use_upscale: bool = True,
+    tuning_overrides: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     policy = load_policy()
+    tune = _clamp_tuning_overrides(tuning_overrides)
     vt = policy["thresholds"]["video"]
     at = policy["thresholds"]["audio"]
     routes = policy["audioRoutes"]
@@ -417,7 +461,11 @@ def build_decision_plan(
     matched_ref = match_reference_profile(metrics)
     cam_key = str(camera_profile or "apple").lower()
     profile = job_profile if job_profile is not None else build_deterministic_profile(
-        metrics, synthid_scramble=synthid_scramble, humanization_preset=humanization_preset, camera_profile=cam_key
+        metrics,
+        synthid_scramble=synthid_scramble,
+        humanization_preset=humanization_preset,
+        camera_profile=cam_key,
+        tuning_overrides=tune,
     )
     container = get_container_spec(cam_key)
 
@@ -503,9 +551,13 @@ def build_decision_plan(
 
     route_cfg = routes[audio_route]
     if audio_route in ("quiet_dry_vocal_room", "vocoder_cliff_repair", "muted_hf_hiss"):
-        # Smooth continuous curve-derived room bed scale instead of static jump
+        # Smooth continuous curve-derived room bed scale + bounded safe auto-tuning delta
+        raw_pink = max(
+            float(route_cfg["basePinkScale"]) * 0.55,
+            cv["nf_room_scale"] + float(tune["pink_scale_delta"]),
+        )
         base_pink_scale = round(
-            max(0.20, min(float(route_cfg["maxPinkScale"]), max(float(route_cfg["basePinkScale"]) * 0.55, cv["nf_room_scale"]))),
+            max(0.20, min(float(route_cfg["maxPinkScale"]), raw_pink)),
             3,
         )
         if digital_silences > 0:

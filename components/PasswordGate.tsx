@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import Image from 'next/image';
 import {
   Lock,
@@ -24,11 +24,21 @@ export const PasswordGate: React.FC<PasswordGateProps> = ({ onSuccess }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const domVal = inputRef.current?.value;
+    if (domVal && !password) {
+      setPassword(domVal);
+    }
+  }, [password]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!password.trim()) {
+    const submitted = password || inputRef.current?.value || '';
+    if (!submitted.trim()) {
       setErrorMessage('Kata sandi wajib diisi.');
+      inputRef.current?.focus();
       return;
     }
 
@@ -36,14 +46,18 @@ export const PasswordGate: React.FC<PasswordGateProps> = ({ onSuccess }) => {
     setIsSubmitting(true);
 
     try {
-      if (password === CORRECT_PASSWORD) {
+      if (submitted === CORRECT_PASSWORD) {
         onSuccess();
         return;
       }
 
       setErrorMessage('Kata sandi salah. Silakan periksa kembali dan coba lagi.');
-    } catch (err: any) {
-      setErrorMessage(err?.message || 'Terjadi kesalahan saat memverifikasi akses studio.');
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Terjadi kesalahan saat memverifikasi akses studio.';
+      setErrorMessage(msg);
     } finally {
       setIsSubmitting(false);
     }
@@ -91,16 +105,28 @@ export const PasswordGate: React.FC<PasswordGateProps> = ({ onSuccess }) => {
         {/* Access Password Form */}
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
-            <label className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block">
+            <label
+              htmlFor="studio-password-input"
+              className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block"
+            >
               Kata Sandi Akses Studio
             </label>
             <div className="relative">
               <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
+                ref={inputRef}
+                id="studio-password-input"
+                name="password"
                 type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
                 value={password}
                 onChange={(e) => {
                   setPassword(e.target.value);
+                  if (errorMessage) setErrorMessage(null);
+                }}
+                onInput={(e) => {
+                  const val = (e.target as HTMLInputElement).value;
+                  if (val !== password) setPassword(val);
                   if (errorMessage) setErrorMessage(null);
                 }}
                 autoFocus
@@ -128,7 +154,7 @@ export const PasswordGate: React.FC<PasswordGateProps> = ({ onSuccess }) => {
 
           <button
             type="submit"
-            disabled={isSubmitting || !password.trim()}
+            disabled={isSubmitting}
             className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-sm shadow-lg shadow-purple-950/50 border border-purple-400/25 transition-all active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             <span>{isSubmitting ? 'Memverifikasi...' : 'Buka Creator Studio'}</span>

@@ -227,6 +227,7 @@ def generate_organic_job_profile(
     metrics: dict | None = None,
     fingerprint: str = "",
     camera_profile: str = "apple",
+    tuning_overrides: dict | None = None,
 ) -> dict:
     """Deterministic, evidence-bounded profile from shared data/metacleaner-policy.json (zero random.SystemRandom)."""
     return _de_build_profile(
@@ -235,6 +236,7 @@ def generate_organic_job_profile(
         humanization_preset=humanization_preset,
         fingerprint=fingerprint,
         camera_profile=camera_profile,
+        tuning_overrides=tuning_overrides,
     )
 
 
@@ -246,6 +248,7 @@ def resolve_adaptive_cleaning_plan(
     humanization_preset: str,
     use_upscale: bool,
     camera_profile: str = "apple",
+    tuning_overrides: dict | None = None,
 ) -> dict:
     """Delegate adaptive routing & confidence calculation to shared decision_engine.py."""
     return _de_build_plan(
@@ -256,6 +259,7 @@ def resolve_adaptive_cleaning_plan(
         synthid_scramble=synthid_scramble,
         humanization_preset=humanization_preset,
         use_upscale=use_upscale,
+        tuning_overrides=tuning_overrides,
     )
 
 
@@ -670,7 +674,7 @@ def _audit_wav_forensics(wav_path: str, max_dur: float = 18.0) -> dict | None:
         t_lim = f"{max(0.5, min(18.0, max_dur)):.2f}"
         res = subprocess.run(
             [
-                FFMPEG_BIN, "-nostdin", "-hide_banner", "-threads", "2", "-filter_threads", "2",
+                FFMPEG_BIN, "-nostdin", "-hide_banner", "-threads", "1", "-filter_threads", "1",
                 "-t", t_lim, "-i", wav_path, "-vn",
                 "-filter_complex",
                 "[0:a]silencedetect=noise=-55dB:d=0.05,astats=measure_perchannel=0[raw];"
@@ -734,7 +738,7 @@ def _audit_output_visual_forensics(video_path: str) -> dict | None:
     try:
         v_res = subprocess.run(
             [
-                FFMPEG_BIN, "-nostdin", "-hide_banner", "-threads", "2", "-filter_threads", "2",
+                FFMPEG_BIN, "-nostdin", "-hide_banner", "-threads", "1", "-filter_threads", "1",
                 "-t", "2.5", "-i", video_path,
                 "-vf", "crop=min(iw/4\\,160):min(ih/4\\,160):16:16,tblend=all_mode=difference,signalstats,metadata=mode=print:file=-",
                 "-an", "-f", "null", "-",
@@ -747,7 +751,7 @@ def _audit_output_visual_forensics(video_path: str) -> dict | None:
 
         ed_res = subprocess.run(
             [
-                FFMPEG_BIN, "-nostdin", "-hide_banner", "-threads", "2", "-filter_threads", "2",
+                FFMPEG_BIN, "-nostdin", "-hide_banner", "-threads", "1", "-filter_threads", "1",
                 "-t", "6", "-i", video_path,
                 "-filter_complex",
                 "[0:v]split=2[v1][v2];"
@@ -788,10 +792,40 @@ def _audit_output_visual_forensics(video_path: str) -> dict | None:
         except Exception:
             pass
 
+        roi_mod5_ratio = 1.0
+        roi_cycle5_dip = False
+        try:
+            roi_res = subprocess.run(
+                [
+                    FFMPEG_BIN, "-nostdin", "-hide_banner", "-threads", "1", "-filter_threads", "1",
+                    "-t", "6", "-i", video_path,
+                    "-vf", "crop=floor(iw*0.70/2)*2:floor(ih*0.56/2)*2:floor(iw*0.15/2)*2:floor(ih*0.22/2)*2,tblend=all_mode=difference,signalstats,metadata=mode=print:file=-",
+                    "-an", "-f", "null", "-",
+                ],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=12,
+            )
+            roi_text = (roi_res.stdout or "") + "\n" + (roi_res.stderr or "")
+            roi_vals = [float(x) for x in re.findall(r"lavfi\.signalstats\.YAVG=([\d.]+)", roi_text)]
+            if len(roi_vals) >= 25:
+                buckets: list[list[float]] = [[], [], [], [], []]
+                for idx, val in enumerate(roi_vals):
+                    buckets[idx % 5].append(val)
+                means = [(sum(b) / len(b)) if b else 0.0 for b in buckets]
+                min_i = min(range(5), key=lambda k: means[k])
+                others = sorted(means[k] for k in range(5) if k != min_i)
+                med_other = 0.5 * (others[1] + others[2]) if len(others) >= 4 else 0.0
+                if med_other > 0.05:
+                    roi_mod5_ratio = round(means[min_i] / med_other, 4)
+                    roi_cycle5_dip = roi_mod5_ratio < 0.72
+        except Exception:
+            pass
+
         return {
             "static_delta": static_delta,
             "luma_entropy": luma_entropy,
             "near_dup_ratio": dup_ratio,
+            "roi_mod5_ratio": roi_mod5_ratio,
+            "roi_cycle5_dip": roi_cycle5_dip,
             "has_b_frames": has_b_frames,
             "b_frame_count": b_frame_count,
             "sampled_frames": sampled_frames,
@@ -1508,7 +1542,7 @@ def run_frame_humanized_pipe_encode(
 
     pre_cmd = [
         FFMPEG_BIN, "-nostdin", "-hide_banner", "-loglevel", "error",
-        "-threads", "2", "-i", input_path,
+        "-threads", "1", "-i", input_path,
         "-vf", pre_vf,
         "-vsync", "passthrough",
         "-an", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-",
@@ -2296,6 +2330,7 @@ def process_video(
     synthid_scramble: str = "aggressive",
     progress_file: str | None = None,
     job_id: str = "",
+    tuning_overrides: dict | None = None,
 ) -> dict:
     if mode in ("unified", "deep_synthid"):
         mode = "all_in_one"
@@ -2326,16 +2361,28 @@ def process_video(
     pulldown_detected = metrics["pulldown_detected"]
     pulldown_mode = str(metrics.get("pulldown_mode") or "")
     effective_fps = metrics["effective_fps"]
+    prefer_mcfi_dedup = bool(
+        isinstance(tuning_overrides, dict)
+        and tuning_overrides.get("preferMcfiDedup", tuning_overrides.get("prefer_mcfi_dedup", False))
+    )
     job_profile = generate_organic_job_profile(
         synthid_scramble=synthid_scramble,
         humanization_preset=humanization_preset,
         metrics=metrics,
         fingerprint=f"{os.path.basename(input_path)}:{vid_w}x{vid_h}:{duration_sec:.3f}",
         camera_profile=camera_profile,
+        tuning_overrides=tuning_overrides,
     )
     use_upscale = upscale_1080p
     adaptive_plan = resolve_adaptive_cleaning_plan(
-        metrics, job_profile, mode, synthid_scramble, humanization_preset, use_upscale, camera_profile=camera_profile
+        metrics,
+        job_profile,
+        mode,
+        synthid_scramble,
+        humanization_preset,
+        use_upscale,
+        camera_profile=camera_profile,
+        tuning_overrides=tuning_overrides,
     )
 
     target_w, target_h = _compute_target_dimensions(vid_w, vid_h, use_upscale)
@@ -2367,6 +2414,7 @@ def process_video(
         f"| Refs={job_profile['refs']} TS={v_timescale} AAC={aac_bitrate} "
         f"| Warp=({job_profile['warp_ax']},{job_profile['warp_ay']})px Grain=({job_profile['noise_y']}/{job_profile['post_noise_y']}) "
         f"| RoomScale={adaptive_plan['base_pink_scale']:.2f} Exciter={adaptive_plan.get('enable_exciter', False)} Denoise={adaptive_plan['use_adaptive_denoise']}"
+        f"{' | TuneMCFI=ON' if prefer_mcfi_dedup else ''}"
     )
     logs.append(plan_msg)
     tracker.push_log(plan_msg)
@@ -2422,8 +2470,8 @@ def process_video(
         tracker.push_log(ds_msg)
 
     cam_meta: list[str] = []
-    encode_preset = "faster"
-    b_adapt_mode = "2"
+    encode_preset = "veryfast"
+    b_adapt_mode = "1"
     movflags_str = "+faststart"
 
     with tempfile.TemporaryDirectory() as temp_dir:
@@ -2475,9 +2523,9 @@ def process_video(
         ]
 
         x264_params = (
-            f"ref={job_profile['refs']}:bframes={job_profile['bframes']}:b-adapt={b_adapt_mode}:b-pyramid=normal:rc-lookahead=30:weightp=2:"
+            f"ref={job_profile['refs']}:bframes={job_profile['bframes']}:b-adapt={b_adapt_mode}:b-pyramid=normal:rc-lookahead=15:weightp=1:"
             f"psy-rd={job_profile['psy_rd']}:aq-mode={job_profile['aq_mode']}:aq-strength={job_profile['aq_strength']}:"
-            f"deblock={job_profile['deblock']}:trellis=1:me=umh:subme=8:no-dct-decimate=1:no-fast-pskip=1:deadzone-inter=3:deadzone-intra=3:pbratio=1.18:"
+            f"deblock={job_profile['deblock']}:trellis=0:me=hex:subme=5:no-dct-decimate=1:no-fast-pskip=1:deadzone-inter=3:deadzone-intra=3:pbratio=1.18:"
             f"nal-hrd=none:force-cfr=1:"
             f"open-gop=0:scenecut=40:keyint={job_profile['keyint']}:min-keyint={job_profile['min_keyint']}"
         )
@@ -2493,6 +2541,7 @@ def process_video(
         uses_complex_v = has_warp_maps or (pulldown_detected and pulldown_mode == "cycle5")
 
         pre_fh_vf = ""
+        post_fh_dyn_vf = ""
         if use_fh_pipe:
             trim_pre = f"trim=start={job_profile['trim_start']},setpts=PTS-STARTPTS," if (mode == "all_in_one" and duration_sec > 2.0) else ""
             curves_pre = (
@@ -2500,18 +2549,29 @@ def process_video(
                 if mode == "all_in_one"
                 else "curves=all='0/0 0.24/0.232 0.52/0.528 0.78/0.790 1/1',"
             )
+            static_balance = "colorbalance=rs=0.006:gs=0.002:bs=-0.006," if humanization_preset in ("warmth", "full_human") else ""
+            # Keep time-varying brightness/hue jitter AFTER frame_humanizer so duplicate/pulldown detection sees clean un-jittered frames across all 4 camera profiles.
             pre_fh_vf = (
                 f"{trim_pre}"
                 "format=yuv420p,"
                 f"colorchannelmixer=rr={job_profile['wb_r']}:rg=-0.005:rb=-0.002:gr=-0.003:gg={job_profile['wb_g']}:gb=-0.002:br=-0.002:bg=-0.003:bb={job_profile['wb_b']},"
                 f"{curves_pre}"
-                f"eq=contrast={job_profile['contrast']}:brightness='0.0016*sin(t*{job_profile['bri_f1']:.2f})+0.0010*cos(t*{job_profile['bri_f2']:.2f})':saturation={job_profile['saturation']}:gamma={job_profile['gamma']}:eval=frame,"
-                f"{extra_color_tail}"
+                f"eq=contrast={job_profile['contrast']}:saturation={job_profile['saturation']}:gamma={job_profile['gamma']},"
+                f"{static_balance}"
                 f"scale={target_w}:{target_h}:flags=lanczos+accurate_rnd:in_color_matrix=auto:out_color_matrix=bt709:out_range=tv,"
                 f"unsharp=luma_msize_x=3:luma_msize_y=3:luma_amount={min(0.09, max(0.07, job_profile.get('unsharp_luma', 0.08))):.2f}:chroma_msize_x=3:chroma_msize_y=3:chroma_amount={min(0.04, max(0.03, job_profile.get('unsharp_chroma', 0.03))):.2f},"
                 f"cas=strength={min(0.12, max(0.08, float(job_profile['cas_strength']))):.2f},"
                 "format=yuv420p"
             )
+            dyn_parts = [
+                f"eq=brightness='0.0016*sin(t*{job_profile['bri_f1']:.2f})+0.0010*cos(t*{job_profile['bri_f2']:.2f})':eval=frame"
+            ]
+            if synthid_scramble == "aggressive":
+                dyn_parts.append(
+                    f"hue=h='{job_profile['hue_amp1']}*sin(t*{job_profile['hue_f1']:.2f})+{job_profile['hue_amp2']}*cos(t*{job_profile['hue_f2']:.2f})'"
+                )
+            dyn_parts.append("setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,setsar=1")
+            post_fh_dyn_vf = ",".join(dyn_parts)
 
         video_filter_str = ""
         if mode == "all_in_one":
@@ -2695,7 +2755,7 @@ def process_video(
             fh_warp_y = abs(float(job_profile.get("warp_ay", 2.0))) * (0.0 if synthid_scramble == "off" else 0.78)
             fh_in_fps = (src_fps if src_fps >= 8.0 else 30.0) / float(eff_speed_pts or 1.0)
             fh_enc_tail = [
-                "-vf", "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,setsar=1",
+                "-vf", post_fh_dyn_vf or "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,setsar=1",
                 *aio_common_tail,
                 *(["-metadata:s:a:0", f"handler_name={a_handler}", "-metadata:s:a:0", f"language={lang_tag}"] if has_audio else []),
                 "-brand", camera_brand,
@@ -3023,7 +3083,7 @@ def process_video(
                 fh_warp_sy = abs(float(job_profile.get("warp_ay", 1.9))) * (0.0 if synthid_scramble == "off" else 0.78)
                 fh_in_fps_safe = src_fps if src_fps >= 8.0 else 30.0
                 safe_enc_tail = [
-                    "-vf", "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,setsar=1",
+                    "-vf", post_fh_dyn_vf or "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,setsar=1",
                     "-r", str(out_fps), "-fps_mode", "cfr", "-video_track_timescale", v_timescale,
                     "-c:v", "libx264", "-preset", encode_preset, "-profile:v", "high", "-level", "4.1",
                     "-crf", job_profile["crf"], "-maxrate", maxrate_k, "-bufsize", bufsize_k,
@@ -3124,7 +3184,7 @@ def process_video(
                 pass1_kf_cmd = [
                     FFMPEG_BIN,
                     "-y",
-                    "-threads", "0",
+                    "-threads", CLOUD_ENC_THREADS,
                     "-i", effective_input_path,
                     "-map", "0:V:0",
                 ]
@@ -3282,6 +3342,8 @@ def process_video(
         if mode in ("all_in_one", "safe_mode"):
             vis_audit = _audit_output_visual_forensics(output_path)
             if vis_audit:
+                dup_heal_thresh = 0.055 if prefer_mcfi_dedup else 0.09
+
                 def _visual_violation_score(va: dict) -> int:
                     sc = 0
                     sd = float(va.get("static_delta", -1.0))
@@ -3291,7 +3353,7 @@ def process_video(
                         sc += 15
                     if float(va.get("luma_entropy", 0.85)) < 0.74:
                         sc += 15
-                    if float(va.get("near_dup_ratio", 0.0)) >= 0.09:
+                    if float(va.get("near_dup_ratio", 0.0)) >= dup_heal_thresh or bool(va.get("roi_cycle5_dip", False)):
                         sc += 20
                     hb = int(va.get("has_b_frames", 0) or 0)
                     bc = int(va.get("b_frame_count", 0) or 0)
@@ -3304,36 +3366,79 @@ def process_video(
                     heal_v_mp4 = os.path.join(temp_dir, "final_v_heal.mp4")
                     heal_ny = max(3, min(5, int(job_profile["post_noise_y"]) + 1))
                     heal_nc = 1
-                    heal_v_vf = (
-                        f"fps={out_fps},"
-                        f"noise=c0s={heal_ny}:c1s={heal_nc}:c2s={heal_nc}:allf=t:all_seed={int(job_profile['seed_v_post']) + 71},"
-                        "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,setsar=1"
-                    )
                     heal_bframes = max(3, int(job_profile.get("bframes", 3)))
                     heal_aq = max(float(job_profile.get("aq_strength", 1.15)), 1.18)
                     heal_x264 = (
-                        f"ref={job_profile['refs']}:bframes={heal_bframes}:b-adapt=2:b-pyramid=normal:rc-lookahead=30:weightp=2:"
-                        f"psy-rd={job_profile.get('psy_rd', '1.20,0.20')}:aq-mode=3:aq-strength={heal_aq:.2f}:deblock=-1,-1:trellis=1:me=umh:subme=8:"
+                        f"ref={job_profile['refs']}:bframes={heal_bframes}:b-adapt=1:b-pyramid=normal:rc-lookahead=15:weightp=1:"
+                        f"psy-rd={job_profile.get('psy_rd', '1.20,0.20')}:aq-mode=3:aq-strength={heal_aq:.2f}:deblock=-1,-1:trellis=0:me=hex:subme=5:"
                         "no-dct-decimate=1:no-fast-pskip=1:deadzone-inter=3:deadzone-intra=3:pbratio=1.18:"
                         f"nal-hrd=none:force-cfr=1:open-gop=0:scenecut=40:keyint={job_profile['keyint']}:min-keyint={job_profile['min_keyint']}"
                     )
-                    hv_cmd = [
-                        FFMPEG_BIN, "-nostdin", "-y", "-threads", CLOUD_ENC_THREADS, "-i", output_path,
-                        "-vf", heal_v_vf, "-r", str(out_fps), "-fps_mode", "cfr", "-video_track_timescale", v_timescale,
-                        "-c:v", "libx264", "-preset", encode_preset, "-threads", CLOUD_ENC_THREADS,
-                        "-profile:v", "high", "-level", "4.1", "-crf", "20",
-                        "-maxrate", maxrate_k, "-bufsize", bufsize_k, "-bf", str(heal_bframes),
-                        "-pix_fmt", "yuv420p", *keyframe_flags, "-x264-params", heal_x264,
-                        "-bsf:v", "filter_units=remove_types=6",
-                        *(["-c:a", "copy"] if has_audio else ["-an"]),
-                        "-map_metadata", "-1", "-map_metadata:g", "-1", "-map_metadata:s:v", "-1", "-map_metadata:s:a", "-1",
-                        "-map_chapters", "-1", "-write_tmcd", "0",
-                        "-metadata:s:v:0", f"handler_name={v_handler}", "-metadata:s:v:0", f"language={lang_tag}",
-                        *(["-metadata:s:a:0", f"handler_name={a_handler}", "-metadata:s:a:0", f"language={lang_tag}"] if has_audio else []),
-                        "-brand", camera_brand, "-fflags", "+genpts+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact",
-                        "-movflags", movflags_str, "-shortest", heal_v_mp4,
-                    ]
-                    hv_rc = subprocess.run(hv_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180).returncode
+                    needs_dedup_heal = float(vis_audit.get("near_dup_ratio", 0.0)) >= dup_heal_thresh or bool(vis_audit.get("roi_cycle5_dip", False))
+                    hv_rc = 1
+                    if needs_dedup_heal and fh_bin and (target_w or vid_w) >= 64 and (target_h or vid_h) >= 64:
+                        hw_w = target_w or vid_w
+                        hw_h = target_h or vid_h
+                        heal_enc_tail = [
+                            "-vf", "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,setsar=1",
+                            "-r", str(out_fps), "-fps_mode", "cfr", "-video_track_timescale", v_timescale,
+                            "-c:v", "libx264", "-preset", encode_preset, "-threads", CLOUD_ENC_THREADS,
+                            "-profile:v", "high", "-level", "4.1", "-crf", "20",
+                            "-maxrate", maxrate_k, "-bufsize", bufsize_k, "-bf", str(heal_bframes),
+                            "-pix_fmt", "yuv420p", *keyframe_flags, "-x264-params", heal_x264,
+                            "-bsf:v", "filter_units=remove_types=6",
+                            "-map_metadata", "-1", "-map_metadata:g", "-1", "-map_metadata:s:v", "-1", "-map_metadata:s:a", "-1",
+                            "-map_chapters", "-1", "-write_tmcd", "0",
+                            "-metadata:s:v:0", f"handler_name={v_handler}", "-metadata:s:v:0", f"language={lang_tag}",
+                            *(["-metadata:s:a:0", f"handler_name={a_handler}", "-metadata:s:a:0", f"language={lang_tag}"] if has_audio else []),
+                            "-brand", camera_brand, "-fflags", "+genpts+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact",
+                            "-movflags", movflags_str, "-shortest",
+                        ]
+                        heal_aud_wav = os.path.join(temp_dir, "final_v_heal_aud.wav")
+                        heal_aud_in = None
+                        if has_audio:
+                            ex_rc = subprocess.run(
+                                [FFMPEG_BIN, "-nostdin", "-y", "-i", output_path, "-map", "0:a:0", "-vn", "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", heal_aud_wav],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30,
+                            ).returncode
+                            if ex_rc == 0 and os.path.isfile(heal_aud_wav) and os.path.getsize(heal_aud_wav) > 4096:
+                                heal_aud_in = heal_aud_wav
+                        hv_rc, _hv_err, _hv_st = run_frame_humanized_pipe_encode(
+                            output_path, fh_bin, "format=yuv420p", hw_w, hw_h, float(out_fps), out_fps,
+                            1.4, 1.2, max(1.65, min(2.6, 0.58 * heal_ny)), int(job_profile["seed_v_post"]) + 97,
+                            heal_aud_in, None, heal_enc_tail, heal_v_mp4, tracker,
+                            stage="binary_sanitize", stage_label="Auto-Heal MCFI: Hapus Duplikat Cadence",
+                            start_pct=95, end_pct=96, expected_duration=expected_out_dur, expected_frames=expected_frames, prefix="ffmpeg-heal-mcfi",
+                            aac_bitrate=aac_bitrate,
+                        )
+                        if os.path.isfile(heal_aud_wav):
+                            try:
+                                os.unlink(heal_aud_wav)
+                            except Exception:
+                                pass
+                    else:
+                        heal_v_vf = (
+                            f"fps={out_fps},"
+                            f"noise=c0s={heal_ny}:c1s={heal_nc}:c2s={heal_nc}:allf=t:all_seed={int(job_profile['seed_v_post']) + 71},"
+                            "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv,setsar=1"
+                        )
+                        hv_cmd = [
+                            FFMPEG_BIN, "-nostdin", "-y", "-threads", CLOUD_ENC_THREADS, "-i", output_path,
+                            "-vf", heal_v_vf, "-r", str(out_fps), "-fps_mode", "cfr", "-video_track_timescale", v_timescale,
+                            "-c:v", "libx264", "-preset", encode_preset, "-threads", CLOUD_ENC_THREADS,
+                            "-profile:v", "high", "-level", "4.1", "-crf", "20",
+                            "-maxrate", maxrate_k, "-bufsize", bufsize_k, "-bf", str(heal_bframes),
+                            "-pix_fmt", "yuv420p", *keyframe_flags, "-x264-params", heal_x264,
+                            "-bsf:v", "filter_units=remove_types=6",
+                            *(["-c:a", "copy"] if has_audio else ["-an"]),
+                            "-map_metadata", "-1", "-map_metadata:g", "-1", "-map_metadata:s:v", "-1", "-map_metadata:s:a", "-1",
+                            "-map_chapters", "-1", "-write_tmcd", "0",
+                            "-metadata:s:v:0", f"handler_name={v_handler}", "-metadata:s:v:0", f"language={lang_tag}",
+                            *(["-metadata:s:a:0", f"handler_name={a_handler}", "-metadata:s:a:0", f"language={lang_tag}"] if has_audio else []),
+                            "-brand", camera_brand, "-fflags", "+genpts+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact",
+                            "-movflags", movflags_str, "-shortest", heal_v_mp4,
+                        ]
+                        hv_rc = subprocess.run(hv_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180).returncode
                     if hv_rc == 0 and os.path.isfile(heal_v_mp4) and os.path.getsize(heal_v_mp4) > 16384:
                         sanitize_binary_boxes_in_place(heal_v_mp4, camera_profile=camera_profile)
                         h_vis_audit = _audit_output_visual_forensics(heal_v_mp4)
@@ -3347,9 +3452,9 @@ def process_video(
                             shutil.move(heal_v_mp4, output_path)
                             vis_audit = h_vis_audit
                             vheal_msg = (
-                                f"✓ [AUTO-HEAL VISUAL CMOS] Grain & B-frame GOP diperkuat "
+                                f"✓ [AUTO-HEAL VISUAL CMOS] {'De-dup MCFI + ' if needs_dedup_heal else ''}Grain & B-frame GOP diperkuat "
                                 f"(StaticDelta={vis_audit['static_delta']:.3f}, Entropy={vis_audit['luma_entropy']:.3f}, "
-                                f"Dup={vis_audit['near_dup_ratio']:.3f}, B={vis_audit.get('b_frame_count', 0)}/{vis_audit.get('sampled_frames', 0)})."
+                                f"Dup={vis_audit['near_dup_ratio']:.3f}, Mod5={vis_audit.get('roi_mod5_ratio', 1.0):.3f}, B={vis_audit.get('b_frame_count', 0)}/{vis_audit.get('sampled_frames', 0)})."
                             )
                             logs.append(vheal_msg)
                             tracker.push_log(vheal_msg, force=False)
@@ -3585,8 +3690,17 @@ def main():
     parser.add_argument("--progress-file", default=None, help="Optional JSON progress file path")
     parser.add_argument("--job-id", default="", help="Job identifier for progress reporting")
     parser.add_argument("--defer-fail-to-caller", default="false", choices=["true", "false"])
+    parser.add_argument("--tuning-json", default=None, help="Optional bounded JSON tuning deltas from Layer-2 learning store")
 
     args = parser.parse_args()
+    parsed_tuning = None
+    if args.tuning_json:
+        try:
+            cand = json.loads(args.tuning_json)
+            if isinstance(cand, dict):
+                parsed_tuning = cand
+        except Exception:
+            parsed_tuning = None
 
     try:
         result = process_video(
@@ -3602,6 +3716,7 @@ def main():
             synthid_scramble=args.synthid_scramble,
             progress_file=args.progress_file,
             job_id=args.job_id,
+            tuning_overrides=parsed_tuning,
         )
         print(json.dumps(result))
         sys.exit(0)
