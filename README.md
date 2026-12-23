@@ -48,6 +48,10 @@ Platform produksi konten **UGC (*User Generated Content*)** berbasis AI sekaligu
   - **Guard `same_cadence` & Scene-Cut**: Video yang sudah mendekati frame rate target (`|in_fps - out_fps| <= 0.85`) langsung memancarkan frame *direct* tajam tanpa morphing MCFI meski ada pergeseran tempo `speedPts` kecil; rentang *alpha* langsung diperlebar (`<= 0.12 || >= 0.88`) dan ambang gerak cepat/pergantian adegan diturunkan (`dmean > 18.0 || dp90 > 42.0`).
   - **Cegah Drop Duplikat Palsu (`has_local_motion`)**: Mencegah objek kecil bergerak pada latar statis (seperti wajah, mulut, atau tangan) salah terbuang sebagai frame duplikat, sembari tetap membuang frame statis duplikat asli.
   - **Verifikasi & Kompilasi Ulang (`scripts/bin/frame_humanizer`)**: Dikompilasi ulang bersih (`0` warning/error, `chmod 755`). Pada uji sintetis, video 30 fps dengan drift `speedPts` (`warp` & `grain` aktif) meningkat dari `~27.86 dB` (min `24.91 dB`) menjadi **`39.89 dB`** (min `34.70 dB`), `24→30 fps` `testsrc2` meningkat ke rata-rata **`29.39 dB`** (min `26.78 dB`, sebelumnya `23.46 dB`), objek kontras tinggi bergerak `24→30 fps` mencapai **`37.40 dB`** (vs `35.83 dB` pada `fps=30` biasa), dan **`0` error decode**.
+- **Sinkronisasi Cadence, Guard `preferMcfiDedup` & Self-Heal Audio (`node_fallback`)**:
+  - **Pass 0 Cadence Lock**: `effSpeedPts` dikunci ke `1.0` saat sumber sudah berada di `28.5–31.5 fps` pada jalur pipe `frame_humanizer` agar durasi video dan audio tetap `1:1`.
+  - **Guard `preferMcfiDedup`**: Perubahan otomatis ke mode deduplikasi MCFI di `lib/metacleaner-learning.ts` hanya diaktifkan jika `pulldown_duplicates` muncul minimal `2` kali atau masih menyisakan residual pasca-render; temuan tunggal ditandai `'monitoring'`.
+  - **Self-Heal `audio_stereo_ms` & `audio_hiss`**: Cabang `needsAudio` di `/api/meta-cleaner` kini menerapkan filter pelebaran ruang asimetris (`aecho` untuk mono/terlalu sempit `>= 26.5 dB`), penyeimbangan ulang (`pan=stereo` untuk terlalu lebar/inverted `< 1.2 dB`), dan peredaman desis frekuensi tinggi (`treble`/`lowpass`) yang dapat dikombinasikan.
 
 ### Panel Beban Server Real-Time (`ServerResourceBar`)
 - **Schema Terstruktur `schemaVersion: 1`** pada `GET /api/meta-cleaner/server-stats` (`Cache-Control: no-store`, validasi same-origin, formatter aman browser di `lib/server-metrics-format.ts`).
@@ -66,11 +70,16 @@ Platform produksi konten **UGC (*User Generated Content*)** berbasis AI sekaligu
 - **Perbaikan Pemulihan Sesi Berkelanjutan**: Guard *one-shot restore* agar job lama yang sudah selesai tidak terus memicu probe ulang saat ingin mengunggah video baru, menggunakan `cameraProfileRef`/`upscale1080pRef` terbaru, dan melewati probe `before` pada job yang sudah selesai.
 - **Kontrol Render & Tata Letak Tombol 4 Zona**: Penambahan tombol **Mulai Ulang Render**, **Mulai dari Awal**, **Cek Status Server**, dan strip verifikasi hasil inline agar proses tetap terpantau walau koneksi sempat terputus atau layar ponsel mati.
 - **Pemulihan Tombol `Simpan Offline` (Desktop & Mobile)**: Tombol unduh salinan offline kembali tampil selama `processedBlob` tersedia (bahkan saat tautan server masih aktif), batas cache memori browser dinaikkan dari 25 MB menjadi **40 MB**, dan otomatis terisi ulang saat pemulihan sesi maupun **Cek Status Server**, lengkap dengan keterangan status ketersediaan offline.
+- **Alur Probe-Gated (Cleaning, Unduh & Timer 30 Menit)**: Proses **Bersihkan Video** menunggu probe awal selesai; tautan **Unduh Output** serta hitung mundur auto-clean **30 menit** baru dibuka/dimulai setelah probe verifikasi akhir selesai (menampilkan `Timer menunggu probe selesai...` selama menunggu).
+- **Kunci Upload & Parameter Saat Cleaning Aktif**:
+  - **Backend (`HTTP 423 Locked`)**: `GET /api/meta-cleaner/upload` mengembalikan `cleaningActive` dan `POST` menolak chunk dari `uploadId` berbeda dengan `423 Locked` (`code: CLEANING_IN_PROGRESS`, `Retry-After: 5`) sebelum buffer dibaca agar proses render tidak terganggu.
+  - **Frontend**: Selama proses cleaning atau verifikasi akhir berlangsung, sistem upload (**Ganti Video**, dropzone, **Lanjutkan Upload**), seluruh parameter (**Gaya Kamera**, **Resolusi Video**, **Mode Pembersihan**), dan tombol aksi/ulang (**Mulai dari Awal**, **Mulai Ulang Render**, **Hapus File Server**, **Periksa Input/Output**, **Bersihkan Server**) dikunci dengan indikator **Terkunci**. Tombol **Cek Status Server** tetap aktif agar progres selalu bisa diperiksa.
+- **Pemulihan Otomatis `ChunkLoadError`**: Import dinamis `StudioWorkspace` di `app/page.tsx` melakukan 1× retry otomatis (`400 ms`), dan `app/error.tsx` melakukan 1× reload otomatis dengan *cooldown* `15s` saat terjadi error chunk setelah pembaruan build.
 
 ### Akses Studio, Deployment & Kebersihan Repo
 - **Perbaikan `PasswordGate`**: Layar muat singkat saat pemeriksaan sesi, pembacaan nilai *autofill* browser, tombol akses selalu aktif setelah halaman siap, dan pesan validasi bila sandi kosong.
 - **Script `start` Universal**: Fallback otomatis di `package.json` untuk menjalankan `server.js`, `.next/standalone/server.js`, atau `next start -H 0.0.0.0 -p $PORT` dengan dukungan deteksi port proxy Cloud Run.
-- **Pembersihan File Final**: Seluruh lampiran `.mp4`, `.txt`, dan `.json` uji coba yang tidak digunakan di `public/assets/aistudio/` telah dihapus (logo aplikasi dan konfigurasi inti tetap utuh).
+- **Pembersihan File Final**: Seluruh lampiran `.mp4`, `.txt`, dan `.json` uji coba maupun file `metacleaner-3lapis-acuan-*.json` di `public/assets/aistudio/` dan `/tmp` telah dihapus (logo aplikasi `logo__1__888708fe.png` dan konfigurasi inti `data/metacleaner-policy.json` tetap utuh).
 
 ---
 
@@ -119,7 +128,7 @@ Platform produksi konten **UGC (*User Generated Content*)** berbasis AI sekaligu
 | `/api/enhance-scene` | `POST` | Sempurnakan narasi & arahan visual per scene |
 | `/api/audit-continuity` | `POST` | Audit konsistensi visual dan naratif antar-scene |
 | `/api/generate-caption` | `POST` | Generate caption & hashtag media sosial |
-| `/api/meta-cleaner/upload` | `GET` / `POST` / `DELETE` | Cek sesi upload, unggah chunk 4 MB, atau hapus file upload sementara |
+| `/api/meta-cleaner/upload` | `GET` / `POST` / `DELETE` | Cek sesi upload & `cleaningActive`, unggah chunk 4 MB (`423 Locked` saat cleaning aktif), atau hapus file sementara |
 | `/api/meta-cleaner` | `POST` | Jalankan pipeline pembersihan, humanisasi & self-healing video |
 | `/api/meta-cleaner/progress` | `GET` / `POST` | Pantau progres encoding/SSE & status pemulihan job secara real-time |
 | `/api/meta-cleaner/probe` | `POST` | Audit forensik bitstream, SEI, container, & visual/audio (berurutan 1 thread) |
@@ -325,7 +334,7 @@ File `.github/workflows/docker-build.yml` otomatis membangun Docker image (`linu
 
 ## 🧹 Pemeliharaan & Auto-Clean Server
 
-- **Auto-Clean TTL (5 Menit)**: Video input/output sementara di `os.tmpdir()` dihapus otomatis setelah TTL berakhir. Gunakan tombol **Simpan Offline** sebelum 5 menit berakhir (atau otomatis tersimpan di memori browser untuk video ≤ 40 MB).
+- **Auto-Clean TTL (30 Menit)**: Video input/output sementara di `os.tmpdir()` dihapus otomatis setelah TTL berakhir. Gunakan tombol **Simpan Offline** sebelum 30 menit berakhir (atau otomatis tersimpan di memori browser untuk video ≤ 40 MB).
 - **Background Sweeper**: Membersihkan file *dormant/orphan* di server secara berkala.
 - **Sweep Manual via HTTP**:
   ```bash
@@ -338,8 +347,11 @@ File `.github/workflows/docker-build.yml` otomatis membangun Docker image (`linu
 
 - **CPU menyentuh 100% / Throttling tinggi saat render**: Pastikan container hosting memakai minimal **2 vCPU** (atau lebih di Cloud Run). Aplikasi sudah menargetkan 2 thread encoder/filter, `veryfast`, dan probe berurutan 1 thread agar penggunaan CPU lebih efisien.
 - **HTTP 429 (`Rate exceeded`)**: Biarkan backoff otomatis berjalan beberapa detik; aplikasi sudah memperlambat polling panel server (15s), memberi jeda antar-chunk upload (180 ms), dan membatasi retry SSE/probe secara eksponensial.
-- **Tombol `Simpan Offline` tidak muncul**: Cache memori browser dibatasi hingga **40 MB** untuk menjaga stabilitas RAM ponsel. Video di atas 40 MB diunduh langsung melalui tombol unduh server sebelum batas auto-clean 5 menit.
+- **Tombol `Simpan Offline` tidak muncul**: Cache memori browser dibatasi hingga **40 MB** untuk menjaga stabilitas RAM ponsel. Video di atas 40 MB diunduh langsung melalui tombol unduh server sebelum batas auto-clean 30 menit.
 - **HTTP 413 (`Payload Too Large`)**: Pastikan `client_max_body_size 500M;` sudah dipasang di konfigurasi Nginx.
+- **HTTP 423 (`CLEANING_IN_PROGRESS`) saat upload**: Normal terjadi bila ada proses pembersihan atau verifikasi yang masih aktif. Tunggu proses selesai (pantau dengan **Cek Status Server**) sebelum mengunggah video baru.
+- **Muncul `fallbackReason: spawn python3 ENOENT` pada laporan**: Server deployment belum memiliki `python3`; build ulang dan deploy container menggunakan `Dockerfile` bawaan repo agar engine Python 3 dan binary native C99 aktif.
+- **`ChunkLoadError` setelah deployment baru**: Aplikasi sudah mencoba retry & reload otomatis satu kali. Jika masih muncul, lakukan *hard refresh* (`Ctrl+Shift+R` / muat ulang penuh di ponsel).
 - **Output video mengalami glitch/tearing atau patah-patah**: Pastikan binary native terbaru sudah terkompilasi dengan `bash scripts/build-native.sh` dan hapus cache binary sementara (`/tmp/mc_frame_humanizer*`) bila memakai image/container lama agar perbaikan validasi vektor gerak, chroma kontinu, `same_cadence`, dan `has_local_motion` aktif.
 - **Health Check**: Jalankan `curl -I http://127.0.0.1:3000/api/health` (harus mengembalikan `200 OK`).
 - **OOM saat render 1080p**: Gunakan minimal 4 GB RAM atau aktifkan *swap file* di VPS.

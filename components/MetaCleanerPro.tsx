@@ -21,6 +21,7 @@ import {
   FileSearch,
   FileVideo,
   Layers,
+  Lock,
   RefreshCw,
   RotateCcw,
   Share2,
@@ -590,6 +591,8 @@ export const MetaCleanerPro: React.FC = () => {
   const [afterProbe, setAfterProbe] = useState<ExternalProbeReport | null>(null);
   const [isProbingBefore, setIsProbingBefore] = useState(false);
   const [isProbingAfter, setIsProbingAfter] = useState(false);
+  const isProbingBeforeRef = useRef(false);
+  const isUploadLockedRef = useRef(false);
   const [probeErrorBefore, setProbeErrorBefore] = useState<string | null>(null);
   const [probeErrorAfter, setProbeErrorAfter] = useState<string | null>(null);
 
@@ -873,6 +876,7 @@ export const MetaCleanerPro: React.FC = () => {
 
   const cleanupServerFilesNow = useCallback(
     async (opts?: { jobId?: string | null; uploadId?: string | null; silent?: boolean }) => {
+      if (!opts?.silent && isUploadLockedRef.current) return;
       const targetJobId = opts?.jobId ?? lastJobIdRef.current;
       const targetUploadId = opts?.uploadId ?? serverUploadIdRef.current;
       if (!targetJobId && !targetUploadId) return;
@@ -905,6 +909,7 @@ export const MetaCleanerPro: React.FC = () => {
   );
 
   const sweepDormantServerNow = useCallback(async () => {
+    if (isUploadLockedRef.current) return;
     setIsSweepingDormant(true);
     try {
       const res = await fetch('/api/meta-cleaner/download?sweep=dormant', {
@@ -974,6 +979,7 @@ export const MetaCleanerPro: React.FC = () => {
       options?: { openAudit?: boolean }
     ) => {
       if (target === 'before') {
+        isProbingBeforeRef.current = true;
         setIsProbingBefore(true);
         setProbeErrorBefore(null);
       } else {
@@ -1162,8 +1168,12 @@ export const MetaCleanerPro: React.FC = () => {
         else setProbeErrorAfter(msg);
         appendLog(`[PROBE WARNING (${target.toUpperCase()})] ${msg}`, 'amber');
       } finally {
-        if (target === 'before') setIsProbingBefore(false);
-        else setIsProbingAfter(false);
+        if (target === 'before') {
+          isProbingBeforeRef.current = false;
+          setIsProbingBefore(false);
+        } else {
+          setIsProbingAfter(false);
+        }
         if (deepScanIntervalRef.current) {
           window.clearInterval(deepScanIntervalRef.current);
           deepScanIntervalRef.current = null;
@@ -1374,6 +1384,9 @@ export const MetaCleanerPro: React.FC = () => {
             } catch (err: any) {
               if (err?.name === 'AbortError') throw err;
               lastChunkErr = err instanceof Error ? err : new Error(String(err));
+              if (err?.status === 423) {
+                throw lastChunkErr;
+              }
               const isRateLimited =
                 Boolean(err?.isRateLimited) ||
                 err?.status === 429 ||
@@ -1452,6 +1465,14 @@ export const MetaCleanerPro: React.FC = () => {
 
   const handleFileSelected = async (file: File | null | undefined) => {
     if (!file) return;
+    if (isUploadLockedRef.current) {
+      setServerStatusNote({
+        text: 'Upload sementara dimatikan selama proses pembersihan & verifikasi video berjalan.',
+        tone: 'amber',
+      });
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
 
     uploadAbortRef.current?.abort();
     abortPollingRef.current = true;
@@ -1755,7 +1776,7 @@ export const MetaCleanerPro: React.FC = () => {
           engine: 'MetaCleaner AIO Server Pipeline',
           logs: [],
           updatedAt: new Date().toISOString(),
-          ttlSeconds: 300,
+          ttlSeconds: 1800,
         });
         setNetworkWarning(null);
         return true;
@@ -1964,7 +1985,7 @@ export const MetaCleanerPro: React.FC = () => {
             if (sseOutcome.kind === 'expired') {
               setIsServerCleanedUp(true);
               clearPersistedActiveJob();
-              throw new Error('File melewati batas 5 menit dan sudah dihapus otomatis di server.');
+              throw new Error('File melewati batas 30 menit dan sudah dihapus otomatis di server.');
             }
             if (sseOutcome.kind === 'rollover') {
               consecutiveStreamErrors = 0;
@@ -2015,7 +2036,7 @@ export const MetaCleanerPro: React.FC = () => {
               if (snap.state.expired) {
                 setIsServerCleanedUp(true);
                 clearPersistedActiveJob();
-                throw new Error('File melewati batas 5 menit dan sudah dihapus otomatis di server.');
+                throw new Error('File melewati batas 30 menit dan sudah dihapus otomatis di server.');
               }
               if (isTerminalReadyState(snap.state)) {
                 syncProgressSnapshot(snap.state, true);
@@ -2047,7 +2068,7 @@ export const MetaCleanerPro: React.FC = () => {
             if (
               resyncErr?.message?.includes('FFmpeg gagal') ||
               resyncErr?.message?.includes('gagal memproses') ||
-              resyncErr?.message?.includes('batas 5 menit') ||
+              resyncErr?.message?.includes('batas 30 menit') ||
               resyncErr?.message?.includes('Sesi worker') ||
               resyncErr?.message?.includes('melebihi batas')
             ) {
@@ -2104,7 +2125,7 @@ export const MetaCleanerPro: React.FC = () => {
             );
             lastVerifyStatus = headProbeRes.status;
             if (headProbeRes.status === 410 || headProbeRes.status === 404) {
-              throw new Error('File hasil di server sudah kedaluwarsa (Auto-Clean 5 menit).');
+              throw new Error('File hasil di server sudah kedaluwarsa (Auto-Clean 30 menit).');
             }
             if (headProbeRes.ok || headProbeRes.status === 206) {
               const headerBuf = new Uint8Array(await headProbeRes.arrayBuffer());
@@ -2135,7 +2156,7 @@ export const MetaCleanerPro: React.FC = () => {
           );
         }
 
-        const expiresAtIso = finalState.expiresAt || new Date(Date.now() + 5 * 60 * 1000).toISOString();
+        const expiresAtIso = finalState.expiresAt || new Date(Date.now() + 30 * 60 * 1000).toISOString();
         const finalOriginalName =
           finalState.originalFileName ||
           (opts.fileName && opts.fileName !== 'video_output_bersih.mp4' ? opts.fileName : undefined);
@@ -2152,14 +2173,12 @@ export const MetaCleanerPro: React.FC = () => {
         const inlineStreamUrl = `/api/meta-cleaner/download?jobId=${encodeURIComponent(currentJobId)}&inline=1&filename=${encodeURIComponent(resolvedOutputFileName)}&t=${Date.now()}`;
         const downloadAttachmentUrl = `/api/meta-cleaner/download?jobId=${encodeURIComponent(currentJobId)}&filename=${encodeURIComponent(resolvedOutputFileName)}`;
 
-        // Publish download & completion state immediately before optional probe / optional RAM caching
+        // Wait for after-probe verification before exposing output download & starting the 30-min countdown timer
         setLastJobId(currentJobId);
         if (finalOriginalName) {
           setRestoredFileName(finalOriginalName);
         }
-        setServerDownloadUrl(downloadAttachmentUrl);
         setPreviewUrlAfter(inlineStreamUrl);
-        setAutoCleanExpiresAt(expiresAtIso);
         setIsServerCleanedUp(false);
         setNetworkWarning(null);
         setCloudProgress({
@@ -2170,7 +2189,6 @@ export const MetaCleanerPro: React.FC = () => {
           percent: 100,
         });
         setDisplayedPercent(100);
-        setProgressText('SELESAI 100%');
         persistActiveJob({
           jobId: currentJobId,
           uploadId: opts.uploadId || serverUploadIdRef.current || undefined,
@@ -2184,8 +2202,11 @@ export const MetaCleanerPro: React.FC = () => {
           setProgressText('AUDIT FORENSIK SERVER (99%)...');
           await runExternalProbe({ jobId: currentJobId, filename: resolvedOutputFileName }, 'after');
           if (abortPollingRef.current) return;
-          setProgressText('SELESAI 100%');
         }
+
+        setServerDownloadUrl(downloadAttachmentUrl);
+        setAutoCleanExpiresAt(expiresAtIso);
+        setProgressText('SELESAI 100%');
 
         const shouldCacheInBrowserRam =
           typeof finalState.outputSizeBytes === 'number' &&
@@ -2467,18 +2488,21 @@ export const MetaCleanerPro: React.FC = () => {
         }
 
         if (isCompletedJob) {
-          setFileStatus({ text: 'Video sudah terupload · Selesai', color: 'emerald' });
-          setAutoCleanExpiresAt(pData.expiresAt || new Date(Date.now() + 5 * 60 * 1000).toISOString());
+          setFileStatus({ text: 'Video sudah terupload · Memverifikasi hasil', color: 'emerald' });
           setIsServerCleanedUp(false);
-          setServerDownloadUrl(
-            `/api/meta-cleaner/download?jobId=${encodeURIComponent(parsed.jobId)}&filename=${encodeURIComponent(outName)}`
-          );
           setPreviewUrlAfter(
             `/api/meta-cleaner/download?jobId=${encodeURIComponent(parsed.jobId)}&inline=1&filename=${encodeURIComponent(outName)}&t=${Date.now()}`
           );
-          setProgressText('SELESAI 100%');
+          setProgressText('MEMVERIFIKASI HASIL...');
           setDisplayedPercent(100);
-          void runExternalProbe({ jobId: parsed.jobId, filename: outName }, 'after');
+          await runExternalProbe({ jobId: parsed.jobId, filename: outName }, 'after');
+          if (cancelled) return;
+          setFileStatus({ text: 'Video sudah terupload · Selesai', color: 'emerald' });
+          setAutoCleanExpiresAt(pData.expiresAt || new Date(Date.now() + 30 * 60 * 1000).toISOString());
+          setServerDownloadUrl(
+            `/api/meta-cleaner/download?jobId=${encodeURIComponent(parsed.jobId)}&filename=${encodeURIComponent(outName)}`
+          );
+          setProgressText('SELESAI 100%');
           void cacheOutputBlobForOffline(parsed.jobId, outName, pData.outputSizeBytes);
           return;
         }
@@ -2529,6 +2553,7 @@ export const MetaCleanerPro: React.FC = () => {
   ]);
 
   const handleStartOver = useCallback(() => {
+    if (isUploadLockedRef.current) return;
     uploadAbortRef.current?.abort();
     abortPollingRef.current = true;
     activeJobIdRef.current = null;
@@ -2588,6 +2613,7 @@ export const MetaCleanerPro: React.FC = () => {
     setAfterProbe(null);
     setProbeErrorBefore(null);
     setProbeErrorAfter(null);
+    isProbingBeforeRef.current = false;
     setIsProbingBefore(false);
     setIsProbingAfter(false);
     setDeepScanActive(false);
@@ -2639,10 +2665,10 @@ export const MetaCleanerPro: React.FC = () => {
         setIsServerCleanedUp(true);
         setServerDownloadUrl(null);
         setServerStatusNote({
-          text: 'File hasil di server sudah terhapus otomatis (lewat 5 menit). Tekan Mulai Ulang Render.',
+          text: 'File hasil di server sudah terhapus otomatis (lewat 30 menit). Tekan Mulai Ulang Render.',
           tone: 'amber',
         });
-        appendLog('ℹ️ [CEK SERVER] Job sudah melewati batas simpan 5 menit.', 'amber');
+        appendLog('ℹ️ [CEK SERVER] Job sudah melewati batas simpan 30 menit.', 'amber');
         return;
       }
 
@@ -2676,12 +2702,8 @@ export const MetaCleanerPro: React.FC = () => {
         setIsServerCleanedUp(false);
         setLastJobId(targetJobId);
         setDisplayedPercent(100);
-        setProgressText('SELESAI 100%');
-        setFileStatus({ text: 'Video sudah terupload · Selesai', color: 'emerald' });
-        setAutoCleanExpiresAt(pData.expiresAt || new Date(Date.now() + 5 * 60 * 1000).toISOString());
-        setServerDownloadUrl(
-          `/api/meta-cleaner/download?jobId=${encodeURIComponent(targetJobId)}&filename=${encodeURIComponent(outName)}`
-        );
+        setProgressText('MEMVERIFIKASI HASIL...');
+        setFileStatus({ text: 'Video sudah terupload · Memverifikasi hasil', color: 'emerald' });
         setPreviewUrlAfter(
           `/api/meta-cleaner/download?jobId=${encodeURIComponent(targetJobId)}&inline=1&filename=${encodeURIComponent(outName)}&t=${Date.now()}`
         );
@@ -2694,11 +2716,21 @@ export const MetaCleanerPro: React.FC = () => {
           completed: true,
         });
         setServerStatusNote({
-          text: 'Render sudah selesai 100% di server! Menjalankan verifikasi hasil output...',
+          text: 'Render selesai di server. Menunggu verifikasi hasil sebelum unduh & timer dimulai...',
           tone: 'emerald',
         });
-        appendLog('✓ [CEK SERVER] Render terkonfirmasi selesai di server. Memverifikasi hasil...', 'emerald');
-        void runExternalProbe({ jobId: targetJobId, filename: outName }, 'after');
+        appendLog('✓ [CEK SERVER] Render terkonfirmasi selesai di server. Menunggu probe hasil selesai...', 'emerald');
+        await runExternalProbe({ jobId: targetJobId, filename: outName }, 'after');
+        setAutoCleanExpiresAt(pData.expiresAt || new Date(Date.now() + 30 * 60 * 1000).toISOString());
+        setServerDownloadUrl(
+          `/api/meta-cleaner/download?jobId=${encodeURIComponent(targetJobId)}&filename=${encodeURIComponent(outName)}`
+        );
+        setProgressText('SELESAI 100%');
+        setFileStatus({ text: 'Video sudah terupload · Selesai', color: 'emerald' });
+        setServerStatusNote({
+          text: 'Verifikasi selesai — output siap diunduh.',
+          tone: 'emerald',
+        });
         void cacheOutputBlobForOffline(targetJobId, outName, pData.outputSizeBytes);
         return;
       }
@@ -2768,7 +2800,16 @@ export const MetaCleanerPro: React.FC = () => {
       });
       return;
     }
+    if (isUploadLockedRef.current) return;
     if (isProcessing && !forceRestart) return;
+    if (isProbingBeforeRef.current && !forceRestart) {
+      setServerStatusNote({
+        text: 'Menunggu pemindaian awal (probe) selesai sebelum memulai pembersihan video.',
+        tone: 'amber',
+      });
+      appendLog('ℹ️ Menunggu probe awal selesai sebelum membersihkan video...', 'amber');
+      return;
+    }
 
     if (forceRestart) {
       abortPollingRef.current = true;
@@ -2840,7 +2881,7 @@ export const MetaCleanerPro: React.FC = () => {
         engine: 'MetaCleaner AIO Server Pipeline',
         logs: [],
         updatedAt: new Date().toISOString(),
-        ttlSeconds: 300,
+        ttlSeconds: 1800,
       };
       setCloudProgress(initialQueuedState);
 
@@ -2989,7 +3030,16 @@ export const MetaCleanerPro: React.FC = () => {
       (lastJobId && !isServerCleanedUp)
   );
   const activeFileName = currentFile?.name || restoredFileName || 'Video Sesi Terakhir';
-  const hasOutputReady = Boolean(processedBlob || (serverDownloadUrl && lastJobId && !isServerCleanedUp));
+  const isWaitingAfterProbe = Boolean(
+    isProbingAfter && (lastJobId || serverDownloadUrl || processedBlob)
+  );
+  const isUploadLockedByCleaning = Boolean(isProcessing || isWaitingAfterProbe);
+  useEffect(() => {
+    isUploadLockedRef.current = isUploadLockedByCleaning;
+  }, [isUploadLockedByCleaning]);
+  const hasOutputReady = Boolean(
+    !isProbingAfter && (processedBlob || (serverDownloadUrl && lastJobId && !isServerCleanedUp))
+  );
   const canRestartRender = Boolean(currentFile || (serverUploadId && !isServerCleanedUp));
 
   const renderBeforeSummaryList = (horizontal = false) => (
@@ -3134,11 +3184,12 @@ export const MetaCleanerPro: React.FC = () => {
 
   return (
     <div className="space-y-4 sm:space-y-6 text-slate-100">
-      {/* Unconditional hidden file input so switching videos always works */}
+      {/* Unconditional hidden file input; disabled during cleaning to prevent server contention */}
       <input
         ref={fileInputRef}
         type="file"
         accept="video/*"
+        disabled={isUploadLockedByCleaning}
         className="hidden"
         onChange={(e) => handleFileSelected(e.target.files?.[0])}
       />
@@ -3161,23 +3212,34 @@ export const MetaCleanerPro: React.FC = () => {
 
         <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-2.5 shrink-0">
           <span className="text-xs text-slate-400 tabular-nums hidden sm:inline">
-            Proses terenkripsi · Hapus otomatis 5 menit
+            Proses terenkripsi · Hapus otomatis 30 menit
           </span>
           {hasActiveWorkspace && (
             <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
               <button
                 type="button"
+                disabled={isUploadLockedByCleaning}
                 onClick={() => fileInputRef.current?.click()}
-                className="min-h-[42px] sm:min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#0c1220] hover:bg-[#131b2e] border border-white/[0.08] text-xs font-medium text-slate-200 flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+                title={
+                  isUploadLockedByCleaning
+                    ? 'Upload sementara dimatikan selama proses pembersihan berjalan'
+                    : 'Pilih video lain'
+                }
+                className="min-h-[42px] sm:min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#0c1220] hover:bg-[#131b2e] border border-white/[0.08] text-xs font-medium text-slate-200 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
               >
                 <UploadCloud className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>Ganti Video</span>
+                <span>{isUploadLockedByCleaning ? 'Upload Dikunci' : 'Ganti Video'}</span>
               </button>
               <button
                 type="button"
+                disabled={isUploadLockedByCleaning}
                 onClick={handleStartOver}
-                title="Bersihkan sesi saat ini dan kembali ke layar awal"
-                className="min-h-[42px] sm:min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#0c1220] hover:bg-rose-950/35 border border-white/[0.08] hover:border-rose-500/35 text-xs font-medium text-slate-300 hover:text-rose-200 flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/50"
+                title={
+                  isUploadLockedByCleaning
+                    ? 'Dikunci selama proses pembersihan berjalan'
+                    : 'Bersihkan sesi saat ini dan kembali ke layar awal'
+                }
+                className="min-h-[42px] sm:min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#0c1220] hover:bg-rose-950/35 border border-white/[0.08] hover:border-rose-500/35 text-xs font-medium text-slate-300 hover:text-rose-200 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/50"
               >
                 <Trash2 className="w-3.5 h-3.5 shrink-0" />
                 <span>Mulai dari Awal</span>
@@ -3198,29 +3260,35 @@ export const MetaCleanerPro: React.FC = () => {
         >
           <div
             role="button"
-            tabIndex={0}
+            tabIndex={isUploadLockedByCleaning ? -1 : 0}
+            aria-disabled={isUploadLockedByCleaning}
             aria-label="Pilih atau tarik berkas video"
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => {
+              if (!isUploadLockedByCleaning) fileInputRef.current?.click();
+            }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
+              if (!isUploadLockedByCleaning && (e.key === 'Enter' || e.key === ' ')) {
                 e.preventDefault();
                 fileInputRef.current?.click();
               }
             }}
             onDragOver={(e) => {
               e.preventDefault();
-              setIsDragging(true);
+              if (!isUploadLockedByCleaning) setIsDragging(true);
             }}
             onDragLeave={() => setIsDragging(false)}
             onDrop={(e) => {
               e.preventDefault();
               setIsDragging(false);
+              if (isUploadLockedByCleaning) return;
               if (e.dataTransfer.files?.[0]) handleFileSelected(e.dataTransfer.files[0]);
             }}
-            className={`relative overflow-hidden rounded-2xl border border-dashed transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
-              isDragging
-                ? 'bg-emerald-950/25 border-emerald-400/65 scale-[0.996]'
-                : 'bg-[#0c1220] border-slate-700/75 hover:border-emerald-400/45 hover:bg-[#0e1526]'
+            className={`relative overflow-hidden rounded-2xl border border-dashed transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
+              isUploadLockedByCleaning
+                ? 'bg-[#0c1220] border-slate-800 opacity-60 cursor-not-allowed'
+                : isDragging
+                  ? 'bg-emerald-950/25 border-emerald-400/65 scale-[0.996] cursor-pointer'
+                  : 'bg-[#0c1220] border-slate-700/75 hover:border-emerald-400/45 hover:bg-[#0e1526] cursor-pointer'
             }`}
           >
             {/* Subtle Studio Grid Backdrop */}
@@ -3293,8 +3361,9 @@ export const MetaCleanerPro: React.FC = () => {
                   <button
                     key={cam.id}
                     type="button"
+                    disabled={isUploadLockedByCleaning}
                     onClick={() => setCameraProfile(cam.id)}
-                    className={`min-h-[42px] sm:min-h-[34px] px-3 py-1.5 rounded-xl sm:rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 flex items-center justify-center ${
+                    className={`min-h-[42px] sm:min-h-[34px] px-3 py-1.5 rounded-xl sm:rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap shrink-0 flex items-center justify-center ${
                       active
                         ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'
                         : 'bg-[#090d16] text-slate-400 hover:text-slate-200 border border-white/[0.06]'
@@ -3320,12 +3389,13 @@ export const MetaCleanerPro: React.FC = () => {
           <div
             onDragOver={(e) => {
               e.preventDefault();
-              setIsDragging(true);
+              if (!isUploadLockedByCleaning) setIsDragging(true);
             }}
             onDragLeave={() => setIsDragging(false)}
             onDrop={(e) => {
               e.preventDefault();
               setIsDragging(false);
+              if (isUploadLockedByCleaning) return;
               if (e.dataTransfer.files?.[0]) handleFileSelected(e.dataTransfer.files[0]);
             }}
             className={`lg:col-span-8 bg-[#0c1220] border rounded-2xl overflow-hidden min-w-0 transition-colors duration-150 ${
@@ -3428,6 +3498,7 @@ export const MetaCleanerPro: React.FC = () => {
                         {currentFile && (
                           <button
                             type="button"
+                            disabled={isUploadLockedByCleaning}
                             onClick={async () => {
                               try {
                                 const upId = await uploadVideoToServer(currentFile, serverUploadId || undefined);
@@ -3435,7 +3506,7 @@ export const MetaCleanerPro: React.FC = () => {
                                 void runExternalProbe({ uploadId: upId, filename: currentFile.name }, 'before');
                               } catch {}
                             }}
-                            className="min-h-[34px] px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                            className="min-h-[34px] px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
                           >
                             <RefreshCw className="w-3.5 h-3.5 shrink-0" />
                             <span>Lanjutkan Upload</span>
@@ -3541,8 +3612,14 @@ export const MetaCleanerPro: React.FC = () => {
                           {canRestartRender && (
                             <button
                               type="button"
+                              disabled={isUploadLockedByCleaning}
                               onClick={() => void executeAutoSanitization({ forceRestart: true })}
-                              className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                              title={
+                                isUploadLockedByCleaning
+                                  ? 'Dikunci selama proses pembersihan berjalan'
+                                  : 'Hentikan status lama dan render ulang video ini'
+                              }
+                              className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap ${
                                 cloudProgress.stage === 'failed'
                                   ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
                                   : 'bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200'
@@ -3787,10 +3864,17 @@ export const MetaCleanerPro: React.FC = () => {
                 <SlidersHorizontal className="w-4 h-4 text-emerald-400 shrink-0" />
                 <span>Inspektor Output</span>
               </div>
-              {afterHumanReport && (
-                <span className="text-xs font-mono font-medium text-emerald-400 tabular-nums">
-                  {afterHumanReport.humanizationScore}% organik
+              {isUploadLockedByCleaning ? (
+                <span className="flex items-center gap-1 text-xs font-medium text-amber-300 shrink-0">
+                  <Lock className="w-3 h-3 shrink-0" />
+                  <span>Terkunci</span>
                 </span>
+              ) : (
+                afterHumanReport && (
+                  <span className="text-xs font-mono font-medium text-emerald-400 tabular-nums">
+                    {afterHumanReport.humanizationScore}% organik
+                  </span>
+                )
               )}
             </div>
 
@@ -3810,8 +3894,9 @@ export const MetaCleanerPro: React.FC = () => {
                     <button
                       key={cam.id}
                       type="button"
+                      disabled={isUploadLockedByCleaning}
                       onClick={() => setCameraProfile(cam.id)}
-                      className={`text-left min-h-[54px] px-3 py-2.5 rounded-xl border transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
+                      className={`text-left min-h-[54px] px-3 py-2.5 rounded-xl border transition-all duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70 ${
                         active
                           ? 'bg-emerald-500/12 border-emerald-500/45 text-white'
                           : 'bg-[#090d16] border-white/[0.06] text-slate-300 hover:border-white/15 hover:bg-[#141c2e]'
@@ -3833,8 +3918,9 @@ export const MetaCleanerPro: React.FC = () => {
               <div className="grid grid-cols-2 gap-1.5 bg-[#090d16] p-1 rounded-xl border border-white/[0.06]">
                 <button
                   type="button"
+                  disabled={isUploadLockedByCleaning}
                   onClick={() => setUpscale1080p(true)}
-                  className={`min-h-[42px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
+                  className={`min-h-[42px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
                     upscale1080p ? 'bg-[#141c2e] text-emerald-300' : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
@@ -3842,8 +3928,9 @@ export const MetaCleanerPro: React.FC = () => {
                 </button>
                 <button
                   type="button"
+                  disabled={isUploadLockedByCleaning}
                   onClick={() => setUpscale1080p(false)}
-                  className={`min-h-[42px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
+                  className={`min-h-[42px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
                     !upscale1080p ? 'bg-[#141c2e] text-emerald-300' : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
@@ -3858,8 +3945,9 @@ export const MetaCleanerPro: React.FC = () => {
               <div className="grid grid-cols-2 gap-1.5 bg-[#090d16] p-1 rounded-xl border border-white/[0.06]">
                 <button
                   type="button"
+                  disabled={isUploadLockedByCleaning}
                   onClick={() => setSynthidScrambleMode('aggressive')}
-                  className={`min-h-[42px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
+                  className={`min-h-[42px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
                     synthidScrambleMode === 'aggressive'
                       ? 'bg-[#141c2e] text-emerald-300'
                       : 'text-slate-400 hover:text-slate-200'
@@ -3869,8 +3957,9 @@ export const MetaCleanerPro: React.FC = () => {
                 </button>
                 <button
                   type="button"
+                  disabled={isUploadLockedByCleaning}
                   onClick={() => setSynthidScrambleMode('balanced')}
-                  className={`min-h-[42px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
+                  className={`min-h-[42px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
                     synthidScrambleMode === 'balanced'
                       ? 'bg-[#141c2e] text-amber-200'
                       : 'text-slate-400 hover:text-slate-200'
@@ -3879,10 +3968,12 @@ export const MetaCleanerPro: React.FC = () => {
                   Tajam Label
                 </button>
               </div>
-              <p className="text-xs text-slate-400 leading-relaxed pt-0.5">
-                {synthidScrambleMode === 'aggressive'
-                  ? 'Direkomendasikan agar tekstur, gerak, dan audio terasa alami.'
-                  : 'Lebih halus pada detail kecil supaya tulisan di kemasan tetap tajam.'}
+              <p className={`text-xs leading-relaxed pt-0.5 ${isUploadLockedByCleaning ? 'text-amber-300/90' : 'text-slate-400'}`}>
+                {isUploadLockedByCleaning
+                  ? 'Semua parameter dikunci selama pembersihan agar tidak salah tekan. Cek Status Server tetap aktif.'
+                  : synthidScrambleMode === 'aggressive'
+                    ? 'Direkomendasikan agar tekstur, gerak, dan audio terasa alami.'
+                    : 'Lebih halus pada detail kecil supaya tulisan di kemasan tetap tajam.'}
               </p>
             </div>
 
@@ -3986,18 +4077,27 @@ export const MetaCleanerPro: React.FC = () => {
                     {processedBlob
                       ? 'Salinan offline tersimpan di memori browser — tetap bisa diunduh walau file server dihapus.'
                       : outBytes > 40 * 1024 * 1024
-                        ? 'Video di atas 40 MB diunduh langsung dari server sebelum batas 5 menit.'
+                        ? 'Video di atas 40 MB diunduh langsung dari server sebelum batas 30 menit.'
                         : 'Menyiapkan salinan offline di memori browser...'}
                   </p>
                 </div>
+              ) : isWaitingAfterProbe ? (
+                <button
+                  type="button"
+                  disabled
+                  className="w-full min-h-[48px] sm:min-h-[44px] py-2.5 px-5 bg-slate-800/90 border border-emerald-500/20 text-emerald-200 font-semibold text-sm rounded-xl flex items-center justify-center gap-2 cursor-not-allowed whitespace-nowrap"
+                >
+                  <RefreshCw className="w-4 h-4 animate-spin shrink-0 text-emerald-400" />
+                  <span className="truncate">Menunggu verifikasi output...</span>
+                </button>
               ) : (
                 <button
                   type="button"
                   onClick={() => void executeAutoSanitization()}
-                  disabled={!canRestartRender || isProcessing || uploadStatus === 'uploading'}
+                  disabled={!canRestartRender || isProcessing || uploadStatus === 'uploading' || isProbingBefore}
                   className={
-                    !canRestartRender || isProcessing || uploadStatus === 'uploading'
-                      ? 'w-full min-h-[48px] sm:min-h-[44px] py-2.5 px-5 bg-slate-800/90 text-slate-500 font-semibold text-sm rounded-xl flex items-center justify-center gap-2 cursor-not-allowed whitespace-nowrap'
+                    !canRestartRender || isProcessing || uploadStatus === 'uploading' || isProbingBefore
+                      ? 'w-full min-h-[48px] sm:min-h-[44px] py-2.5 px-5 bg-slate-800/90 text-slate-400 font-semibold text-sm rounded-xl flex items-center justify-center gap-2 cursor-not-allowed whitespace-nowrap'
                       : 'w-full min-h-[48px] sm:min-h-[44px] py-2.5 px-5 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-semibold text-sm rounded-xl transition-all duration-150 flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shadow-lg shadow-emerald-950/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0c1220]'
                   }
                 >
@@ -4010,6 +4110,11 @@ export const MetaCleanerPro: React.FC = () => {
                     <>
                       <UploadCloud className="w-4 h-4 shrink-0" />
                       <span className="tabular-nums">Mengunggah ({uploadPercent}%)...</span>
+                    </>
+                  ) : isProbingBefore ? (
+                    <>
+                      <RefreshCw className="w-4 h-4 animate-spin shrink-0 text-emerald-400" />
+                      <span className="truncate">Menunggu probe awal...</span>
                     </>
                   ) : (
                     <>
@@ -4025,9 +4130,13 @@ export const MetaCleanerPro: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2">
                 <button
                   type="button"
-                  disabled={!canRestartRender || uploadStatus === 'uploading'}
+                  disabled={!canRestartRender || uploadStatus === 'uploading' || isUploadLockedByCleaning}
                   onClick={() => void executeAutoSanitization({ forceRestart: true })}
-                  title="Hentikan status lama dan render ulang video ini dengan pengaturan sekarang"
+                  title={
+                    isUploadLockedByCleaning
+                      ? 'Dikunci selama proses pembersihan berjalan'
+                      : 'Hentikan status lama dan render ulang video ini dengan pengaturan sekarang'
+                  }
                   className="min-h-[42px] sm:min-h-[38px] px-3 py-1.5 rounded-xl bg-[#090d16] hover:bg-[#141c2e] border border-white/[0.08] text-slate-200 text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-center leading-tight"
                 >
                   <RotateCcw className="w-3.5 h-3.5 text-amber-300 shrink-0" />
@@ -4066,7 +4175,12 @@ export const MetaCleanerPro: React.FC = () => {
               {/* Session Cleanup & Auto-Clean Countdown */}
               {(lastJobId || isServerCleanedUp) && (
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.06] text-xs tabular-nums">
-                  {!isServerCleanedUp && autoCleanExpiresAt ? (
+                  {!isServerCleanedUp && isWaitingAfterProbe ? (
+                    <span className="flex items-center gap-1.5 text-slate-300">
+                      <Clock className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
+                      <span>Timer menunggu probe selesai...</span>
+                    </span>
+                  ) : !isServerCleanedUp && autoCleanExpiresAt ? (
                     <>
                       <span className="flex items-center gap-1.5 text-amber-300">
                         <Clock className="w-3.5 h-3.5 shrink-0" />
@@ -4074,9 +4188,9 @@ export const MetaCleanerPro: React.FC = () => {
                       </span>
                       <button
                         type="button"
-                        disabled={isCleaningServerNow}
+                        disabled={isCleaningServerNow || isUploadLockedByCleaning}
                         onClick={() => void cleanupServerFilesNow()}
-                        className="min-h-[34px] sm:min-h-[28px] px-2.5 py-1 rounded-lg text-rose-300 hover:bg-rose-500/15 font-medium text-xs flex items-center gap-1 cursor-pointer transition-colors duration-150 whitespace-nowrap shrink-0"
+                        className="min-h-[34px] sm:min-h-[28px] px-2.5 py-1 rounded-lg text-rose-300 hover:bg-rose-500/15 font-medium text-xs flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150 whitespace-nowrap shrink-0"
                       >
                         <Trash2 className="w-3.5 h-3.5 shrink-0" />
                         <span>{isCleaningServerNow ? 'Menghapus...' : 'Hapus File Server'}</span>
@@ -4129,7 +4243,7 @@ export const MetaCleanerPro: React.FC = () => {
             {currentFile && (
               <button
                 type="button"
-                disabled={isProbingBefore || uploadStatus === 'uploading'}
+                disabled={isProbingBefore || uploadStatus === 'uploading' || isUploadLockedByCleaning}
                 onClick={() =>
                   runExternalProbe(
                     serverUploadId && !isServerCleanedUp
@@ -4139,7 +4253,7 @@ export const MetaCleanerPro: React.FC = () => {
                     { openAudit: true }
                   )
                 }
-                className="min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-xl bg-[#090d16] hover:bg-[#141c2e] border border-white/[0.06] text-xs font-medium text-slate-200 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 transition-colors duration-150 whitespace-nowrap shrink-0"
+                className="min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-xl bg-[#090d16] hover:bg-[#141c2e] border border-white/[0.06] text-xs font-medium text-slate-200 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150 whitespace-nowrap shrink-0"
               >
                 <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isProbingBefore ? 'animate-spin' : ''}`} />
                 <span>Periksa Input</span>
@@ -4148,13 +4262,13 @@ export const MetaCleanerPro: React.FC = () => {
             {((lastJobId && !isServerCleanedUp) || processedBlob) && (
               <button
                 type="button"
-                disabled={isProbingAfter}
+                disabled={isProbingAfter || isUploadLockedByCleaning}
                 onClick={() =>
                   lastJobId && !isServerCleanedUp
                     ? void runExternalProbe({ jobId: lastJobId, filename: getOutputFileName() }, 'after', { openAudit: true })
                     : processedBlob && void runExternalProbe({ blob: processedBlob, filename: getOutputFileName() }, 'after', { openAudit: true })
                 }
-                className="min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/25 text-xs font-medium text-emerald-300 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 transition-colors duration-150 whitespace-nowrap shrink-0"
+                className="min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/25 text-xs font-medium text-emerald-300 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150 whitespace-nowrap shrink-0"
               >
                 <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isProbingAfter ? 'animate-spin' : ''}`} />
                 <span>Periksa Output</span>
@@ -4162,10 +4276,14 @@ export const MetaCleanerPro: React.FC = () => {
             )}
             <button
               type="button"
-              disabled={isSweepingDormant}
+              disabled={isSweepingDormant || isUploadLockedByCleaning}
               onClick={() => void sweepDormantServerNow()}
-              className="min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-medium text-slate-400 hover:text-slate-200 hover:bg-white/[0.04] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 transition-colors duration-150 whitespace-nowrap shrink-0"
-              title="Bersihkan sisa file sementara yang mengendap di server"
+              className="min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-medium text-slate-400 hover:text-slate-200 hover:bg-white/[0.04] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150 whitespace-nowrap shrink-0"
+              title={
+                isUploadLockedByCleaning
+                  ? 'Dikunci selama proses pembersihan berjalan'
+                  : 'Bersihkan sisa file sementara yang mengendap di server'
+              }
             >
               <Trash2 className="w-3.5 h-3.5 shrink-0" />
               <span>{isSweepingDormant ? 'Membersihkan...' : 'Bersihkan Server'}</span>
@@ -4752,11 +4870,11 @@ export const MetaCleanerPro: React.FC = () => {
 
               <button
                 type="button"
-                disabled={!canRestartRender}
+                disabled={!canRestartRender || isUploadLockedByCleaning}
                 onClick={() => void executeAutoSanitization({ forceRestart: true })}
                 aria-label="Mulai ulang render"
-                title="Mulai Ulang Render"
-                className="min-h-[46px] min-w-[46px] px-3 bg-[#141c2e] border border-white/[0.08] text-amber-300 rounded-xl flex items-center justify-center cursor-pointer disabled:opacity-40 shrink-0"
+                title={isUploadLockedByCleaning ? 'Dikunci selama proses pembersihan berjalan' : 'Mulai Ulang Render'}
+                className="min-h-[46px] min-w-[46px] px-3 bg-[#141c2e] border border-white/[0.08] text-amber-300 rounded-xl flex items-center justify-center cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
               >
                 <RotateCcw className="w-4 h-4 shrink-0" />
               </button>
@@ -4772,16 +4890,30 @@ export const MetaCleanerPro: React.FC = () => {
               <button
                 type="button"
                 onClick={() => executeAutoSanitization()}
-                disabled={!currentFile || isProcessing}
+                disabled={!currentFile || isProcessing || isProbingBefore || isWaitingAfterProbe}
                 className={
-                  !currentFile || isProcessing
-                    ? 'flex-1 min-h-[46px] px-4 py-2.5 bg-slate-800/90 text-slate-500 font-semibold text-sm rounded-xl flex items-center justify-center gap-2 cursor-not-allowed whitespace-nowrap'
+                  !currentFile || isProcessing || isProbingBefore || isWaitingAfterProbe
+                    ? 'flex-1 min-h-[46px] px-4 py-2.5 bg-slate-800/90 text-slate-400 font-semibold text-sm rounded-xl flex items-center justify-center gap-2 cursor-not-allowed whitespace-nowrap'
                     : 'flex-1 min-h-[46px] px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white font-semibold text-sm rounded-xl transition-all duration-150 flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shadow-lg shadow-emerald-950/50'
                 }
               >
-                <ShieldCheck className="w-4 h-4 shrink-0" />
-                <span>Bersihkan Video</span>
-                <ArrowRight className="w-4 h-4 shrink-0" />
+                {isProbingBefore ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin shrink-0 text-emerald-400" />
+                    <span className="truncate">Menunggu probe...</span>
+                  </>
+                ) : isWaitingAfterProbe ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin shrink-0 text-emerald-400" />
+                    <span className="truncate">Memverifikasi output...</span>
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck className="w-4 h-4 shrink-0" />
+                    <span>Bersihkan Video</span>
+                    <ArrowRight className="w-4 h-4 shrink-0" />
+                  </>
+                )}
               </button>
             </div>
           )}

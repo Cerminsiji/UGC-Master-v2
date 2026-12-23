@@ -515,7 +515,9 @@ export function classifyProbeTriggers(probe: ExternalProbeReport | null): Trigge
 
 function computeSafeTuneStep(
   current: ProfileTuningDeltas,
-  confirmedTriggers: TriggerCategory[]
+  confirmedTriggers: TriggerCategory[],
+  triggerCounts: Partial<Record<TriggerCategory, number>> = {},
+  residualCounts: Partial<Record<TriggerCategory, number>> = {}
 ): {
   updated: ProfileTuningDeltas;
   changed: Partial<
@@ -578,7 +580,9 @@ function computeSafeTuneStep(
         changed.bframeMinFloor = 4;
       }
     } else if (trig === 'pulldown_duplicates') {
-      if (!next.preferMcfiDedup) {
+      const seenCount = Number(triggerCounts.pulldown_duplicates ?? 0);
+      const resCount = Number(residualCounts.pulldown_duplicates ?? 0);
+      if (!next.preferMcfiDedup && (seenCount >= 2 || resCount >= 1)) {
         next.preferMcfiDedup = true;
         changed.preferMcfiDedup = true;
       }
@@ -633,6 +637,14 @@ function rebuildAdvisories(state: LearningStoreState): LearningAdvisory[] {
       if (resCount >= 1 || (!meta.tunable && count >= 1)) {
         status = 'needs_code_review';
         severity = resCount >= 2 || !meta.tunable ? 'critical' : 'warning';
+      } else if (
+        meta.tunable &&
+        trig === 'pulldown_duplicates' &&
+        !state.profileTuning[profile].preferMcfiDedup &&
+        count < 2
+      ) {
+        status = 'monitoring';
+        severity = 'info';
       } else if (meta.tunable && count >= 1) {
         status = 'auto_tuned';
         severity = count >= 3 ? 'warning' : 'info';
@@ -734,7 +746,12 @@ export async function recordProbeOutcomeAndAutoTune(input: {
   const tuneTargets = Array.from(new Set([...initialTriggers, ...remainingTriggers]));
   const { updated, changed } =
     tuneTargets.length > 0
-      ? computeSafeTuneStep(state.profileTuning[profile], tuneTargets)
+      ? computeSafeTuneStep(
+          state.profileTuning[profile],
+          tuneTargets,
+          state.triggerStats[profile],
+          state.residualTriggerStats[profile]
+        )
       : { updated: state.profileTuning[profile], changed: {} };
 
   state.profileTuning[profile] = updated;

@@ -69,7 +69,7 @@ async function reconcileStateWithDisk(jobId: string, opts?: { wakeAliveWorker?: 
   const resultPath = getResultFilePath(jobId);
   const now = Date.now();
 
-  // Enforce 5-minute auto-clean expiration on completed jobs
+  // Enforce 30-minute auto-clean expiration on completed jobs
   if (state.stage === 'completed') {
     const expiresMs = state.expiresAt ? Date.parse(state.expiresAt) : NaN;
     const isExpiredByTime = Number.isFinite(expiresMs) && now >= expiresMs;
@@ -157,7 +157,7 @@ async function reconcileStateWithDisk(jobId: string, opts?: { wakeAliveWorker?: 
       expired: false,
       outputSizeBytes: resultSize,
       downloadUrl: downloadUrlWithName,
-      message: `Output siap (${(resultSize / (1024 * 1024)).toFixed(2)} MB) • Auto-Clean dalam 5 menit`,
+      message: `Output siap (${(resultSize / (1024 * 1024)).toFixed(2)} MB) • Auto-Clean dalam 30 menit`,
       updatedAt: new Date().toISOString(),
     };
     await writeProgressAtomic(state);

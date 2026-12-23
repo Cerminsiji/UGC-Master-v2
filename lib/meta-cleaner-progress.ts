@@ -3,7 +3,7 @@ import * as fsSync from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 
-export const META_CLEANER_AUTO_CLEAN_MS = 5 * 60 * 1000; // 5 minutes
+export const META_CLEANER_AUTO_CLEAN_MS = 30 * 60 * 1000; // 30 minutes
 export const META_CLEANER_UPLOAD_IDLE_MS = 30 * 60 * 1000; // 30 minutes for unfinished/idle uploads & long encodes
 
 const ALLOWED_VIDEO_EXTENSIONS = new Set([
@@ -603,6 +603,62 @@ export async function sweepDormantServerFiles(opts?: {
   } catch {}
 
   return result;
+}
+
+const ACTIVE_CLEANING_STAGES = new Set<CleanerStage>([
+  'queued',
+  'probing',
+  'pass1_reencode',
+  'pass2_remux',
+  'binary_sanitize',
+]);
+
+export async function findActiveCleaningJob(): Promise<{
+  jobId: string;
+  uploadId?: string;
+  stage: CleanerStage;
+  percent: number;
+} | null> {
+  const now = Date.now();
+  const STALE_MS = 5 * 60 * 1000;
+
+  for (const jobId of activeMetaCleanerJobs) {
+    const progress = await readProgressSafe(jobId);
+    if (progress && ACTIVE_CLEANING_STAGES.has(progress.stage)) {
+      return {
+        jobId,
+        uploadId: progress.uploadId,
+        stage: progress.stage,
+        percent: Number(progress.percent || 0),
+      };
+    }
+    return { jobId, stage: 'queued', percent: 0 };
+  }
+
+  const tmpDir = path.resolve(os.tmpdir());
+  try {
+    const entries = await fs.readdir(tmpDir);
+    for (const name of entries) {
+      if (!name.startsWith('metacleaner_progress_') || !name.endsWith('.json')) continue;
+      const jobId = sanitizeJobId(
+        name.slice('metacleaner_progress_'.length, -'.json'.length)
+      );
+      if (!jobId) continue;
+      const progress = await readProgressSafe(jobId);
+      if (!progress || !ACTIVE_CLEANING_STAGES.has(progress.stage)) continue;
+      const updatedMs = Date.parse(progress.updatedAt || '');
+      if (Number.isFinite(updatedMs) && now - updatedMs <= STALE_MS) {
+        return {
+          jobId,
+          uploadId: progress.uploadId,
+          stage: progress.stage,
+          percent: Number(progress.percent || 0),
+        };
+      }
+    }
+  } catch {}
+
+  return null;
 }
 
 export async function sweepExpiredMetaCleanerFiles(force = false): Promise<void> {

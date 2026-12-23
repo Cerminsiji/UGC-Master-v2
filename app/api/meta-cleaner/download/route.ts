@@ -51,7 +51,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(
       {
         error:
-          'Masa simpan 5 menit berakhir — file video telah dibersihkan otomatis (Auto-Clean) dari server.',
+          'Masa simpan 30 menit berakhir — file video telah dibersihkan otomatis (Auto-Clean) dari server.',
       },
       { status: 410 }
     );

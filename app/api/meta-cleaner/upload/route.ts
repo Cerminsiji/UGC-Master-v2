@@ -6,6 +6,7 @@ import {
   META_CLEANER_UPLOAD_IDLE_MS,
   cleanupJobArtifacts,
   cleanupUploadArtifacts,
+  findActiveCleaningJob,
   findUploadedFile,
   getUploadChunkDir,
   getUploadFilePath,
@@ -40,6 +41,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Parameter uploadId tidak valid.' }, { status: 400 });
   }
 
+  const activeJob = await findActiveCleaningJob();
   const existing = await findUploadedFile(uploadId);
   if (existing) {
     return NextResponse.json(
@@ -47,6 +49,7 @@ export async function GET(req: NextRequest) {
         success: true,
         uploadId,
         assembled: true,
+        cleaningActive: Boolean(activeJob),
         filename: existing.filename,
         ext: existing.ext,
         sizeBytes: existing.sizeBytes,
@@ -76,6 +79,7 @@ export async function GET(req: NextRequest) {
       success: true,
       uploadId,
       assembled: false,
+      cleaningActive: Boolean(activeJob),
       receivedChunks,
     },
     { status: 200, headers: { 'Cache-Control': 'no-store' } }
@@ -101,6 +105,19 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { error: 'uploadId tidak valid.' },
         { status: 400 }
+      );
+    }
+
+    const activeCleaning = await findActiveCleaningJob();
+    if (activeCleaning && activeCleaning.uploadId !== uploadId) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'CLEANING_IN_PROGRESS',
+          error:
+            'Proses pembersihan video sedang berjalan di server. Upload sementara dimatikan hingga proses selesai.',
+        },
+        { status: 423, headers: { 'Retry-After': '5', 'Cache-Control': 'no-store' } }
       );
     }
 

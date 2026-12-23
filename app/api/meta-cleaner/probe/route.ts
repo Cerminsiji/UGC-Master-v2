@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
           return NextResponse.json(
             {
               success: false,
-              error: 'File hasil tidak ditemukan atau sudah auto-clean setelah 5 menit.',
+              error: 'File hasil tidak ditemukan atau sudah auto-clean setelah 30 menit.',
             },
             { status: 404 }
           );

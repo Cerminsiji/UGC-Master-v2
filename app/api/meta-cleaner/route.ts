@@ -2310,7 +2310,7 @@ function scheduleAutoCleanTimer(
   setTimeout(() => {
     cleanupJobArtifacts(jobId, {
       reasonMessage:
-        'Auto-Clean 5 Menit: File video input & output telah dihapus otomatis dari server.',
+        'Auto-Clean 30 Menit: File video input & output telah dihapus otomatis dari server.',
     }).catch(() => {});
   }, META_CLEANER_AUTO_CLEAN_MS);
 
@@ -2935,26 +2935,80 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
             actionTaken = `audio_floor_reheal_p${nextPass}`;
             const addBed = triggers.includes('audio_digital_silence');
             const fixCliff = triggers.includes('audio_vocoder_cliff');
+            const fixStereo = triggers.includes('audio_stereo_ms');
+            const fixHiss = triggers.includes('audio_hiss');
             const pinkAirAmp = nextPass === 1 ? '0.0018' : '0.0032';
             const exVol = nextPass === 1 ? '0.16' : '0.26';
-            let filterComplex = '[0:a:0]highpass=f=24,lowpass=f=20500[aout]';
+
+            const curAud = currentProbe.audioVisualForensics?.audio;
+            const curCh = Number(curAud?.channels ?? 2);
+            const curGap = Number(curAud?.stereoSideGapDb ?? 99);
+            const isNarrowOrMono = curCh === 1 || curGap >= 26.5;
+            const isWideOrInverted = curCh >= 2 && curGap < 1.2;
+
+            let filterComplex = '';
+            let baseAudioIn = '[0:a:0]';
             if (fixCliff && addBed) {
               filterComplex =
                 `[0:a:0]highpass=f=24,asplit=2[va][exsrc];` +
                 `[exsrc]highpass=f=3000,lowpass=f=8800,aexciter=level_in=1:level_out=1:amount=1.8:drive=4.5:blend=0:freq=6800:ceil=20000,highpass=f=7800,lowpass=f=20500,equalizer=f=10000:t=q:w=1.0:g=2.5,equalizer=f=18500:t=q:w=1.2:g=-3.0,volume=${exVol}[exair];` +
                 `anoisesrc=c=pink:r=48000:a=0.0022,lowpass=f=560[lowbed];` +
                 `anoisesrc=c=pink:r=48000:a=${pinkAirAmp},highpass=f=7500,lowpass=f=19500,equalizer=f=10000:t=q:w=1.0:g=3.0,equalizer=f=18200:t=q:w=1.2:g=-4.5[airbed];` +
-                `[va][exair][lowbed][airbed]amix=inputs=4:duration=first:dropout_transition=0:normalize=0[aout]`;
+                `[va][exair][lowbed][airbed]amix=inputs=4:duration=first:dropout_transition=0:normalize=0[abase]`;
+              baseAudioIn = '[abase]';
             } else if (fixCliff) {
               actionTaken = `audio_vocoder_bridge_reheal_p${nextPass}`;
               filterComplex =
                 `[0:a:0]highpass=f=24,asplit=2[va][exsrc];` +
                 `[exsrc]highpass=f=3000,lowpass=f=8800,aexciter=level_in=1:level_out=1:amount=1.8:drive=4.5:blend=0:freq=6800:ceil=20000,highpass=f=7800,lowpass=f=20500,equalizer=f=10000:t=q:w=1.0:g=2.5,equalizer=f=18500:t=q:w=1.2:g=-3.0,volume=${exVol}[exair];` +
                 `anoisesrc=c=pink:r=48000:a=${pinkAirAmp},highpass=f=7500,lowpass=f=19500,equalizer=f=10000:t=q:w=1.0:g=3.0,equalizer=f=18200:t=q:w=1.2:g=-4.5[airbed];` +
-                `[va][exair][airbed]amix=inputs=3:duration=first:dropout_transition=0:normalize=0[aout]`;
+                `[va][exair][airbed]amix=inputs=3:duration=first:dropout_transition=0:normalize=0[abase]`;
+              baseAudioIn = '[abase]';
             } else if (addBed) {
               filterComplex =
-                '[0:a:0]highpass=f=24,volume=1.0[va];anoisesrc=c=pink:r=48000:a=0.0022,lowpass=f=560[bed];[va][bed]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]';
+                '[0:a:0]highpass=f=24,volume=1.0[va];anoisesrc=c=pink:r=48000:a=0.0022,lowpass=f=560[bed];[va][bed]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[abase]';
+              baseAudioIn = '[abase]';
+            }
+
+            if (fixStereo) {
+              if (!addBed && !fixCliff) {
+                actionTaken = `audio_stereo_ms_reheal_p${nextPass}`;
+              }
+              const prefix = filterComplex ? `${filterComplex};` : '';
+              if (isNarrowOrMono) {
+                // Asymmetric subtle room reflection converts mono/pseudo-stereo into natural 10-20 dB M/S stereo
+                filterComplex =
+                  `${prefix}${baseAudioIn}highpass=f=24,aformat=channel_layouts=stereo,channelsplit=channel_layout=stereo[msL0][msR0];` +
+                  `[msL0]aecho=0.92:0.90:11|23:0.18|0.09[msL1];` +
+                  `[msR0]aecho=0.92:0.90:17|31:0.18|0.09[msR1];` +
+                  `[msL1][msR1]amerge=inputs=2,aformat=channel_layouts=stereo[ast]`;
+              } else if (isWideOrInverted) {
+                // Attenuate side energy (0.60/0.40 => -14 dB S vs M; 0.56/0.44 on extreme inversion) to restore natural camera M/S balance
+                const a = curGap < -6 ? '0.56' : '0.60';
+                const b = curGap < -6 ? '0.44' : '0.40';
+                filterComplex =
+                  `${prefix}${baseAudioIn}highpass=f=24,aformat=channel_layouts=stereo,pan=stereo|c0=${a}*c0+${b}*c1|c1=${b}*c0+${a}*c1[ast]`;
+              } else {
+                filterComplex =
+                  `${prefix}${baseAudioIn}highpass=f=24,aformat=channel_layouts=stereo,pan=stereo|c0=0.72*c0+0.28*c1|c1=0.28*c0+0.72*c1[ast]`;
+              }
+              baseAudioIn = '[ast]';
+            }
+
+            if (fixHiss) {
+              if (!addBed && !fixCliff && !fixStereo) {
+                actionTaken = `audio_hiss_reheal_p${nextPass}`;
+              }
+              const prefix = filterComplex ? `${filterComplex};` : '';
+              filterComplex = `${prefix}${baseAudioIn}treble=g=-4.5:f=13500:w=0.6,lowpass=f=18500[ahiss]`;
+              baseAudioIn = '[ahiss]';
+            }
+
+            if (!filterComplex) {
+              filterComplex = '[0:a:0]highpass=f=24,lowpass=f=20500[aout]';
+            } else {
+              const postSep = ';';
+              filterComplex = `${filterComplex}${postSep}${baseAudioIn}lowpass=f=20500[aout]`;
             }
             await runFfmpeg(
               [
@@ -3267,7 +3321,7 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
             scrambleStats: pyResult.scramble_stats || existingPyProgress?.scrambleStats,
             selfHeal: pySelfHeal,
             logs: pyLogs.length > 0 ? pyLogs : existingPyProgress?.logs || [],
-            message: `Selesai 100% (${(finalSizeBytes / (1024 * 1024)).toFixed(2)} MB) • Auto-Clean server dalam 5 menit`,
+            message: `Selesai 100% (${(finalSizeBytes / (1024 * 1024)).toFixed(2)} MB) • Auto-Clean server dalam 30 menit`,
           });
 
           const encodedLogs = Buffer.from(
@@ -3774,13 +3828,15 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
       }
       const extraColorTail = extraColorParts.join(',');
 
-      const { outFps, effSpeedPts } = resolveCadencePlan(
+      const cadencePlan = resolveCadencePlan(
         srcFps,
         pulldownDetected,
         effectiveFps,
         jobProfile.speedPts,
         isSafeMode
       );
+      const outFps = cadencePlan.outFps;
+      let effSpeedPts = cadencePlan.effSpeedPts;
       const [warpW, warpH] = computeWarpDimensions(vidW, vidH, shouldUpscale);
       const hasWarpMaps =
         synthidScrambleMode !== 'off'
@@ -3794,12 +3850,6 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
       const warpInputArgs = hasWarpMaps ? ['-stream_loop', '-1', '-i', warpXPath, '-stream_loop', '-1', '-i', warpYPath] : [];
       const audioInIdxNode = hasWarpMaps ? 3 : 1;
       const encodePreset = 'veryfast';
-      const expectedOutDur =
-        probedDurationSec > 0
-          ? isAllInOne
-            ? Math.max(0.2, (probedDurationSec - (probedDurationSec > 2.0 ? jobProfile.trimStart : 0)) * effSpeedPts)
-            : Math.max(0.2, probedDurationSec * effSpeedPts)
-          : 0;
 
       const [fhTargetW, fhTargetH] = computeTargetDimensions(vidW, vidH, shouldUpscale);
       const fhBinNode = resolveFrameHumanizerBinary();
@@ -3809,6 +3859,17 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
         vidH >= 64 &&
         fhTargetW >= 64 &&
         fhTargetH >= 64;
+      // Keep native frame_humanizer cadence and audio 1:1 on near-30fps inputs
+      // so Pass 0 matches runNodeMcfiDedupHeal with zero speedPts drift or A/V desync.
+      if (canUseNodeFhPipe && srcFps >= 28.5 && srcFps <= 31.5) {
+        effSpeedPts = 1.0;
+      }
+      const expectedOutDur =
+        probedDurationSec > 0
+          ? isAllInOne
+            ? Math.max(0.2, (probedDurationSec - (probedDurationSec > 2.0 ? jobProfile.trimStart : 0)) * effSpeedPts)
+            : Math.max(0.2, probedDurationSec * effSpeedPts)
+          : 0;
 
       const buildNodeFhPreVf = (isAio: boolean): string => {
         const trimPre =
@@ -5315,7 +5376,7 @@ async function processCleanerJob(params: CleanerJobParams): Promise<CleanerJobRe
     nodeProgressState.appliedFilter = appliedFilter;
     nodeProgressState.selfHeal = nodeSelfHeal;
     nodeProgressState.logs = serverLogs;
-    nodeProgressState.message = `Selesai 100% (${(finalSizeBytes / (1024 * 1024)).toFixed(2)} MB) • Auto-Clean server dalam 5 menit`;
+    nodeProgressState.message = `Selesai 100% (${(finalSizeBytes / (1024 * 1024)).toFixed(2)} MB) • Auto-Clean server dalam 30 menit`;
     await writeProgressAtomic(nodeProgressState);
 
     const encodedLogs = Buffer.from(

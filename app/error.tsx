@@ -8,10 +8,32 @@ interface ErrorPageProps {
   reset: () => void;
 }
 
+const CHUNK_RELOAD_KEY = 'ugc_chunk_reload_ts';
+
+function isChunkLoadError(err: Error & { digest?: string }): boolean {
+  return (
+    err?.name === 'ChunkLoadError' ||
+    /ChunkLoadError|Loading chunk [\w-]+ failed|Failed to fetch dynamically imported module/i.test(
+      err?.message || ''
+    )
+  );
+}
+
 export default function ErrorPage({ error, reset }: ErrorPageProps) {
+  const isChunkErr = isChunkLoadError(error);
+
   useEffect(() => {
     console.error('App Router Error Boundary:', error);
-  }, [error]);
+    if (!isChunkErr || typeof window === 'undefined') return;
+    try {
+      const last = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) || 0);
+      const now = Date.now();
+      if (!last || now - last > 15000) {
+        sessionStorage.setItem(CHUNK_RELOAD_KEY, String(now));
+        window.location.reload();
+      }
+    } catch {}
+  }, [error, isChunkErr]);
 
   return (
     <div className="min-h-screen bg-[#070a12] text-slate-100 flex items-center justify-center p-6">
@@ -22,11 +44,12 @@ export default function ErrorPage({ error, reset }: ErrorPageProps) {
           </div>
           <div className="min-w-0">
             <h2 className="text-base font-bold text-white">
-              Terjadi kendala pada tampilan
+              {isChunkErr ? 'Pembaruan halaman terdeteksi' : 'Terjadi kendala pada tampilan'}
             </h2>
             <p className="text-xs text-slate-400 leading-relaxed mt-1">
-              Sesi dan data video yang sudah tersimpan di server tetap aman. Anda bisa mencoba
-              memulihkan halaman tanpa kehilangan pekerjaan.
+              {isChunkErr
+                ? 'Modul aplikasi sempat berubah saat server dimuat ulang. Klik Muat Ulang jika halaman tidak otomatis terbuka.'
+                : 'Sesi dan data video yang sudah tersimpan di server tetap aman. Anda bisa mencoba memulihkan halaman tanpa kehilangan pekerjaan.'}
             </p>
           </div>
         </div>
