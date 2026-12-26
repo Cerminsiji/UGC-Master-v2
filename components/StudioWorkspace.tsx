@@ -259,6 +259,8 @@ import {
   buildConsistencyLockBlock,
   buildClipConsistencyPromptSnippet,
   CONSISTENCY_LOCK_NEGATIVE_TOKENS,
+  isHandsOnlySelection,
+  formatPromptForVideoGenerator,
 } from '@/lib/ugc-client-helpers';
 import {
   Plus,
@@ -459,6 +461,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
     targetVideoGenerator?: 'google_flow' | 'kling' | 'runway';
     aiTextOverlayMode?: 'capcut_separate' | 'render_in_ai';
   } | undefined>(undefined);
+  const [sidebarPreferCategory, setSidebarPreferCategory] = useState(false);
   const [isHooksModalOpen, setIsHooksModalOpen] = useState(false);
   const [isTeleprompterOpen, setIsTeleprompterOpen] = useState(false);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
@@ -840,7 +843,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
     ): HookVariant[] => {
       if (!scenes || scenes.length === 0) return [];
       const first = scenes[0];
-      const isHandsOnly = personaName.toLowerCase().includes('faceless') || personaName.toLowerCase().includes('hanya tangan');
+      const isHandsOnly = isHandsOnlySelection({ persona: personaName });
       const hookA: HookVariant = {
         id: generateId(),
         name: 'Hook A (Utama)',
@@ -975,6 +978,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
   // Trigger AI modal prefilled with category
   const handleTriggerAICategory = (cat: UGCTemplateCategory) => {
     handleSelectCategory(cat.id);
+    setSidebarPreferCategory(true);
     setIsAIGeneratorOpen(true);
   };
 
@@ -1851,17 +1855,26 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
             )
           : '';
 
+        const resolvedOverlayMode: 'capcut_separate' | 'render_in_ai' =
+          payloadToSend.aiTextOverlayMode === 'render_in_ai' ? 'render_in_ai' : 'capcut_separate';
+        const resolvedGenerator: 'google_flow' | 'kling' | 'runway' =
+          payloadToSend.targetVideoGenerator === 'kling' || payloadToSend.targetVideoGenerator === 'runway'
+            ? payloadToSend.targetVideoGenerator
+            : 'google_flow';
+        const isCapcutSeparate = resolvedOverlayMode !== 'render_in_ai';
+
         if (!flowPrompt) {
           if (isConsistencyLocked) {
             flowPrompt = `${refTag} Scene ${i + 1} (${angle}${sc.compositionFraming ? ` | ${sc.compositionFraming}` : ''}): ${sc.visualAction || ''} - ${clipConsistencySnippet}${enforcePhysicsCheck ? ` - ${physicsTokens}` : ' - shot on raw smartphone camera 9:16 vertical 30fps'}.`;
           } else {
+            const overlayClause = isCapcutSeparate ? '' : ` - On-Screen Pop-up Text Overlay: "${popupText}"`;
             flowPrompt = enforcePhysicsCheck
-              ? `${refTag} Scene ${i + 1} (${angle}${sc.compositionFraming ? ` | ${sc.compositionFraming}` : ''}): ${sc.visualAction || ''}${visualLockBlock ? ` - ${visualLockBlock}` : ''} - On-Screen Pop-up Text Overlay: "${popupText}" - ${physicsTokens}.`
-              : `${refTag} Scene ${i + 1} (${angle}${sc.compositionFraming ? ` | ${sc.compositionFraming}` : ''}): ${sc.visualAction || ''}${visualLockBlock ? ` - ${visualLockBlock}` : ''} - On-Screen Pop-up Text Overlay: "${popupText}" - 9:16 TikTok UGC style, shot on raw smartphone camera 9:16 vertical 30fps.`;
+              ? `${refTag} Scene ${i + 1} (${angle}${sc.compositionFraming ? ` | ${sc.compositionFraming}` : ''}): ${sc.visualAction || ''}${visualLockBlock ? ` - ${visualLockBlock}` : ''}${overlayClause} - ${physicsTokens}.`
+              : `${refTag} Scene ${i + 1} (${angle}${sc.compositionFraming ? ` | ${sc.compositionFraming}` : ''}): ${sc.visualAction || ''}${visualLockBlock ? ` - ${visualLockBlock}` : ''}${overlayClause} - 9:16 TikTok UGC style, shot on raw smartphone camera 9:16 vertical 30fps.`;
           }
         } else {
           let cleanedExisting = flowPrompt.replace(/\[Image\s+\d+[^\]]*\]\s*/gi, '').trim();
-          if (isConsistencyLocked) {
+          if (isConsistencyLocked || isCapcutSeparate) {
             cleanedExisting = cleanedExisting.replace(/\s*-\s*On-Screen Pop-up Text Overlay:\s*["'][^"']*["']/gi, '').trim();
           }
           flowPrompt = `${refTag} ${cleanedExisting}`;
@@ -1871,7 +1884,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
             flowPrompt = `${flowPrompt} - ${visualLockBlock}`;
           }
           if (!isConsistencyLocked) {
-            if (!/on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt)) {
+            if (!isCapcutSeparate && !/on-screen pop-up text overlay|text overlay|popup text/i.test(flowPrompt)) {
               flowPrompt = `${flowPrompt} - On-Screen Pop-up Text Overlay: "${popupText}"`;
             }
             if (!/tiktok ugc/i.test(flowPrompt)) {
@@ -1885,6 +1898,12 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
             flowPrompt = `${flowPrompt}, ${physicsTokens}`;
           }
         }
+
+        flowPrompt = formatPromptForVideoGenerator(flowPrompt, resolvedGenerator, {
+          aiTextOverlayMode: resolvedOverlayMode,
+          popupText,
+          soundEffect: sc.soundEffect,
+        });
 
         const refDesc = referencedImageIndexes
           .map((n: number) => `#${n} (${getReferenceRoleLabel(normalizedSceneRoles[n - 1], true)})`)
@@ -1934,11 +1953,15 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
         })
       );
 
+      const lookupCatName =
+        params.category.toLowerCase().includes('auto') && typeof resolvedData.category === 'string' && resolvedData.category.trim()
+          ? resolvedData.category
+          : params.category;
       const matchedCat =
         UGC_CATEGORIES.find(
           (c) =>
-            c.name.toLowerCase() === params.category.toLowerCase() ||
-            c.id.toLowerCase() === params.category.toLowerCase()
+            c.name.toLowerCase() === lookupCatName.toLowerCase() ||
+            c.id.toLowerCase() === lookupCatName.toLowerCase()
         ) || activeCategory;
 
       const totalGeneratedDur = genScenes.reduce((s, x) => s + x.duration, 0);
@@ -2267,7 +2290,7 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
       productMotif: data.productMotif,
       talentOutfit: data.talentOutfit,
       roomLocation: data.roomLocation,
-      consistencyLockEnabled: false,
+      consistencyLockEnabled: true,
       productDescription: data.productDescription,
       targetAudience: data.targetAudience,
       keySellingPoints: enrichedSellingPoints,
@@ -4090,12 +4113,14 @@ export function StudioWorkspace({ onLockStudio }: { onLockStudio: () => void }) 
           onClose={() => {
             setIsAIGeneratorOpen(false);
             setAiGeneratorInitialProject(undefined);
+            setSidebarPreferCategory(false);
           }}
           currentCategoryName={activeCategory.name}
           onGenerate={handleGenerateStoryboard}
           isGenerating={isGeneratingAI}
           initialSmartInput={aiGeneratorInitialInput}
           initialProject={aiGeneratorInitialProject}
+          preferInitialCategory={sidebarPreferCategory}
         />
       )}
 

@@ -28,6 +28,7 @@ import {
   getGeminiQuotaSummary,
   hasSmallLabelRisk,
   formatPromptForVideoGenerator,
+  isHandsOnlySelection,
 } from '@/lib/gemini-ugc';
 import {
   buildClipConsistencyPromptSnippet,
@@ -169,11 +170,12 @@ ${isAdaptiveMode ? 'Karena Mode Kreatif Adaptif aktif, kamu BEBAS memilih dan me
 - Target Audiens: "${resolvedAudience}"
 - Referensi Gambar Produk (Google Flow Reference Image): "${referenceImage || `Visual kemasan dan fisik asli produk ${productName}`}"`;
 
-    const isHandsOnly =
-      (cameraAngleStyle && (cameraAngleStyle.toLowerCase().includes('hand') || cameraAngleStyle.toLowerCase().includes('tangan'))) ||
-      (persona && persona.toLowerCase().includes('tangan')) ||
-      (creativeBrief && /faceless|tanpa wajah|tanpa muka|hanya tangan|hands[- ]?only/i.test(creativeBrief)) ||
-      (preferredCameraAngles && preferredCameraAngles.some((a: string) => a.toLowerCase().includes('tangan') || a.toLowerCase().includes('hand')));
+    const isHandsOnly = isHandsOnlySelection({
+      cameraAngleStyle,
+      persona,
+      preferredCameraAngles,
+      creativeBrief,
+    });
 
     const chosenHookArchetype = pickDynamicHookArchetype(category, productName);
 
@@ -189,6 +191,13 @@ ${isAdaptiveMode ? 'Karena Mode Kreatif Adaptif aktif, kamu BEBAS memilih dan me
 - Referensi Psikologi Hook (bisa diadaptasi bebas sesuai konsep terbaik): "${chosenHookArchetype.name}" (${chosenHookArchetype.psychology}).
 - LARANGAN MUTLAK: DILARANG KERAS memulai Adegan 1 dengan kalimat klise "Stop scrolling!", "Jangan skip dulu!", "Tunggu dulu jangan di-scroll!", gesture tangan menyetop layar, atau format listicle usang "3 alasan kenapa/wajib punya...".
 - Masuklah secara organik ke momen nyata, detail sensorik, konflik spesifik audiens, atau rasa penasaran tajam yang relevan dengan "${productName}" dan tujuan "${videoGoal}".`;
+
+    const gmvConversionMandate = `
+=== STRATEGI KONVERSI GMV SHOPEE VIDEO & TIKTOK SHOP ===
+- 0-3 DETIK PERTAMA: Wajib hadirkan pattern-interrupt visual + value hook (contoh: perbandingan nyata, reaksi spontan, atau spill harga/manfaat tak terduga) agar retensi tinggi.
+- BUKTI SEBELUM KLAIM: Setiap klaim keunggulan ("awet", "ampuh", "worth it") harus didahului atau disertai bukti visual mikro (demo fisik, tekstur, atau uji fungsi langsung tanpa filter).
+- VALUE ANCHOR & KEPERCAYAAN: Bangun persepsi "untung banget dibanding harganya" atau "aman buat dibeli sekarang", bukan hard-selling teriak kosong.
+- PENUTUP CHECKOUT ALAMI: Arahkan mata/jari talent secara natural ke area keranjang di pojok kiri-bawah di adegan terakhir.`;
 
     const handsOnlyInstruction = isHandsOnly
       ? `\nATURAN MUTLAK KAMERA HANYA TANGAN SAJA (FACELESS UGC - 100% TANPA WAJAH):
@@ -254,6 +263,7 @@ ${productBrief}
 ${consistencyLockBlockText}
 ${creativeAutonomyDirective}
 ${rdHookInstruction}
+${gmvConversionMandate}
 ${tiktokUgcStyleDirective}
 ${physicalLawsAndLightingMandate}
 ${googleFlowReferenceInstruction}
@@ -717,6 +727,11 @@ Checklist Kualitas Akhir:
             : `Struktur ${parsedData.scenes.length} adegan (${totalActualDuration}s) disusun adaptif mengikuti tujuan "${videoGoal}".`,
       };
       parsedData.creativeDirection = creativeDirection;
+      parsedData.category = parsedData.category || category;
+      parsedData.persona = persona;
+      parsedData.cameraAngleStyle = cameraAngleStyle;
+      parsedData.preferredCameraAngles = preferredCameraAngles;
+      parsedData.tone = tone;
 
       parsedData.consistencyLockEnabled = enforceConsistencyLock;
       parsedData.targetVideoGenerator = resolvedTargetGenerator;
@@ -780,10 +795,11 @@ Checklist Kualitas Akhir:
       ? 'Respons Gemini AI tidak valid JSON atau terpotong.'
       : aiResult.errorReason || 'Semua model Gemini AI gagal merespons.';
 
-    (fallbackData as any).consistencyLockEnabled = enforceConsistencyLock;
-    (fallbackData as any).targetVideoGenerator = resolvedTargetGenerator;
-    (fallbackData as any).aiTextOverlayMode = resolvedOverlayMode;
-
+    (fallbackData as any).category = category;
+    (fallbackData as any).persona = persona;
+    (fallbackData as any).cameraAngleStyle = cameraAngleStyle;
+    (fallbackData as any).preferredCameraAngles = preferredCameraAngles;
+    (fallbackData as any).tone = tone;
     (fallbackData as any).consistencyLockEnabled = enforceConsistencyLock;
     (fallbackData as any).targetVideoGenerator = resolvedTargetGenerator;
     (fallbackData as any).aiTextOverlayMode = resolvedOverlayMode;

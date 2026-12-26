@@ -24,6 +24,12 @@ import {
   MessageCircle,
   Sun,
   Gem,
+  Flame,
+  Scale,
+  Tag,
+  ShieldCheck,
+  Star,
+  ListChecks,
 } from 'lucide-react';
 import { UGC_CATEGORIES } from '../data/categories';
 import { UGCTemplateCategory, StoryboardProject } from '../types';
@@ -83,6 +89,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
         return Sun;
       case 'Gem':
         return Gem;
+      case 'Flame':
+        return Flame;
+      case 'Scale':
+        return Scale;
+      case 'Tag':
+        return Tag;
+      case 'ShieldCheck':
+        return ShieldCheck;
+      case 'Star':
+        return Star;
+      case 'ListChecks':
+        return ListChecks;
       default:
         return HaulBag;
     }

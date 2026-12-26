@@ -5,6 +5,7 @@ import {
   generateWithFallbackDetailed,
   parseSafeJson,
   heuristicAutoDetect,
+  isHandsOnlySelection,
 } from '@/lib/gemini-ugc';
 import {
   extractProductFromLink,
@@ -16,8 +17,20 @@ import {
 import {
   UGC_CATEGORIES,
   CAMERA_ANGLE_STYLES,
+  CAMERA_ANGLE_PRESETS,
   VOICE_TONE_OPTIONS,
+  EXTENDED_PERSONAS,
 } from '@/data/categories';
+
+function matchCanonicalOption(value: unknown, candidates: string[]): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  const lower = trimmed.toLowerCase();
+  const exact = candidates.find((c) => c.toLowerCase() === lower);
+  if (exact) return exact;
+  return candidates.find((c) => lower.includes(c.toLowerCase()) || c.toLowerCase().includes(lower));
+}
 
 async function handleAutoDetectRequest(body: any) {
   let { url = '', notes = '', input = '', referenceImages = [], referenceRoles = [] } = body || {};
@@ -100,6 +113,9 @@ ${shareIntel.sharePrice ? `- Harga Produk: Rp ${shareIntel.sharePrice}` : ''}`;
   );
 
   const categoriesListText = UGC_CATEGORIES.map((c) => `- "${c.name}"`).join('\n');
+  const personasListText = EXTENDED_PERSONAS.map(
+    (p, idx) => `${idx + 1}. "${p.name}" (${p.description})`
+  ).join('\n');
   const cameraStylesListText = CAMERA_ANGLE_STYLES.map(
     (s, idx) => `${idx + 1}. "${s.name}" (${s.description})`
   ).join('\n');
@@ -126,31 +142,8 @@ ATURAN UTAMA:
 Daftar ${UGC_CATEGORIES.length} Kategori UGC yang WAJIB dipilih salah satu yang paling cocok:
 ${categoriesListText}
 
-Daftar 24 Persona Talent Kreator yang WAJIB dipilih 1 yang paling otentik:
-1. "Wanita Muda / Gen Z" (Mahasiswi/remaja aktif, bahasa gaul santai, vibes FYP)
-2. "Hijaber Trendy / Muslimah Modern" (Anggun, sopan, modis, islami modern halal)
-3. "Ibu Muda / Mama Hemat Cerdas" (Fokus kepraktisan keluarga, hemat budget, ramah solutif)
-4. "Wanita Karir / Corporate Office" (Profesional, waktu padat, butuh serba cepat & efisien)
-5. "Beauty & Skincare Junkie" (Obsesif tekstur, kandungan aktif, hasil kulit glowing)
-6. "Ibu Hamil & Menyusui (Busui)" (Relatable bagi bumil/busui, keamanan bahan & kenyamanan)
-7. "Fashion Stylist / OOTD Enthusiast" (Pencinta mix and match outfit, trendi kekinian)
-8. "Gadis Desa / Hidup Asri & Alami" (Sederhana, hangat, natural, suasana tenang dan asri)
-9. "Pria Dewasa / Bapak Relatable" (Santai, humor bapak-bapak, fokus fungsi nyata & tahan lama)
-10. "Pria Muda / Gen Z Bro" (Nongkrong, streetwear, santai blak-blakan)
-11. "Pria Grooming & Maskulin" (Peduli penampilan, rapi, wangi, maskulin modern)
-12. "Cowok Gym & Fitness Bro" (Disiplin olahraga, nutrisi otot, badan bugar)
-13. "Otomotif & Bikers / Car Enthusiast" (Penggemar motor/mobil, detail part & perawatan kendaraan)
-14. "Dokter / Tenaga Medis / Ahli Edukasi" (Penjelasan ilmiah terpercaya, berbasis fakta tanpa overclaim)
-15. "Mahasiswa Hemat / Anak Kosan" (Solusi murah meriah, serbaguna, ramah kantong akhir bulan)
-16. "Tech & Gadget Enthusiast" (Spesifikasi tajam, performa perangkat, build quality)
-17. "Gamer & Streamer" (Sensasi seru gaming, no-delay, setup RGB)
-18. "UMKM / Owner Brand & Pejuang Usaha" (Inspiratif, cerita di balik layar, ulet pantang menyerah)
-19. "Foodie & Kuliner / Home Chef" (Pecinta rasa gurih pedas, ASMR mengunyah, resep praktis)
-20. "Traveler / Backpacker & Petualang" (Ringkas, tahan banting, perlengkapan outdoor & liburan)
-21. "Pet Parent / Pecinta Hewan" (Penyayang anabul kucing/anjing, kenyamanan peliharaan)
-22. "Minimalis & Eco-Friendly Lifestyle" (Zero waste, ramah lingkungan, hidup simpel tertata)
-23. "Kreator Faceless / Hanya Tangan (Tanpa Muka)" (100% tanpa wajah, fokus interaksi tangan dan produk)
-24. "Semua (Netral Universal)" (Gaya umum netral fleksibel)
+Daftar ${EXTENDED_PERSONAS.length} Persona Talent Kreator yang WAJIB dipilih 1 yang paling otentik:
+${personasListText}
 
 Daftar ${CAMERA_ANGLE_STYLES.length} Gaya Sinematik Kamera Storyboard (Camera Angle Style) yang WAJIB dipilih 1 yang paling pas:
 ${cameraStylesListText}
@@ -174,10 +167,10 @@ Tugas Anda:
 13. extractedPainPoints: Array 2-4 poin keluhan / masalah audiens yang diselesaikan produk ini.
 14. tone: Pilih 1 nama Voice Tone PERSIS dari daftar di atas.
 15. targetPlatform: Platform cocok ("TikTok Shop", "Tokopedia", "Shopee Video", "Instagram Reels", "YouTube Shorts").
-16. targetDuration: Rekomendasi durasi integer (15, 30, 45, atau 60).
+16. targetDuration: Rekomendasi durasi integer (15, 20, 25, 30, 45, atau 60).
 17. detectedTags: Array 3-5 kata kunci relevan.
 18. detectionSummary: Ringkasan 1 kalimat hasil ekstraksi.
-19. persona: Pilih 1 persona paling ideal dari 24 daftar di atas.
+19. persona: Pilih 1 persona paling ideal dari ${EXTENDED_PERSONAS.length} daftar di atas.
 20. personaExplanation: 1 kalimat alasan pemilihan persona.
 21. cameraAngleStyle: Pilih 1 nama Gaya Kamera PERSIS dari daftar di atas.
 22. cameraStyleExplanation: 1 kalimat alasan gaya sudut kamera.
@@ -294,6 +287,34 @@ Tugas Anda:
     }
     if (linkData?.platform) {
       parsed.platform = linkData.platform;
+    }
+
+    const canonicalCat = matchCanonicalOption(parsed.category, UGC_CATEGORIES.map((c) => c.name));
+    if (canonicalCat) parsed.category = canonicalCat;
+    const canonicalPersona = matchCanonicalOption(parsed.persona, EXTENDED_PERSONAS.map((p) => p.name));
+    if (canonicalPersona) parsed.persona = canonicalPersona;
+    const canonicalCamStyle = matchCanonicalOption(parsed.cameraAngleStyle, CAMERA_ANGLE_STYLES.map((s) => s.name));
+    if (canonicalCamStyle) parsed.cameraAngleStyle = canonicalCamStyle;
+    const canonicalTone = matchCanonicalOption(parsed.tone, VOICE_TONE_OPTIONS.map((t) => t.name));
+    if (canonicalTone) parsed.tone = canonicalTone;
+    if (Array.isArray(parsed.preferredCameraAngles)) {
+      const normalizedAngles = parsed.preferredCameraAngles
+        .map((a: unknown) => matchCanonicalOption(a, CAMERA_ANGLE_PRESETS) || (typeof a === 'string' ? a.trim() : ''))
+        .filter(Boolean);
+      parsed.preferredCameraAngles = Array.from(new Set(normalizedAngles));
+    }
+
+    if (isHandsOnlySelection({ creativeBrief: `${notes} ${rawInputCombined}` })) {
+      parsed.persona = 'Kreator Faceless / Hanya Tangan (Tanpa Muka)';
+      parsed.cameraAngleStyle = 'Hands-Only / Hanya Tangan (Faceless UGC)';
+      parsed.preferredCameraAngles = [
+        'Hands-Only / Tangan Saja (Faceless / Tanpa Wajah)',
+        'POV Hands-Only (Hanya Tangan & Produk)',
+        'Top-Down Hands-Only (Tangan di Atas Meja)',
+        'Hand Swatch & Application (Tangan Mengoles Produk)',
+        'Unboxing Hands-Only (Buka Paket Tangan Saja)',
+        'Extreme Close-up / Macro (Tekstur & Detail)',
+      ];
     }
 
     return NextResponse.json({

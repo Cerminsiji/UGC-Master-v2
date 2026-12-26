@@ -57,6 +57,29 @@ export function getReferenceRoleLabel(role?: ReferenceRole, short = false): stri
   return short ? found.shortLabel : found.label;
 }
 
+const HANDS_ONLY_STRICT_REGEX =
+  /hands?[-_\s]*only|hand[-_\s]*only|hanya\s+tangan|tangan\s+saja|tanpa\s+(wajah|muka)|faceless/i;
+
+export function isHandsOnlyAngle(angle?: string): boolean {
+  if (!angle) return false;
+  return HANDS_ONLY_STRICT_REGEX.test(angle);
+}
+
+export function isHandsOnlySelection(input: {
+  cameraAngleStyle?: string;
+  persona?: string;
+  preferredCameraAngles?: string[];
+  creativeBrief?: string;
+}): boolean {
+  if (input.cameraAngleStyle && HANDS_ONLY_STRICT_REGEX.test(input.cameraAngleStyle)) return true;
+  if (input.persona && HANDS_ONLY_STRICT_REGEX.test(input.persona)) return true;
+  if (input.creativeBrief && HANDS_ONLY_STRICT_REGEX.test(input.creativeBrief)) return true;
+  if (Array.isArray(input.preferredCameraAngles) && input.preferredCameraAngles.some((a) => HANDS_ONLY_STRICT_REGEX.test(a))) {
+    return true;
+  }
+  return false;
+}
+
 export function selectSceneReferenceIndexes(
   cameraAngle: string,
   roles: ReferenceRole[] = [],
@@ -81,10 +104,7 @@ export function selectSceneReferenceIndexes(
     angleLower.includes('pour') ||
     angleLower.includes('flat lay') ||
     angleLower.includes('top-down');
-  const isHandsOnlyShot =
-    angleLower.includes('hands-only') ||
-    angleLower.includes('tangan') ||
-    angleLower.includes('faceless');
+  const isHandsOnlyShot = isHandsOnlyAngle(cameraAngle);
   const isTalentShot =
     !isHandsOnlyShot &&
     (angleLower.includes('selfie') ||
@@ -1236,6 +1256,26 @@ export function resolveAdaptiveCreativeMetrics(params: {
   const toneLower = (params.tone || '').toLowerCase();
   const combined = `${catLower} ${goalLower} ${briefLower} ${(params.keySellingPoints || '').toLowerCase()}`;
 
+  const isQuickGmvFormat =
+    catLower.includes('keranjang') ||
+    catLower.includes('harga coret') ||
+    catLower.includes('payday') ||
+    catLower.includes('bundle') ||
+    catLower.includes('flash') ||
+    catLower.includes('cek_keranjang') ||
+    catLower.includes('shopee_racun');
+  const isProofBattleFormat =
+    catLower.includes('battle') ||
+    catLower.includes('worth it') ||
+    catLower.includes('stress test') ||
+    catLower.includes('ketahanan') ||
+    catLower.includes('anti-gimmick') ||
+    catLower.includes('anti gimmick') ||
+    catLower.includes('brutal honest') ||
+    catLower.includes('jujur') ||
+    catLower.includes('sebelum checkout') ||
+    catLower.includes('buyer guide');
+
   let duration = Number(params.targetDuration) || 0;
   if (duration <= 0) {
     if (
@@ -1246,6 +1286,10 @@ export function resolveAdaptiveCreativeMetrics(params: {
       catLower.includes('asmr')
     ) {
       duration = 18;
+    } else if (isQuickGmvFormat) {
+      duration = 22;
+    } else if (isProofBattleFormat) {
+      duration = 28;
     } else if (
       goalLower.includes('edukasi') ||
       catLower.includes('tutorial') ||
@@ -1273,14 +1317,22 @@ export function resolveAdaptiveCreativeMetrics(params: {
   let sceneCount = Number(params.requestedSceneCount) || 0;
   if (sceneCount < 2 || sceneCount > 9) {
     if (duration <= 15) sceneCount = 4;
-    else if (duration <= 22) sceneCount = 5;
-    else if (duration <= 34) sceneCount = 6;
+    else if (duration <= 22) sceneCount = isQuickGmvFormat ? 4 : 5;
+    else if (duration <= 34) sceneCount = isProofBattleFormat ? 5 : 6;
     else if (duration <= 48) sceneCount = 7;
     else sceneCount = 8;
   }
 
   const visualConcept = goalLower.includes('asmr') || catLower.includes('asmr')
     ? 'Eksplorasi Tekstur Sensorik & Foley Natural (First-Frame Tactile Hook)'
+    : isQuickGmvFormat
+    ? 'Pattern-Interrupt Harga Coret & Value Anchor → Micro-Proof Cepat → Checkout Rush CTA'
+    : catLower.includes('stress test') || catLower.includes('ketahanan')
+    ? 'Raw Uncut Stress Test: Uji Ekstrem Tanpa Filter → Bukti Fisik Real-Time → Keputusan Checkout'
+    : catLower.includes('battle') || catLower.includes('worth it') || catLower.includes('anti-gimmick') || catLower.includes('brutal honest')
+    ? 'Comparison & Brutal Honest Verdict: Klaim vs Realita → Pro-Kontra Jujur → Smart Buyer CTA'
+    : catLower.includes('sebelum checkout') || catLower.includes('buyer guide')
+    ? 'Buyer Checklist Terstruktur: Kesalahan Umum → Detail Wajib Cek → Rekomendasi Aman Checkout'
     : goalLower.includes('edukasi') || catLower.includes('tutorial')
     ? 'Demonstrasi Terstruktur & Pembuktian Fakta Produk Secara Transparan'
     : goalLower.includes('storytelling') || goalLower.includes('soft')
@@ -1289,19 +1341,22 @@ export function resolveAdaptiveCreativeMetrics(params: {
     ? 'Problem-Proof-Payoff Cepat Berbasis Urgensi Nilai & Trust'
     : 'Visual Hybrid Review Organik: Hook Penghenti Scroll Alami → Bukti Pakai → CTA Halus';
 
-  const storytellingArc =
-    sceneCount <= 4
+  const storytellingArc = isQuickGmvFormat
+    ? 'Hook Harga Coret / Spill Cepat → Bukti Fisik Instan → Bonus/Alasan Worth It → CTA Keranjang Bawah'
+    : isProofBattleFormat
+    ? 'Hook Skeptis / Tantangan Nyata → Uji & Bukti Visual Tanpa Filter → Pro/Kontra Singkat → Verdict & CTA'
+    : sceneCount <= 4
       ? 'Hook Intrigue → Micro-Proof Fisik → Manfaat Inti → CTA Platform'
       : sceneCount <= 6
       ? 'Situasi/Pain Spesifik → Reveal Produk & Detail Fisik → Demo Nyata → Hasil/Validasi → CTA'
       : 'Hook Empatik → Eskalasi Masalah → Unboxing/Inspeksi Detail → Demo Pemakaian → Bukti Hasil → Trust & Value → CTA';
 
   const pacingStrategy =
-    duration <= 20
-      ? `Ritme fast-cut ${sceneCount} adegan padat (~${Math.max(2, Math.round(duration / sceneCount))}s/adegan) untuk retensi maksimal di 3 detik pertama.`
+    duration <= 22
+      ? `Ritme fast-cut ${sceneCount} adegan padat (~${Math.max(2, Math.round(duration / sceneCount))}s/adegan) untuk retensi 3 detik pertama & dorongan klik keranjang cepat.`
       : `Ritme dinamis bertahap (${sceneCount} adegan dalam ${duration}s): pembukaan cepat 2-3s, pendalaman bukti 4-6s, penutup persuasif 3s.`;
 
-  const visualStyle = combined.includes('tangan') || combined.includes('faceless')
+  const visualStyle = isHandsOnlySelection({ creativeBrief: combined })
     ? 'Faceless Hands-Only 9:16 TikTok UGC Style (cahaya jendela searah, meja rapi lived-in)'
     : '9:16 TikTok UGC Style (Raw Authentic Smartphone, pencahayaan indoor tunggal natural, fast-cut dinamis 30fps)';
 
@@ -1346,11 +1401,12 @@ export function generateRichFallback(
     'AMANKAN STOK DI KERANJANG! 🏷️🛒',
   ]);
 
-  const isHandsOnly =
-    cameraAngleStyle.toLowerCase().includes('hand') ||
-    cameraAngleStyle.toLowerCase().includes('tangan') ||
-    cameraAngleStyle.toLowerCase().includes('faceless') ||
-    (preferredCameraAngles && preferredCameraAngles.some((a) => a.toLowerCase().includes('tangan') || a.toLowerCase().includes('faceless')));
+  const isHandsOnly = isHandsOnlySelection({
+    cameraAngleStyle,
+    persona: adaptiveOptions.persona,
+    preferredCameraAngles,
+    creativeBrief: adaptiveOptions.creativeBrief,
+  });
 
   const toneLower = (tone || '').toLowerCase();
   const isAsmrTone = toneLower.includes('asmr') || toneLower.includes('bisik');
@@ -1691,8 +1747,20 @@ export function generateRichFallback(
   const styleLower = cameraAngleStyle.toLowerCase();
   const availableAngles = preferredCameraAngles && preferredCameraAngles.length > 0
     ? preferredCameraAngles
-    : styleLower.includes('hand') || styleLower.includes('tangan') || styleLower.includes('faceless')
+    : isHandsOnlyAngle(cameraAngleStyle)
     ? ['Hands-Only / Tangan Saja (Faceless / Tanpa Wajah)', 'POV Hands-Only (Hanya Tangan & Produk)', 'Top-Down Hands-Only (Tangan di Atas Meja)', 'Hand Swatch & Application (Tangan Mengoles Produk)', 'Unboxing Hands-Only (Buka Paket Tangan Saja)', 'Extreme Close-up / Macro (Tekstur & Detail)']
+    : styleLower.includes('checkout rush') || styleLower.includes('voucher pop') || styleLower.includes('affiliate_checkout')
+    ? ['Handheld Checkout Point (Arah Keranjang Kiri-Bawah)', 'Snap-Zoom Product Punch (Zoom Cepat Beat Drop)', 'Extreme Close-up / Macro (Tekstur & Detail)', 'Front Camera / Selfie Mode (Curhat Langsung)']
+    : styleLower.includes('brutal honest') || styleLower.includes('fixed tripod')
+    ? ['Fixed Tripod Raw Test (Tanpa Filter & Cut)', 'Extreme Close-up / Macro (Tekstur & Detail)', 'Eye-Level (Natural Eye)', 'Side Profile 45° (Angle Samping)']
+    : styleLower.includes('before-after') || styleLower.includes('wipe') || styleLower.includes('snap before')
+    ? ['Before-After Wipe Cut (Geser Transisi Hasil)', 'Close-up (Face / Ekspresi)', 'Extreme Close-up / Macro (Tekstur & Detail)', 'Handheld Checkout Point (Arah Keranjang Kiri-Bawah)']
+    : styleLower.includes('quick-haul') || styleLower.includes('try-on cut') || styleLower.includes('payday_haul')
+    ? ['Quick Try-On Jump-Cut (Ganti Varian Cepat)', 'Mirror Reflection Shot (Kaca GRWM)', 'Flat Lay / Top-down (Meja Estetik)', 'Handheld Checkout Point (Arah Keranjang Kiri-Bawah)']
+    : styleLower.includes('shelf pov') || styleLower.includes('harta karun') || styleLower.includes('phone_back_pov')
+    ? ['Shelf Pickup POV (Ambil dari Rak/Meja)', 'POV / Handheld (First-Person)', 'Extreme Close-up / Macro (Tekstur & Detail)', 'Handheld Checkout Point (Arah Keranjang Kiri-Bawah)']
+    : styleLower.includes('dual-camera') || styleLower.includes('stress test') || styleLower.includes('side_by_side')
+    ? ['Dual-Box Price & Quality Split', 'Fixed Tripod Raw Test (Tanpa Filter & Cut)', 'Extreme Close-up / Macro (Tekstur & Detail)', 'Handheld Checkout Point (Arah Keranjang Kiri-Bawah)']
     : styleLower.includes('macro') && styleLower.includes('tech')
     ? ['Overhead Desk Tour Pan (Meja Rapi)', 'Macro Pour / Spray Slow-Motion (Cairan & Mist)', '360° Product Orbit / Spin (Putaran Produk)', 'Extreme Close-up / Macro (Tekstur & Detail)']
     : styleLower.includes('macro')
@@ -1769,6 +1837,24 @@ export function generateRichFallback(
 
   const getFramingForAngle = (angleName: string, idx: number, total: number): string => {
     const a = angleName.toLowerCase();
+    if (a.includes('checkout') || a.includes('keranjang')) {
+      return 'Conversion-Safe Checkout Framing 9:16 — produk jelas di tengah-kanan, jari/pandangan mengarah ke ruang kiri-bawah keranjang';
+    }
+    if (a.includes('wipe') || a.includes('before-after')) {
+      return 'Split/Wipe Transition Framing 9:16 — sumbu kamera terkunci stabil agar perbandingan sebelum-sesudah terbaca tajam dalam 1 detik';
+    }
+    if (a.includes('tripod') || a.includes('raw test')) {
+      return 'Locked Raw Tripod Framing 9:16 — posisi stabil tanpa cut manipulatif, membangun kepercayaan uji nyata tanpa filter';
+    }
+    if (a.includes('shelf') || a.includes('rak')) {
+      return 'Authentic Store/Shelf POV 9:16 — produk masuk fokus dari rak/meja secara natural seperti penemuan spontan';
+    }
+    if (a.includes('dual-box') || a.includes('split')) {
+      return 'Side-by-Side Comparison Framing 9:16 — kedua sisi sejajar jelas dengan safe space atas untuk label harga & kualitas';
+    }
+    if (a.includes('try-on') || a.includes('varian')) {
+      return 'Centered Full/Half-Body Jump-Cut Framing 9:16 — anchor bahu & tinggi kamera konstan agar pergantian varian mulus';
+    }
     if (a.includes('macro') || a.includes('extreme') || a.includes('detail')) {
       return 'Centered Macro Framing 9:16 — objek memenuhi 65% tengah layar, latar blur tipis, ruang aman overlay di 20% atas';
     }
@@ -2045,16 +2131,9 @@ export function heuristicAutoDetect(rawInputCombined: string, inputUrl = '', _in
   ];
 
   const n = (detectedName + ' ' + combined).toLowerCase();
+  const explicitFaceless = HANDS_ONLY_STRICT_REGEX.test(n);
 
-  if (
-    n.includes('tangan') ||
-    n.includes('faceless') ||
-    n.includes('tanpa wajah') ||
-    n.includes('tanpa muka') ||
-    n.includes('hands-only') ||
-    n.includes('hands only') ||
-    n.includes('hand-only')
-  ) {
+  if (explicitFaceless) {
     detectedPersona = 'Kreator Faceless / Hanya Tangan (Tanpa Muka)';
     detectedCameraStyle = 'Hands-Only / Hanya Tangan (Faceless UGC)';
     personaExplanation = 'Persona Kreator Faceless / Hanya Tangan dipilih untuk video aesthetic tanpa muka, fokus penuh pada aksi interaksi produk.';
@@ -2273,7 +2352,7 @@ export function heuristicAutoDetect(rawInputCombined: string, inputUrl = '', _in
     detectedCat = 'Review';
     detectedPersona = 'Gamer & Streamer';
     detectedCameraStyle = 'Dutch Angle & Shock Dramatis (Hook Heboh)';
-    preferredCameraAngles = ['Over the Shoulder (OTS)', 'Dutch Angle (Miring Dramatis)', 'Extreme Close-up / Macro (Tekstur & Detail)', 'Front Camera / Selfie Mode (Curhat Langsung)'];
+    preferredCameraAngles = ['Over the Shoulder (OTS)', 'Dutch Angle (Tilted / Shock Dramatis)', 'Extreme Close-up / Macro (Tekstur & Detail)', 'Front Camera / Selfie Mode (Curhat Langsung)'];
     detectedUSP = 'Respon super cepat zero latency, RGB estetik futuristik, grip ergonomis anti pegal untuk mabar push rank.';
     detectedDesc = `${detectedName} mendongkrak performa bermain game dengan presisi tinggi dan sensasi imersif yang memukau.`;
     detectedAudience = 'Gamers mobile/PC, streamer, dan pecinta game usia 15-30 tahun.';
@@ -2307,7 +2386,55 @@ export function heuristicAutoDetect(rawInputCombined: string, inputUrl = '', _in
     detectedTags.push('PecintaKucing', 'AnabulGemas');
   }
 
-  if (combined.includes('unboxing') || combined.includes('buka paket')) {
+  if (combined.includes('cek keranjang') || combined.includes('harga coret') || combined.includes('flash sale')) {
+    detectedCat = 'Cek Keranjang / Spill Harga Coret';
+    detectedTone = 'Spill Racun Enerjik & Hype (Fast-Cut FYP)';
+    if (!explicitFaceless) {
+      detectedPersona = 'Host Live Commerce Enerjik (Flash Sale Closer)';
+      detectedCameraStyle = 'Checkout Rush & Voucher Pop Framing (GMV Boost)';
+      preferredCameraAngles = ['Handheld Checkout Point (Arah Keranjang Kiri-Bawah)', 'Snap-Zoom Product Punch (Zoom Cepat Beat Drop)', 'Extreme Close-up / Macro (Tekstur & Detail)', 'Front Camera / Selfie Mode (Curhat Langsung)'];
+    }
+  } else if (combined.includes('battle') || combined.includes('versus') || combined.includes(' vs ') || combined.includes('worth it')) {
+    detectedCat = 'Battle Harga vs Kualitas (Worth It Check)';
+    detectedTone = 'Smart Buyer & Hitung-Hitungan Hemat';
+    if (!explicitFaceless) {
+      detectedPersona = 'Expert Perbandingan & Edukasi Bahan (Trust Closer)';
+      detectedCameraStyle = 'Dual-Camera Macro Stress Test (Uji Nyata)';
+      preferredCameraAngles = ['Dual-Box Price & Quality Split', 'Fixed Tripod Raw Test (Tanpa Filter & Cut)', 'Extreme Close-up / Macro (Tekstur & Detail)', 'Handheld Checkout Point (Arah Keranjang Kiri-Bawah)'];
+    }
+  } else if (combined.includes('payday') || combined.includes('tanggal kembar') || combined.includes('bundle') || combined.includes('bundling')) {
+    detectedCat = 'Racun Bundle & Checkout Payday';
+    detectedTone = 'Spill Racun Enerjik & Hype (Fast-Cut FYP)';
+    if (!explicitFaceless) {
+      detectedPersona = 'Pemburu Promo & Tanggal Kembar (Smart Buyer)';
+      detectedCameraStyle = 'Quick-Haul Unboxing & Try-On Cut (Racun Massal)';
+      preferredCameraAngles = ['Quick Try-On Jump-Cut (Ganti Varian Cepat)', 'Flat Lay / Top-down (Meja Estetik)', 'Handheld Checkout Point (Arah Keranjang Kiri-Bawah)', 'Shelf Pickup POV (Ambil dari Rak/Meja)'];
+    }
+  } else if (combined.includes('stress test') || combined.includes('uji ketahanan') || combined.includes('tahan air') || combined.includes('anti air') || combined.includes('banting')) {
+    detectedCat = 'Uji Ketahanan & Stress Test Real';
+    detectedTone = 'Skeptis Jadi Yakin (Review Jujur Tanpa Endorse)';
+    if (!explicitFaceless) {
+      detectedPersona = 'Reviewer Jujur Anti-Endorse (Brutal Honest)';
+      detectedCameraStyle = 'Dual-Camera Macro Stress Test (Uji Nyata)';
+      preferredCameraAngles = ['Fixed Tripod Raw Test (Tanpa Filter & Cut)', 'Dual-Box Price & Quality Split', 'Extreme Close-up / Macro (Tekstur & Detail)', 'Handheld Checkout Point (Arah Keranjang Kiri-Bawah)'];
+    }
+  } else if (combined.includes('anti gimmick') || combined.includes('anti-gimmick') || combined.includes('brutal honest') || combined.includes('review jujur') || combined.includes('kekurangan')) {
+    detectedCat = 'Anti-Gimmick / Brutal Honest Rating';
+    detectedTone = 'Skeptis Jadi Yakin (Review Jujur Tanpa Endorse)';
+    if (!explicitFaceless) {
+      detectedPersona = 'Reviewer Jujur Anti-Endorse (Brutal Honest)';
+      detectedCameraStyle = 'Fixed Tripod Honest Test (Raw Tanpa Filter)';
+      preferredCameraAngles = ['Fixed Tripod Raw Test (Tanpa Filter & Cut)', 'Extreme Close-up / Macro (Tekstur & Detail)', 'Eye-Level (Natural Eye)', 'Handheld Checkout Point (Arah Keranjang Kiri-Bawah)'];
+    }
+  } else if (combined.includes('sebelum checkout') || combined.includes('buyer guide') || combined.includes('wajib tahu')) {
+    detectedCat = 'Wajib Tahu Sebelum Checkout (Buyer Guide)';
+    detectedTone = 'Smart Buyer & Hitung-Hitungan Hemat';
+    if (!explicitFaceless) {
+      detectedPersona = 'Expert Perbandingan & Edukasi Bahan (Trust Closer)';
+      detectedCameraStyle = 'Fixed Tripod Honest Test (Raw Tanpa Filter)';
+      preferredCameraAngles = ['Fixed Tripod Raw Test (Tanpa Filter & Cut)', 'Shelf Pickup POV (Ambil dari Rak/Meja)', 'Extreme Close-up / Macro (Tekstur & Detail)', 'Handheld Checkout Point (Arah Keranjang Kiri-Bawah)'];
+    }
+  } else if (combined.includes('unboxing') || combined.includes('buka paket')) {
     detectedCat = 'Unboxing';
   } else if (combined.includes('before after') || combined.includes('sebelum sesudah')) {
     detectedCat = 'Before & After';
@@ -2329,6 +2456,25 @@ export function heuristicAutoDetect(rawInputCombined: string, inputUrl = '', _in
   } else if (combined.includes('dupe') || combined.includes('murah rasa mewah')) {
     detectedCat = 'Dupe Hunter (Hemat Rasa Mewah)';
     detectedTone = 'Smart Buyer & Hitung-Hitungan Hemat';
+  } else if (combined.includes('racun shopee') && detectedPlatform === 'Shopee Video' && !explicitFaceless) {
+    detectedPersona = 'Affiliator Racun Shopee Video (Ratu Voucher)';
+    detectedCameraStyle = 'Checkout Rush & Voucher Pop Framing (GMV Boost)';
+  }
+
+  // Enforce explicit faceless/hands-only selection even after product keyword rules updated USP/category
+  if (explicitFaceless) {
+    detectedPersona = 'Kreator Faceless / Hanya Tangan (Tanpa Muka)';
+    detectedCameraStyle = 'Hands-Only / Hanya Tangan (Faceless UGC)';
+    personaExplanation = 'Persona Kreator Faceless / Hanya Tangan dipertahankan karena instruksi pengguna meminta video tanpa wajah.';
+    cameraStyleExplanation = 'Gaya Hands-Only dipertahankan 100% menyorot gerakan tangan & produk tanpa menampilkan wajah talent.';
+    preferredCameraAngles = [
+      'Hands-Only / Tangan Saja (Faceless / Tanpa Wajah)',
+      'POV Hands-Only (Hanya Tangan & Produk)',
+      'Top-Down Hands-Only (Tangan di Atas Meja)',
+      'Hand Swatch & Application (Tangan Mengoles Produk)',
+      'Unboxing Hands-Only (Buka Paket Tangan Saja)',
+      'Extreme Close-up / Macro (Tekstur & Detail)',
+    ];
   }
 
   if (detectedCat === 'ASMR / Satisfying') {

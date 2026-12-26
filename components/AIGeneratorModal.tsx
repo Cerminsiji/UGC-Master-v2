@@ -39,6 +39,8 @@ import {
   CAMERA_ANGLE_PRESETS,
   EXTENDED_PERSONAS,
   VOICE_TONE_OPTIONS,
+  GMV_VIRAL_COMBO_PRESETS,
+  GmvViralComboPreset,
   CameraAngleStyleOption,
   ExtendedPersonaOption
 } from '../data/categories';
@@ -64,6 +66,8 @@ import {
   classifyVisionFallbackReason,
   VisionFallbackNotice,
   hasSmallLabelRisk,
+  isHandsOnlyAngle,
+  isHandsOnlySelection,
 } from '../lib/ugc-client-helpers';
 import { loadTalentKits, saveTalentKit, deleteTalentKit } from '../utils/talentKitStorage';
 import { VideoSettingsPanel } from './ai-generator/VideoSettingsPanel';
@@ -100,6 +104,7 @@ interface AIGeneratorModalProps {
   isGenerating: boolean;
   initialSmartInput?: string;
   initialProject?: AIGeneratorInitialProject;
+  preferInitialCategory?: boolean;
 }
 
 export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
@@ -110,6 +115,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
   isGenerating,
   initialSmartInput,
   initialProject,
+  preferInitialCategory = false,
 }) => {
   const initialRefs =
     initialProject?.referenceImages && initialProject.referenceImages.length > 0
@@ -138,10 +144,10 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
   const [detectedPrice, setDetectedPrice] = useState<string | null>(null);
   const [detectedPlatformName, setDetectedPlatformName] = useState<string | null>(null);
   
-  // Expanded Persona states (24 options)
+  // Expanded Persona states
   const [persona, setPersona] = useState<UGCPersona>('Wanita Muda / Gen Z');
   const [detectedPersonaExplanation, setDetectedPersonaExplanation] = useState<string | null>(null);
-  const [personaFilter, setPersonaFilter] = useState<'Semua' | 'Wanita' | 'Pria' | 'Niche & Profesi'>('Semua');
+  const [personaFilter, setPersonaFilter] = useState<'Semua' | 'Affiliate & Live' | 'Wanita' | 'Pria' | 'Niche & Profesi'>('Semua');
   const [personaSearch, setPersonaSearch] = useState('');
   const [isCustomPersonaOpen, setIsCustomPersonaOpen] = useState(false);
   const [customPersonaText, setCustomPersonaText] = useState('');
@@ -161,7 +167,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
   const [tone, setTone] = useState('Santai, Mengalir & Natural (Teman Curhat)');
   const [videoGoal, setVideoGoal] = useState<string>('Auto (AI Tentukan)');
   const [creativeBrief, setCreativeBrief] = useState<string>('');
-  const [autoCreativeMode, setAutoCreativeMode] = useState<boolean>(true);
+  const [autoCreativeMode, setAutoCreativeMode] = useState<boolean>(!preferInitialCategory);
   const [targetDuration, setTargetDuration] = useState<number>(0); // 0 = Auto (AI Tentukan)
   const [targetSceneCount, setTargetSceneCount] = useState<number>(0); // 0 = Auto, or 3-9
   const [targetPlatform, setTargetPlatform] = useState('TikTok Shop');
@@ -181,7 +187,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
   const [prevCategoryName, setPrevCategoryName] = useState(currentCategoryName);
   if (prevCategoryName !== currentCategoryName) {
     setPrevCategoryName(currentCategoryName);
-    if (currentCategoryName && !autoCreativeMode) {
+    if (currentCategoryName && (!autoCreativeMode || preferInitialCategory)) {
       setCategory(currentCategoryName);
     }
   }
@@ -253,6 +259,13 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
       if (draft.aiTextOverlayMode === 'render_in_ai' || draft.aiTextOverlayMode === 'capcut_separate') {
         setAiTextOverlayMode(draft.aiTextOverlayMode);
       }
+      if (!preferInitialCategory && typeof draft.category === 'string' && draft.category) setCategory(draft.category);
+      if (typeof draft.persona === 'string' && draft.persona) setPersona(draft.persona as UGCPersona);
+      if (typeof draft.tone === 'string' && draft.tone) setTone(draft.tone);
+      if (typeof draft.cameraAngleStyle === 'string' && draft.cameraAngleStyle) setCameraAngleStyle(draft.cameraAngleStyle);
+      if (Array.isArray(draft.preferredCameraAngles) && draft.preferredCameraAngles.length > 0) {
+        setPreferredCameraAngles(draft.preferredCameraAngles.filter((a: unknown) => typeof a === 'string'));
+      }
       if (typeof draft.exactLabelText === 'string' && draft.exactLabelText) setDetectedExactLabel(draft.exactLabelText);
       if (typeof draft.packagingColors === 'string' && draft.packagingColors) setDetectedPackagingColors(draft.packagingColors);
       if (typeof draft.productShapeMaterial === 'string' && draft.productShapeMaterial) setDetectedShapeMaterial(draft.productShapeMaterial);
@@ -287,6 +300,11 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
         consistencyLockEnabled,
         targetVideoGenerator,
         aiTextOverlayMode,
+        category,
+        persona,
+        tone,
+        cameraAngleStyle,
+        preferredCameraAngles,
         exactLabelText: detectedExactLabel || '',
         packagingColors: detectedPackagingColors || '',
         productShapeMaterial: detectedShapeMaterial || '',
@@ -315,6 +333,11 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
     consistencyLockEnabled,
     targetVideoGenerator,
     aiTextOverlayMode,
+    category,
+    persona,
+    tone,
+    cameraAngleStyle,
+    preferredCameraAngles,
     detectedExactLabel,
     detectedPackagingColors,
     detectedShapeMaterial,
@@ -355,6 +378,24 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
   const handleSelectCameraStyle = (style: CameraAngleStyleOption) => {
     setCameraAngleStyle(style.name);
     setPreferredCameraAngles(style.recommendedAngles);
+    setDetectedCameraExplanation(null);
+  };
+
+  // Apply 1-click Shopee/TikTok high-GMV viral combo preset
+  const handleApplyGmvCombo = (preset: GmvViralComboPreset) => {
+    setCategory(preset.category);
+    setAutoCreativeMode(false);
+    setTargetPlatform(preset.platform);
+    setTargetDuration(preset.targetDuration);
+    setVideoGoal(preset.videoGoal);
+    setPersona(preset.persona as UGCPersona);
+    setIsCustomPersonaOpen(false);
+    setDetectedPersonaExplanation(null);
+    setTone(preset.tone);
+    setCameraAngleStyle(preset.cameraAngleStyle);
+    setDetectedCameraExplanation(null);
+    const camMatch = CAMERA_ANGLE_STYLES.find((s) => s.name === preset.cameraAngleStyle);
+    if (camMatch) setPreferredCameraAngles(camMatch.recommendedAngles);
   };
 
   // Toggle specific camera angle chip
@@ -392,13 +433,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
     if (angleFilter === 'Semua') return true;
     const lower = angle.toLowerCase();
     if (angleFilter === 'Hanya Tangan / Faceless') {
-      return (
-        lower.includes('tangan') ||
-        lower.includes('hand') ||
-        lower.includes('faceless') ||
-        lower.includes('swatch') ||
-        lower.includes('unboxing')
-      );
+      return isHandsOnlyAngle(angle) || lower.includes('swatch') || lower.includes('unboxing');
     }
     if (angleFilter === 'Close-up') {
       return lower.includes('close') || lower.includes('macro') || lower.includes('detail');
@@ -643,23 +678,40 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
               detectInputText
             ) as unknown as AutoDetectResult);
 
-      // Apply detected values
+      // Apply detected values and track resolved local copies so handleAutoDetect(true) never passes stale state
+      let resolvedCategory = category;
+      let resolvedPersona: string = isCustomPersonaOpen && customPersonaText.trim() ? customPersonaText.trim() : persona;
+      let resolvedTone = tone;
+      let resolvedCameraStyle = cameraAngleStyle;
+      let resolvedAngles = [...preferredCameraAngles];
+
       if (detected.productName) setProductName(detected.productName);
       if (detected.brandName) setBrandName(detected.brandName);
       if (detected.productUrl || extractedUrl) setProductUrl(detected.productUrl || extractedUrl);
-      if (detected.category) {
+      if (detected.category && !preferInitialCategory) {
         const catMatch = UGC_CATEGORIES.find(
           (c) =>
             c.name.toLowerCase() === detected.category?.toLowerCase() ||
             c.id.toLowerCase() === detected.category?.toLowerCase() ||
             c.badgeText.toLowerCase() === detected.category?.toLowerCase()
         );
-        setCategory(catMatch ? catMatch.name : detected.category);
+        resolvedCategory = catMatch ? catMatch.name : detected.category;
+        setCategory(resolvedCategory);
       }
       if (detected.productDescription) setProductDescription(detected.productDescription);
       if (detected.targetAudience) setTargetAudience(detected.targetAudience);
+
+      let resolvedSellingPoints = (detected.keySellingPoints || keySellingPoints || '').trim();
       if (detected.keySellingPoints) setKeySellingPoints(detected.keySellingPoints);
-      if (detected.persona) setPersona(detected.persona);
+
+      if (detected.persona) {
+        const personaMatch = EXTENDED_PERSONAS.find(
+          (p) => p.name.toLowerCase() === detected.persona?.toLowerCase()
+        );
+        resolvedPersona = personaMatch ? personaMatch.name : detected.persona;
+        setPersona(resolvedPersona as UGCPersona);
+        setIsCustomPersonaOpen(false);
+      }
       if (detected.personaExplanation) setDetectedPersonaExplanation(detected.personaExplanation);
       if (detected.tone) {
         const toneMatch = VOICE_TONE_OPTIONS.find(
@@ -667,16 +719,24 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
             v.name.toLowerCase() === detected.tone?.toLowerCase() ||
             v.name.toLowerCase().includes(detected.tone?.toLowerCase() || '')
         );
-        setTone(toneMatch ? toneMatch.name : detected.tone);
+        resolvedTone = toneMatch ? toneMatch.name : detected.tone;
+        setTone(resolvedTone);
       }
       if (detected.cameraAngleStyle) {
-        setCameraAngleStyle(detected.cameraAngleStyle);
-        const styleMatch = CAMERA_ANGLE_STYLES.find((s) => s.name === detected.cameraAngleStyle);
-        if (styleMatch) setPreferredCameraAngles(styleMatch.recommendedAngles);
+        const styleMatch = CAMERA_ANGLE_STYLES.find(
+          (s) => s.name.toLowerCase() === detected.cameraAngleStyle?.toLowerCase()
+        );
+        resolvedCameraStyle = styleMatch ? styleMatch.name : detected.cameraAngleStyle;
+        setCameraAngleStyle(resolvedCameraStyle);
+        if (styleMatch) {
+          resolvedAngles = styleMatch.recommendedAngles;
+          setPreferredCameraAngles(resolvedAngles);
+        }
       }
       if (detected.cameraStyleExplanation) setDetectedCameraExplanation(detected.cameraStyleExplanation);
-      if ((detected as any).preferredCameraAngles && Array.isArray((detected as any).preferredCameraAngles)) {
-        setPreferredCameraAngles((detected as any).preferredCameraAngles);
+      if ((detected as any).preferredCameraAngles && Array.isArray((detected as any).preferredCameraAngles) && (detected as any).preferredCameraAngles.length > 0) {
+        resolvedAngles = (detected as any).preferredCameraAngles;
+        setPreferredCameraAngles(resolvedAngles);
       }
       if (detected.targetPlatform) setTargetPlatform(detected.targetPlatform);
       if (detected.targetDuration && !autoCreativeMode) setTargetDuration(detected.targetDuration);
@@ -709,13 +769,13 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
       if (
         Array.isArray(detected.extractedPainPoints) &&
         detected.extractedPainPoints.length > 0 &&
-        (!detected.keySellingPoints || !detected.keySellingPoints.includes(detected.extractedPainPoints[0]))
+        (!resolvedSellingPoints || !resolvedSellingPoints.includes(detected.extractedPainPoints[0]))
       ) {
-        setKeySellingPoints((prev) => {
-          const base = (detected.keySellingPoints || prev || '').trim();
-          const painSnippet = detected.extractedPainPoints!.slice(0, 2).join(', ');
-          return base ? `${base} • Solusi keluhan: ${painSnippet}` : `Mengatasi keluhan: ${painSnippet}`;
-        });
+        const painSnippet = detected.extractedPainPoints.slice(0, 2).join(', ');
+        resolvedSellingPoints = resolvedSellingPoints
+          ? `${resolvedSellingPoints} • Solusi keluhan: ${painSnippet}`
+          : `Mengatasi keluhan: ${painSnippet}`;
+        setKeySellingPoints(resolvedSellingPoints);
       }
 
       setDetectSuccess(detected.detectionSummary || `Berhasil mendeteksi "${detected.productName}"`);
@@ -724,12 +784,6 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
 
       // Auto-generate directly if requested
       if (shouldAutoGenerateAfterDetect && detected.productName) {
-        const catMatch = UGC_CATEGORIES.find(
-          (c) =>
-            c.name.toLowerCase() === detected.category?.toLowerCase() ||
-            c.id.toLowerCase() === detected.category?.toLowerCase()
-        );
-        const resolvedCategory = catMatch ? catMatch.name : (detected.category || category);
         const primaryRef = (detected.referenceImage || detected.imageUrl || resolvedDetectedRefs[0] || referenceImage).trim() || undefined;
         const allRefs =
           resolvedDetectedRefs.length > 0
@@ -742,7 +796,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
           : undefined;
 
         await onGenerate({
-          category: autoCreativeMode ? 'Auto (AI Tentukan)' : resolvedCategory,
+          category: autoCreativeMode && !preferInitialCategory ? 'Auto (AI Tentukan)' : resolvedCategory,
           productName: detected.productName.trim(),
           brandName: (detected.brandName || brandName).trim(),
           productUrl: extractedUrl,
@@ -757,14 +811,14 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
           roomLocation: (detected.roomLocation || detectedRoomLocation || '').trim() || undefined,
           productDescription: (detected.productDescription || '').trim(),
           targetAudience: (detected.targetAudience || '').trim(),
-          keySellingPoints: (detected.keySellingPoints || '').trim(),
+          keySellingPoints: resolvedSellingPoints,
           videoGoal,
           creativeBrief: creativeBrief.trim() || undefined,
-          autoCreativeMode,
-          persona: detected.persona || persona,
-          tone: detected.tone || tone,
-          cameraAngleStyle: detected.cameraAngleStyle || cameraAngleStyle,
-          preferredCameraAngles,
+          autoCreativeMode: preferInitialCategory ? false : autoCreativeMode,
+          persona: resolvedPersona as UGCPersona,
+          tone: resolvedTone,
+          cameraAngleStyle: resolvedCameraStyle,
+          preferredCameraAngles: resolvedAngles,
           targetDuration: autoCreativeMode && targetDuration === 0 ? 0 : (targetDuration || detected.targetDuration || 0),
           targetSceneCount: targetSceneCount > 0 ? targetSceneCount : 0,
           targetPlatform: detected.targetPlatform || targetPlatform,
@@ -1097,8 +1151,8 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                 </button>
               </div>
             )}
-            
-            {/* PARAMETER PRODUK & KONTEN */}
+
+            {/* LANGKAH 1: INFORMASI PRODUK & IDENTITAS VISUAL */}
             <div className="p-4 rounded-2xl bg-[#111726] border border-[#1e2940] space-y-3.5">
               <div className="flex items-center justify-between border-b border-[#1c273e] pb-2.5">
                 <div className="flex items-center gap-2">
@@ -1106,11 +1160,12 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                     <FileText className="w-4 h-4" />
                   </div>
                   <div>
-                    <span className="text-xs font-bold text-white tracking-tight">
-                      Informasi Produk (Hasil Deteksi Otomatis / Input Manual)
+                    <span className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
+                      <span className="text-[10px] font-mono bg-purple-900/70 text-purple-200 px-1.5 py-0.5 rounded border border-purple-500/40">1</span>
+                      <span>Informasi Produk (Hasil Deteksi / Input Manual)</span>
                     </span>
                     <p className="text-[11px] text-slate-400">
-                      AI menggunakan data ini untuk merancang dialog voiceover, naskah hook, dan visual adegan secara natural.
+                      Tinjau data produk, foto referensi, deskripsi, dan keunggulan utama sebelum memilih strategi konten.
                     </p>
                   </div>
                 </div>
@@ -1382,70 +1437,129 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                   </div>
                 </div>
 
-                {/* Adaptive Creative Strategy & Freeform Brief */}
-                <div className="pt-2 border-t border-[#1c273e] space-y-3">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div>
-                      <span className="text-xs font-bold text-white tracking-tight flex items-center gap-1.5">
-                        <Target className="w-3.5 h-3.5 text-purple-400" />
-                        <span>Tujuan Video &amp; Arahan Kreatif Adaptif</span>
-                      </span>
-                      <p className="text-[11px] text-slate-400">
-                        AI menganalisis konteks produk, audiens &amp; foto referensi untuk menentukan konsep terbaik tanpa terpaku template statis.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={autoCreativeMode}
-                      onClick={() => setAutoCreativeMode((prev) => !prev)}
-                      className={`shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
-                        autoCreativeMode
-                          ? 'bg-purple-600/25 border-purple-400/60 text-purple-200'
-                          : 'bg-[#141b2b] border-[#23304d] text-slate-400'
-                      }`}
-                    >
-                      {autoCreativeMode ? 'Mode Adaptif AI: Aktif' : 'Mode Adaptif AI: Manual'}
-                    </button>
-                  </div>
+              </div>
+            </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1">
-                        Tujuan Video (Video Goal)
-                      </label>
-                      <select
-                        value={videoGoal}
-                        onChange={(e) => setVideoGoal(e.target.value)}
-                        className="w-full bg-[#141b2b] border border-[#23304d] focus:border-purple-500 rounded-xl px-3 py-2 text-xs text-slate-100 outline-none transition-all"
+            {/* LANGKAH 2: STRATEGI KONTEN & PRESET KOMBO GMV VIRAL */}
+            <div className="p-4 rounded-2xl bg-[#111726] border border-[#1e2940] space-y-3.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#1c273e] pb-2.5">
+                <div className="flex items-center gap-2">
+                  <div className="w-7 h-7 rounded-lg bg-rose-950/80 border border-rose-500/50 flex items-center justify-center text-rose-300">
+                    <Target className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
+                      <span className="text-[10px] font-mono bg-rose-900/70 text-rose-200 px-1.5 py-0.5 rounded border border-rose-500/40">2</span>
+                      <span>Strategi Konten &amp; Preset Kombo GMV Viral</span>
+                    </h3>
+                    <p className="text-[11px] text-slate-400">
+                      Tentukan tujuan video atau pilih 1 kombo Shopee &amp; TikTok untuk menyinkronkan format, kamera, persona, tone &amp; durasi.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={autoCreativeMode}
+                  onClick={() => setAutoCreativeMode((prev) => !prev)}
+                  className={`shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                    autoCreativeMode
+                      ? 'bg-purple-600/25 border-purple-400/60 text-purple-200'
+                      : 'bg-[#141b2b] border-[#23304d] text-slate-400'
+                  }`}
+                >
+                  {autoCreativeMode ? 'Mode Adaptif AI: Aktif' : 'Mode Adaptif AI: Manual'}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1">
+                    Tujuan Video (Video Goal)
+                  </label>
+                  <select
+                    value={videoGoal}
+                    onChange={(e) => setVideoGoal(e.target.value)}
+                    className="w-full bg-[#141b2b] border border-[#23304d] focus:border-purple-500 rounded-xl px-3 py-2 text-xs text-slate-100 outline-none transition-all"
+                  >
+                    <option value="Auto (AI Tentukan)">Auto — Biarkan AI Tentukan Strategi Terbaik</option>
+                    <option value="Konversi Checkout Cepat">Konversi Checkout Cepat (Hard/Urgent Proof)</option>
+                    <option value="Edukasi & Bangun Kepercayaan">Edukasi &amp; Bangun Kepercayaan (Problem-Proof)</option>
+                    <option value="Soft Selling Storytelling">Soft Selling Storytelling (Curhat / Daily Life)</option>
+                    <option value="Demo Tekstur / ASMR">Demo Tekstur &amp; Detail Sensorik (ASMR / Visual)</option>
+                    <option value="FYP Viral / Awareness">FYP Viral / Awareness (Hook Penasaran &amp; Shareable)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1">
+                    Brief Bebas / Konsep Khusus (Opsional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={creativeBrief}
+                    onChange={(e) => setCreativeBrief(e.target.value)}
+                    placeholder="Contoh: Fokus ke ibu kerja yang buru-buru pagi, tone hangat jujur, hindari gaya jualan keras, sorot detail label..."
+                    className="w-full bg-[#141b2b] border border-[#23304d] focus:border-purple-500 rounded-xl px-3 py-2 text-xs text-slate-100 placeholder-slate-500 outline-none transition-all"
+                  />
+                </div>
+              </div>
+
+              {/* Pintasan 1-Klik Kombo GMV Viral */}
+              <div className="pt-2.5 border-t border-[#1c273e] space-y-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5">
+                    <Flame className="w-3.5 h-3.5 text-rose-400" />
+                    <span className="text-[11px] font-bold text-slate-200 uppercase tracking-wider">
+                      Preset Kombo GMV Viral (Shopee &amp; TikTok) — Opsional 1 Klik
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-rose-200 bg-rose-950/80 border border-rose-500/40 px-2 py-0.5 rounded-full font-semibold">
+                    Format aktif: {category}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {GMV_VIRAL_COMBO_PRESETS.map((preset) => {
+                    const isActive =
+                      category === preset.category &&
+                      cameraAngleStyle === preset.cameraAngleStyle &&
+                      persona === preset.persona;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => handleApplyGmvCombo(preset)}
+                        className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                          isActive
+                            ? 'bg-rose-950/70 border-rose-400/80 text-white shadow-md shadow-rose-950/50'
+                            : 'bg-[#0f1523]/90 border-[#24304b] text-slate-300 hover:border-rose-400/50 hover:bg-[#161e31]'
+                        }`}
                       >
-                        <option value="Auto (AI Tentukan)">Auto — Biarkan AI Tentukan Strategi Terbaik</option>
-                        <option value="Konversi Checkout Cepat">Konversi Checkout Cepat (Hard/Urgent Proof)</option>
-                        <option value="Edukasi & Bangun Kepercayaan">Edukasi &amp; Bangun Kepercayaan (Problem-Proof)</option>
-                        <option value="Soft Selling Storytelling">Soft Selling Storytelling (Curhat / Daily Life)</option>
-                        <option value="Demo Tekstur / ASMR">Demo Tekstur &amp; Detail Sensorik (ASMR / Visual)</option>
-                        <option value="FYP Viral / Awareness">FYP Viral / Awareness (Hook Penasaran &amp; Shareable)</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1">
-                        Brief Bebas / Konsep Khusus (Opsional)
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={creativeBrief}
-                        onChange={(e) => setCreativeBrief(e.target.value)}
-                        placeholder="Contoh: Fokus ke ibu kerja yang buru-buru pagi, tone hangat jujur, hindari gaya jualan keras, sorot detail label..."
-                        className="w-full bg-[#141b2b] border border-[#23304d] focus:border-purple-500 rounded-xl px-3 py-2 text-xs text-slate-100 placeholder-slate-500 outline-none transition-all"
-                      />
-                    </div>
-                  </div>
+                        <div className="flex items-center justify-between gap-1.5 mb-0.5">
+                          <span className="text-[11px] font-bold text-white leading-tight truncate">{preset.label}</span>
+                          <span className="text-[9px] font-mono font-semibold text-amber-300 bg-amber-950/70 border border-amber-500/30 px-1.5 py-0.5 rounded shrink-0">
+                            {preset.badge}
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-slate-400 line-clamp-2 leading-snug">{preset.description}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400 bg-[#0d1320] border border-[#1a243a] rounded-xl px-2.5 py-1.5">
+                  <span className="text-slate-300 font-semibold">Konfigurasi aktif:</span>
+                  <span className="text-purple-200">{targetPlatform}</span>
+                  <span>•</span>
+                  <span className="text-amber-200">{targetDuration > 0 ? `${targetDuration}s` : 'Durasi Auto'}</span>
+                  <span>•</span>
+                  <span className="text-sky-200 truncate max-w-[210px]">{cameraAngleStyle}</span>
+                  <span>•</span>
+                  <span className="text-emerald-200 truncate max-w-[210px]">{persona}</span>
                 </div>
               </div>
             </div>
 
-            {/* FITUR 2: OPSI SUDUT KAMERA (CAMERA ANGLES) DALAM PEMBUATAN STORYBOARD OTOMATIS */}
+            {/* LANGKAH 3: OPSI SUDUT KAMERA (CAMERA ANGLES) DALAM PEMBUATAN STORYBOARD OTOMATIS */}
             <div className="p-4 rounded-2xl bg-[#111726] border border-[#1e2940] space-y-3.5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#1c273e] pb-2.5">
                 <div className="flex items-center gap-2">
@@ -1454,6 +1568,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                   </div>
                   <div>
                     <h3 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
+                      <span className="text-[10px] font-mono bg-sky-900/70 text-sky-200 px-1.5 py-0.5 rounded border border-sky-500/40">3</span>
                       <span>Opsi Sudut Kamera Storyboard (Camera Angles)</span>
                       <span className="text-[10px] bg-sky-900/60 text-sky-300 px-1.5 py-0.5 rounded font-mono font-semibold">
                         {CAMERA_ANGLE_STYLES.length} Gaya & {CAMERA_ANGLE_PRESETS.length} Sudut
@@ -1511,21 +1626,77 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                   })}
                 </div>
 
-                {/* Banner Hands-Only / Faceless Mode */}
-                {(cameraAngleStyle.toLowerCase().includes('tangan') ||
-                  cameraAngleStyle.toLowerCase().includes('hand') ||
-                  persona.toLowerCase().includes('tangan') ||
-                  preferredCameraAngles.some((a) => a.toLowerCase().includes('tangan') || a.toLowerCase().includes('faceless'))) && (
-                  <div className="mt-2 p-2.5 rounded-xl bg-amber-950/40 border border-amber-500/50 flex items-center gap-2 text-amber-200 text-xs">
-                    <span className="text-base shrink-0">🤲</span>
-                    <div>
-                      <span className="font-bold text-amber-300">Mode Kamera Hanya Tangan (Faceless UGC Aktif):</span>{' '}
-                      <span className="text-amber-200/90 text-[11px]">
-                        AI akan merancang seluruh adegan 100% tanpa wajah/muka, fokus penuh pada interaksi tangan memegang produk, unboxing, demo tekstur swatch, dan meja estetik.
-                      </span>
+                {/* Banner Hands-Only / Faceless Mode & Cross-Control Conflict Sync */}
+                {isHandsOnlySelection({ cameraAngleStyle, persona, preferredCameraAngles, creativeBrief }) && (
+                  <div className="mt-2 p-2.5 rounded-xl bg-amber-950/40 border border-amber-500/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-amber-200 text-xs">
+                    <div className="flex items-center gap-2">
+                      <span className="text-base shrink-0">🤲</span>
+                      <div>
+                        <span className="font-bold text-amber-300">Mode Kamera Hanya Tangan (Faceless UGC Aktif):</span>{' '}
+                        <span className="text-amber-200/90 text-[11px]">
+                          AI akan merancang seluruh adegan 100% tanpa wajah/muka, fokus penuh pada interaksi tangan memegang produk, unboxing, dan demo tekstur.
+                        </span>
+                      </div>
                     </div>
                   </div>
                 )}
+
+                {(() => {
+                  const camFaceless = isHandsOnlyAngle(cameraAngleStyle);
+                  const personaFaceless = isHandsOnlyAngle(persona);
+                  if (camFaceless && !personaFaceless) {
+                    return (
+                      <div className="mt-2 p-2.5 rounded-xl bg-rose-950/40 border border-rose-500/40 flex flex-wrap items-center justify-between gap-2 text-[11px] text-rose-200">
+                        <span>
+                          <strong>Kontrol kurang sinkron:</strong> Gaya kamera <em>Hands-Only</em> aktif, namun persona masih <em>{persona}</em>.
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPersona('Kreator Faceless / Hanya Tangan (Tanpa Muka)');
+                              setIsCustomPersonaOpen(false);
+                              setDetectedPersonaExplanation(null);
+                            }}
+                            className="px-2 py-1 rounded-lg bg-rose-600/30 hover:bg-rose-600/50 border border-rose-400/50 text-rose-100 font-semibold cursor-pointer"
+                          >
+                            Set Persona Faceless
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const checkout = CAMERA_ANGLE_STYLES.find((s) => s.id === 'affiliate_checkout_zoom');
+                              if (checkout) handleSelectCameraStyle(checkout);
+                            }}
+                            className="px-2 py-1 rounded-lg bg-[#182238] hover:bg-[#22304d] border border-slate-600/60 text-slate-200 font-semibold cursor-pointer"
+                          >
+                            Pakai Kamera Wajah
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  }
+                  if (!camFaceless && personaFaceless) {
+                    return (
+                      <div className="mt-2 p-2.5 rounded-xl bg-rose-950/40 border border-rose-500/40 flex flex-wrap items-center justify-between gap-2 text-[11px] text-rose-200">
+                        <span>
+                          <strong>Kontrol kurang sinkron:</strong> Persona <em>Faceless</em> aktif, namun gaya kamera masih <em>{cameraAngleStyle}</em>.
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const hands = CAMERA_ANGLE_STYLES.find((s) => isHandsOnlyAngle(s.name));
+                            if (hands) handleSelectCameraStyle(hands);
+                          }}
+                          className="px-2 py-1 rounded-lg bg-rose-600/30 hover:bg-rose-600/50 border border-rose-400/50 text-rose-100 font-semibold cursor-pointer"
+                        >
+                          Sinkronkan Kamera Hands-Only
+                        </button>
+                      </div>
+                    );
+                  }
+                  return null;
+                })()}
               </div>
 
               {/* Angle Multi-Select Chips with Quick Filters */}
@@ -1605,7 +1776,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
               </div>
             </div>
 
-            {/* FITUR 3: PERLUAS PERSONA TALENT KREATOR (EXTENDED 24 PERSONAS) */}
+            {/* LANGKAH 4: PERLUAS PERSONA TALENT KREATOR */}
             <div className="p-4 rounded-2xl bg-[#111726] border border-[#1e2940] space-y-3.5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#1c273e] pb-2.5">
                 <div className="flex items-center gap-2">
@@ -1614,7 +1785,8 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                   </div>
                   <div>
                     <h3 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
-                      <span>Persona Karakter Talent Kreator (24 Pilihan Diperluas)</span>
+                      <span className="text-[10px] font-mono bg-purple-900/70 text-purple-200 px-1.5 py-0.5 rounded border border-purple-500/40">4</span>
+                      <span>Persona Karakter Talent Kreator ({EXTENDED_PERSONAS.length} Pilihan Diperluas)</span>
                     </h3>
                     <p className="text-[11px] text-slate-400">
                       Sesuaikan gaya bicara, emosi, diksi gaul/santai, dan penampilan talent dengan produk
@@ -1731,7 +1903,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
 
                 {/* Group Filter Tabs */}
                 <div className="flex items-center gap-1 flex-wrap">
-                  {(['Semua', 'Wanita', 'Pria', 'Niche & Profesi'] as const).map((group) => (
+                  {(['Semua', 'Affiliate & Live', 'Wanita', 'Pria', 'Niche & Profesi'] as const).map((group) => (
                     <button
                       key={group}
                       type="button"
@@ -1748,7 +1920,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                 </div>
               </div>
 
-              {/* Grid 24 Persona Pilihan */}
+              {/* Grid Persona Pilihan */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-80 overflow-y-auto pr-1 custom-scrollbar">
                 {filteredPersonas.map((item) => {
                   const isSelected = persona === item.name && !isCustomPersonaOpen;
@@ -1759,6 +1931,7 @@ export const AIGeneratorModal: React.FC<AIGeneratorModalProps> = ({
                       onClick={() => {
                         setPersona(item.name);
                         setIsCustomPersonaOpen(false);
+                        setDetectedPersonaExplanation(null);
                       }}
                       className={`p-2.5 rounded-xl border text-left transition-all relative ${
                         isSelected

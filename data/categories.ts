@@ -1041,6 +1041,324 @@ export const UGC_CATEGORIES: UGCTemplateCategory[] = [
         duration: 3
       }
     ]
+  },
+  {
+    id: 'cek_keranjang_viral',
+    name: 'Cek Keranjang / Spill Harga Coret',
+    iconName: 'Flame',
+    badgeText: 'GMV VIRAL',
+    description: 'Format konversi cepat khas TikTok Shop & Shopee Video: hook harga coret/voucher aktif, bukti fisik 3 detik, dan dorongan klik keranjang instan.',
+    recommendedDuration: 20,
+    categoryHashtags: ['#CekKeranjang', '#SpillHargaCoret', '#RacunShopee', '#TikTokShopFinds'],
+    defaultScenes: [
+      {
+        cameraAngle: 'Snap-Zoom Product Punch (Zoom Cepat Beat Drop)',
+        visualAction: 'Produk langsung disodorkan ke dekat kamera dari tangan kanan sambil tangan kiri menunjukkan ekspresi kaget melihat promo aktif.',
+        popupText: 'HARGA CORET + VOUCHER MASIH NYALA! 🔥',
+        soundEffect: 'Sub-bass beat drop hit & Notification ping',
+        dialogVO: 'Yang dari kemarin nungguin turun harga, barusan banget ini kepotong promo plus gratis ongkir!',
+        notesMood: 'Gaya teks: Flashing Red Urgent. Tempo cepat, cahaya terang bersih.',
+        duration: 4
+      },
+      {
+        cameraAngle: 'Extreme Close-up / Macro (Tekstur & Detail)',
+        visualAction: 'Kamera makro memperlihatkan detail asli produk, segel/label, dan finishing material agar penonton yakin barang original.',
+        popupText: 'BUKTI FISIK ASLI • NO TIPU-TIPU ✅',
+        soundEffect: 'Camera shutter click & Crisp pop',
+        dialogVO: 'Biar gak dikira abal-abal, lihat sendiri detail bodi dan kualitas aslinya rapi banget.',
+        notesMood: 'Gaya teks: Clean Trust Badge. Fokus tajam tanpa goyang ekstrem.',
+        duration: 5
+      },
+      {
+        cameraAngle: 'POV / Handheld (First-Person)',
+        visualAction: 'Demonstrasi singkat 1 fungsi utama paling menonjol langsung bekerja nyata di depan layar dalam sekali klik/oles.',
+        popupText: 'SEKALI COBA LANGSUNG KERASA ⚡',
+        soundEffect: 'Fast whip whoosh & Sparkle magic ting',
+        dialogVO: 'Dipakainya juga praktis banget, langsung kerasa hasilnya dari pemakaian pertama.',
+        notesMood: 'Gaya teks: Dynamic Bouncy. Pencahayaan natural ruangan konsisten.',
+        duration: 6
+      },
+      {
+        cameraAngle: 'Handheld Checkout Point (Arah Keranjang Kiri-Bawah)',
+        visualAction: 'Kreator mengangkat produk tegak sambil menunjuk tegas ke ikon keranjang kiri-bawah layar.',
+        popupText: 'AMANKAN DI KERANJANG SEBELUM NAIK! 🛒👇',
+        soundEffect: 'Cha-ching cash register & Cashier barcode beep',
+        dialogVO: 'Stok promonya tipis banget, langsung amankan sekarang lewat keranjang di bawah ya!',
+        notesMood: 'Gaya teks: Pulsing CTA Button. Fokus konversi tinggi.',
+        duration: 5
+      }
+    ]
+  },
+  {
+    id: 'split_battle_harga',
+    name: 'Battle Harga vs Kualitas (Worth It Check)',
+    iconName: 'Scale',
+    badgeText: 'WORTH IT VS',
+    description: 'Uji head-to-head produk mahal vs pilihan hemat affiliate untuk memicu komentar, watch time tinggi, dan klik keranjang.',
+    recommendedDuration: 30,
+    categoryHashtags: ['#AduKualitas', '#WorthItCheck', '#BattleProduk', '#SmartBuyer'],
+    defaultScenes: [
+      {
+        cameraAngle: 'Dual-Box Price & Quality Split',
+        visualAction: 'Layar terbelah menampilkan pembanding harga mahal di kiri vs produk rekomendasi hemat di kanan secara sejajar.',
+        popupText: 'YANG MAHAL VS INI: MENANG MANA? ⚖️',
+        soundEffect: 'Record scratch freeze & Vine boom',
+        dialogVO: 'Sama-sama viral, tapi harganya beda jauh. Yuk kita adu langsung biar gak salah checkout!',
+        notesMood: 'Gaya teks: Split-Screen Battle Scoreboard. Kontras tajam.',
+        duration: 4
+      },
+      {
+        cameraAngle: 'Extreme Close-up / Macro (Tekstur & Detail)',
+        visualAction: 'Detail tekstur, bobot, atau jahitan kedua produk dibandingkan berdampingan dari jarak dekat.',
+        popupText: 'RONDE 1: DETAIL & MATERIAL 🔍',
+        soundEffect: 'Camera shutter click & Bell counter ding',
+        dialogVO: 'Ronde pertama soal kualitas fisik: jujur ini rapi banget, gak kelihatan murahan sama sekali.',
+        notesMood: 'Gaya teks: Minimalist Clean Scoreboard.',
+        duration: 6
+      },
+      {
+        cameraAngle: 'Fixed Tripod Raw Test (Tanpa Filter & Cut)',
+        visualAction: 'Kamera statis merekam uji fungsi nyata tanpa cut untuk membuktikan performa asli.',
+        popupText: 'RONDE 2: TES NYATA TANPA FILTER 🧪',
+        soundEffect: 'Heartbeat thud tension & Level up victory chime',
+        dialogVO: 'Pas dites langsung tanpa filter, performanya bahkan nyaris imbang dengan yang harganya berkali lipat.',
+        notesMood: 'Gaya teks: Clean Trust Badge. Pencahayaan rata dan jujur.',
+        duration: 8
+      },
+      {
+        cameraAngle: 'Medium Close-up (Dada ke Atas)',
+        visualAction: 'Kreator menampilkan papan skor jujur dan mengangkat pemenang value terbaik menghadap kamera.',
+        popupText: 'SKOR AKHIR: 9.6/10 • JELAS HEMAT! 🏆',
+        soundEffect: 'Heroic fanfare / Tadaa',
+        dialogVO: 'Kalau budget-nya bisa dihemat segini tapi hasilnya tetap maksimal, jelas aku pilih yang ini.',
+        notesMood: 'Gaya teks: Glowing Green Emerald.',
+        duration: 6
+      },
+      {
+        cameraAngle: 'Handheld Checkout Point (Arah Keranjang Kiri-Bawah)',
+        visualAction: 'Produk diangkat sejajar dada lalu jari menunjuk ke arah keranjang bawah.',
+        popupText: 'PILIHAN HEMATNYA ADA DI BAWAH 🛒👇',
+        soundEffect: 'Cha-ching cash register',
+        dialogVO: 'Link pemenang value terbaiknya udah ku-taruh di keranjang bawah, cek sebelum promo selesai!',
+        notesMood: 'Gaya teks: Bold Neon Yellow CTA.',
+        duration: 6
+      }
+    ]
+  },
+  {
+    id: 'shopee_racun_bundle',
+    name: 'Racun Bundle & Checkout Payday',
+    iconName: 'Tag',
+    badgeText: 'PAYDAY DEAL',
+    description: 'Spesial kampanye tanggal kembar (10.10/11.11/12.12), gajian (25), dan promo bundle hemat untuk lonjakan GMV harian.',
+    recommendedDuration: 25,
+    categoryHashtags: ['#PaydaySale', '#PromoTanggalKembar', '#RacunAffiliate', '#BundleHemat'],
+    defaultScenes: [
+      {
+        cameraAngle: 'Shelf Pickup POV (Ambil dari Rak/Meja)',
+        visualAction: 'Tangan cepat mengambil paket bundle produk dari meja rapi yang penuh kotak siap kirim.',
+        popupText: 'EDISI PAYDAY: DAPAT BUNDLE HEMAT! 🎁',
+        soundEffect: 'Shopping mall chime & Fast whip whoosh',
+        dialogVO: 'Cuma pas momen gajian & tanggal kembar aja paket bundle se-hemat ini keluar lagi!',
+        notesMood: 'Gaya teks: Live Commerce Price Ticker. Terang & penuh energi.',
+        duration: 4
+      },
+      {
+        cameraAngle: 'Flat Lay / Top-down (Meja Estetik)',
+        visualAction: 'Isi paket bundle ditata rapi satu per satu dari tampak atas sehingga penonton melihat semua item/bonus.',
+        popupText: 'SATU CHECKOUT DAPAT SEMUA INI 📦',
+        soundEffect: 'Bubble pop sound & Sparkle magic ting',
+        dialogVO: 'Dengan satu kali checkout, kamu udah langsung dapet paket lengkap yang kalau beli satuan jauh lebih mahal.',
+        notesMood: 'Gaya teks: Dynamic Bouncy.',
+        duration: 7
+      },
+      {
+        cameraAngle: 'Quick Try-On Jump-Cut (Ganti Varian Cepat)',
+        visualAction: 'Transisi cepat menunjukkan varian terlaris atau kegunaan utama produk secara ringkas dan jelas.',
+        popupText: 'VARIAN TERLARIS CEPAT LUDES! ⚡',
+        soundEffect: 'Finger snap click & Camera flash click & Ting',
+        dialogVO: 'Favoritku yang varian ini karena paling kepake buat rutinitas harian dan gak ribet.',
+        notesMood: 'Gaya teks: Kinetic Typography Fast-Cut.',
+        duration: 7
+      },
+      {
+        cameraAngle: 'Handheld Checkout Point (Arah Keranjang Kiri-Bawah)',
+        visualAction: 'Kreator tersenyum membawa paket bundle lalu menunjuk ke keranjang bawah layar.',
+        popupText: 'KLAIM VOUCHER & CHECKOUT SEKARANG 🛒',
+        soundEffect: 'Cha-ching cash register & Applause & cheering crowd',
+        dialogVO: 'Mumpung voucher promo masih bisa ditumpuk, buruan checkout lewat keranjang di bawah hari ini!',
+        notesMood: 'Gaya teks: Flashing Red Urgent CTA.',
+        duration: 7
+      }
+    ]
+  },
+  {
+    id: 'test_ketahanan_extrim',
+    name: 'Uji Ketahanan & Stress Test Real',
+    iconName: 'ShieldCheck',
+    badgeText: 'STRESS TEST',
+    description: 'Pembuktian ekstrem tanpa rekayasa (tahan air, gosok tisu, transferproof, daya tahan) untuk meruntuhkan keraguan pembeli.',
+    recommendedDuration: 25,
+    categoryHashtags: ['#StressTest', '#UjiKetahanan', '#ReviewJujur', '#BuktiNyata'],
+    defaultScenes: [
+      {
+        cameraAngle: 'Dutch Angle (Tilted / Shock Dramatis)',
+        visualAction: 'Pembukaan tegang: tangan mendekatkan alat uji (tisu/air/kertas) ke produk yang sedang dipakai.',
+        popupText: 'TES NYATA: TAHAN ATAU LANGSUNG GAGAL? 💦',
+        soundEffect: 'Dramatic dun dun dun & Heartbeat thud tension',
+        dialogVO: 'Katanya awet dan tahan dipakai seharian—daripada cuma baca klaim, mending langsung kita siksa!',
+        notesMood: 'Gaya teks: High-Contrast Bold Alert.',
+        duration: 4
+      },
+      {
+        cameraAngle: 'Fixed Tripod Raw Test (Tanpa Filter & Cut)',
+        visualAction: 'Pengujian langsung tanpa jump-cut: produk disemprot air, diusap tisu, atau dinyalakan maksimal.',
+        popupText: 'NO CUT • NO FILTER • LIVE TEST 🔍',
+        soundEffect: 'Spray mist hiss crisp & Sub-bass beat drop hit',
+        dialogVO: 'Ini tanpa cut dan tanpa filter sama sekali ya, kalian bisa lihat sendiri reaksinya detik ini juga.',
+        notesMood: 'Gaya teks: Clean Editorial Magazine.',
+        duration: 7
+      },
+      {
+        cameraAngle: 'Extreme Close-up / Macro (Tekstur & Detail)',
+        visualAction: 'Zoom super dekat ke permukaan produk atau hasil tes yang tetap rapi/bersih/kokoh.',
+        popupText: 'LIHAT HASILNYA: AMAN TERKENDALI! ✅',
+        soundEffect: 'Sparkle magic ting & Success fanfare',
+        dialogVO: 'Gila sih, setelah dites langsung kayak tadi hasilnya tetap rapi dan gak mengecewakan sama sekali.',
+        notesMood: 'Gaya teks: Trust Badge Verified.',
+        duration: 5
+      },
+      {
+        cameraAngle: 'Close-up (Face / Ekspresi)',
+        visualAction: 'Ekspresi puas sambil memverifikasi detail kemasan asli agar pembeli yakin aman dipakai harian.',
+        popupText: 'LULUS UJI • RATING 9.7/10 ⭐',
+        soundEffect: 'Level up victory chime',
+        dialogVO: 'Kalau udah lolos uji segila ini, buat pemakaian harian jelas tenang banget.',
+        notesMood: 'Gaya teks: Glowing Green Emerald.',
+        duration: 4
+      },
+      {
+        cameraAngle: 'Handheld Checkout Point (Arah Keranjang Kiri-Bawah)',
+        visualAction: 'Produk ditampilkan tegak menghadap lensa sambil menunjuk keranjang di bawah.',
+        popupText: 'PRODUK ASLINYA DI KERANJANG BAWAH 🛒',
+        soundEffect: 'Cha-ching cash register',
+        dialogVO: 'Pastikan beli yang asli biar hasilnya sama, link resminya udah ku-sematin di keranjang bawah!',
+        notesMood: 'Gaya teks: Dynamic Bouncy CTA.',
+        duration: 5
+      }
+    ]
+  },
+  {
+    id: 'gmv_anti_gimmick',
+    name: 'Anti-Gimmick / Brutal Honest Rating',
+    iconName: 'Star',
+    badgeText: 'HIGH TRUST',
+    description: 'Menyebut 1 kekurangan kecil yang wajar di awal untuk menaikkan kredibilitas 3× lipat sebelum mengungkap 3 kelebihan telak.',
+    recommendedDuration: 30,
+    categoryHashtags: ['#ReviewJujur', '#NoEndorse', '#AntiGimmick', '#WajibTahu'],
+    defaultScenes: [
+      {
+        cameraAngle: 'Front Camera / Selfie Mode (Curhat Langsung)',
+        visualAction: 'Kreator menatap lurus kamera sambil memegang produk, ekspresi jujur sedikit mengernyit di awal.',
+        popupText: 'JUJUR: ADA 1 KEKURANGANNYA… 🤔',
+        soundEffect: 'Skeptical eyebrow pop & Comment pop-up bloop',
+        dialogVO: 'Biar adil, aku bahas kekurangannya dulu sebelum kalian mutusin buat checkout barang ini.',
+        notesMood: 'Gaya teks: TikTok Reply Comment Sticker. Raw smartphone natural.',
+        duration: 5
+      },
+      {
+        cameraAngle: 'Over the Shoulder (OTS)',
+        visualAction: 'Menunjukkan catatan kecil/kekurangan wajar produk (misal: ukuran mungil/harus pre-order/stok warna cepat habis) secara objektif.',
+        popupText: 'MINUSNYA: CUMA INI DOANG ⚠️',
+        soundEffect: 'Subtle soft tap & Ting',
+        dialogVO: 'Minusnya menurutku satu: stok varian favoritnya cepet banget habis kalau lagi rame promo.',
+        notesMood: 'Gaya teks: Minimalist Clean.',
+        duration: 6
+      },
+      {
+        cameraAngle: 'Before-After Wipe Cut (Geser Transisi Hasil)',
+        visualAction: 'Transisi geser memperlihatkan peningkatan nyata setelah produk digunakan dalam rutinitas harian.',
+        popupText: 'TAPI KELEBIHANNYA BIKIN KAGET! ⚡',
+        soundEffect: 'Fast whip whoosh & Sparkle magic ting',
+        dialogVO: 'Tapi di luar itu, performa dan kenyamanannya beneran di atas ekspektasi buat harga segini.',
+        notesMood: 'Gaya teks: Glowing Green Emerald.',
+        duration: 7
+      },
+      {
+        cameraAngle: 'Macro Droplet / Swatch Texture (Ultra Detail)',
+        visualAction: 'Shot makro kualitas bahan/formula untuk memvalidasi rating tinggi yang diberikan kreator.',
+        popupText: 'KENAPA TETAP WORTH IT 9.5/10 ⭐',
+        soundEffect: 'Camera shutter click & Level up victory chime',
+        dialogVO: 'Detail finishing dan hasil pakainya konsisten banget, pantesan banyak yang repeat order.',
+        notesMood: 'Gaya teks: Clean Trust Badge.',
+        duration: 6
+      },
+      {
+        cameraAngle: 'Handheld Checkout Point (Arah Keranjang Kiri-Bawah)',
+        visualAction: 'Kreator tersenyum mantap dan mengarahkan jari ke keranjang bawah.',
+        popupText: 'CEK ULASAN & STOKNYA DI BAWAH 🛒',
+        soundEffect: 'Cha-ching cash register',
+        dialogVO: 'Coba cek sendiri ulasan pembelinya di keranjang bawah, kalau cocok langsung amankan!',
+        notesMood: 'Gaya teks: Bold Neon Yellow CTA.',
+        duration: 6
+      }
+    ]
+  },
+  {
+    id: 'before_checkout_checklist',
+    name: 'Wajib Tahu Sebelum Checkout (Buyer Guide)',
+    iconName: 'ListChecks',
+    badgeText: 'BUYER GUIDE',
+    description: 'Panduan cepat siapa yang cocok vs kurang cocok, tips pilih varian/ukuran agar penonton merasa dibantu lalu langsung beli.',
+    recommendedDuration: 30,
+    categoryHashtags: ['#TipsBelanja', '#SebelumCheckout', '#RekomendasiJujur', '#CheckoutGuide'],
+    defaultScenes: [
+      {
+        cameraAngle: 'Medium Close-up (Dada ke Atas)',
+        visualAction: 'Kreator memegang produk di dekat dada dengan ekspresi ramah membantu dan teks peringatan elegan.',
+        popupText: 'WAJIB CEK INI SEBELUM CHECKOUT! 📋',
+        soundEffect: 'Ding notification / iPhone ping',
+        dialogVO: 'Jangan langsung checkout dulu sebelum kamu tahu varian mana yang paling pas buat kebutuhanmu.',
+        notesMood: 'Gaya teks: Step-by-Step Progress Bar. Rapi & bersih.',
+        duration: 5
+      },
+      {
+        cameraAngle: 'Flat Lay / Top-down (Meja Estetik)',
+        visualAction: 'Menata produk beserta label/opsi ukuran atau varian agar penonton mudah membandingkan.',
+        popupText: '1. SIAPA YANG PALING COCOK? ✅',
+        soundEffect: 'Bubble pop sound',
+        dialogVO: 'Produk ini paling cocok buat kamu yang butuh solusi praktis harian tanpa ribet.',
+        notesMood: 'Gaya teks: Minimalist Clean.',
+        duration: 6
+      },
+      {
+        cameraAngle: 'Extreme Close-up / Macro (Tekstur & Detail)',
+        visualAction: 'Menyorot detail fitur kunci dan cara memilih opsi terbaik (warna/size/takaran).',
+        popupText: '2. TIPS PILIH VARIAN / SIZE 💡',
+        soundEffect: 'Camera shutter click & Finger snap click',
+        dialogVO: 'Kalau bingung pilih varian, mulai dari opsi paling best seller ini karena paling fleksibel dipakai.',
+        notesMood: 'Gaya teks: Clean Editorial Magazine.',
+        duration: 7
+      },
+      {
+        cameraAngle: 'POV / Handheld (First-Person)',
+        visualAction: 'Menunjukkan bukti hasil pemakaian rapi dalam 1 aksi sederhana agar penonton langsung yakin.',
+        popupText: '3. HASILNYA LANGSUNG KELIHATAN ⚡',
+        soundEffect: 'Sparkle magic ting',
+        dialogVO: 'Dengan takaran atau cara pakai yang pas, hasilnya langsung kelihatan rapi dan awet seharian.',
+        notesMood: 'Gaya teks: Glowing Green Emerald.',
+        duration: 6
+      },
+      {
+        cameraAngle: 'Handheld Checkout Point (Arah Keranjang Kiri-Bawah)',
+        visualAction: 'Kreator mengangkat produk dengan senyum hangat dan menunjuk keranjang bawah.',
+        popupText: 'PILIH VARIANMU DI KERANJANG! 🛒👇',
+        soundEffect: 'Cha-ching cash register & Comment pop-up bloop',
+        dialogVO: 'Kalau masih bingung varian, tulis di komentar atau langsung cek opsinya di keranjang bawah ya!',
+        notesMood: 'Gaya teks: Pulsing CTA Button.',
+        duration: 6
+      }
+    ]
   }
 ];
 
@@ -1084,7 +1402,13 @@ export const CAMERA_ANGLE_PRESETS = [
   'Tracking Following Shot (Gerak Mengikuti)',
   'Split-Screen Multi-Angle (Dua Sudut Sekaligus)',
   'Slow Zoom-In Push (Dramatis Fokus)',
-  'Crash Zoom-Out (Efek Kaget / Reveal)'
+  'Crash Zoom-Out (Efek Kaget / Reveal)',
+  'Handheld Checkout Point (Arah Keranjang Kiri-Bawah)',
+  'Before-After Wipe Cut (Geser Transisi Hasil)',
+  'Fixed Tripod Raw Test (Tanpa Filter & Cut)',
+  'Shelf Pickup POV (Ambil dari Rak/Meja)',
+  'Dual-Box Price & Quality Split',
+  'Quick Try-On Jump-Cut (Ganti Varian Cepat)'
 ];
 
 export interface CameraAngleStyleOption {
@@ -1214,6 +1538,48 @@ export const CAMERA_ANGLE_STYLES: CameraAngleStyleOption[] = [
     badge: 'Cinematic Story',
     description: 'Rangkaian B-roll emosional, time-lapse progres pemakaian, dan transisi whip-pan untuk cerita transformasi nyata.',
     recommendedAngles: ['Time-Lapse Transformation Cut (Harian / Progres)', 'Dolly Zoom / Vertigo Reveal (Dramatis)', 'Side Profile 45° (Angle Samping)', 'Tracking Following Shot (Gerak Mengikuti)']
+  },
+  {
+    id: 'affiliate_checkout_zoom',
+    name: 'Checkout Rush & Voucher Pop Framing (GMV Boost)',
+    badge: 'GMV Rush',
+    description: 'Komposisi konversi agresif khas TikTok Shop & Shopee Video dengan snap-zoom produk, ruang voucher di atas, dan pointer keranjang kiri-bawah.',
+    recommendedAngles: ['Snap-Zoom Product Punch (Zoom Cepat Beat Drop)', 'Extreme Close-up / Macro (Tekstur & Detail)', 'POV / Handheld (First-Person)', 'Handheld Checkout Point (Arah Keranjang Kiri-Bawah)']
+  },
+  {
+    id: 'brutal_honest_fixed',
+    name: 'Fixed Tripod Honest Test (Raw Tanpa Filter)',
+    badge: 'Raw Trust',
+    description: 'Kamera statis jujur tanpa efek berlebih untuk membuktikan produk bekerja asli—tingkat kepercayaan pembeli tertinggi.',
+    recommendedAngles: ['Fixed Tripod Raw Test (Tanpa Filter & Cut)', 'Front Camera / Selfie Mode (Curhat Langsung)', 'Extreme Close-up / Macro (Tekstur & Detail)', 'Medium Close-up (Dada ke Atas)']
+  },
+  {
+    id: 'before_after_swipe',
+    name: 'Wipe / Snap Before-After Split (Bukti Instan)',
+    badge: 'Proof Wipe',
+    description: 'Transisi geser dan layar terbelah yang menonjolkan perubahan visual seketika dari kondisi awal ke hasil akhir.',
+    recommendedAngles: ['Before-After Wipe Cut (Geser Transisi Hasil)', 'Dual-Box Price & Quality Split', 'Close-up (Face / Ekspresi)', 'Handheld Checkout Point (Arah Keranjang Kiri-Bawah)']
+  },
+  {
+    id: 'payday_haul_fast',
+    name: 'Quick-Haul Unboxing & Try-On Cut (Racun Massal)',
+    badge: 'Haul Cut',
+    description: 'Ritme cepat pamer banyak varian/bundle sekaligus untuk promo tanggal kembar dan gajian tanpa bikin penonton bosan.',
+    recommendedAngles: ['Shelf Pickup POV (Ambil dari Rak/Meja)', 'Flat Lay / Top-down (Meja Estetik)', 'Quick Try-On Jump-Cut (Ganti Varian Cepat)', 'Handheld Checkout Point (Arah Keranjang Kiri-Bawah)']
+  },
+  {
+    id: 'phone_back_pov_shelf',
+    name: 'Store / Shelf POV Pickup (Nemu Harta Karun)',
+    badge: 'Finds POV',
+    description: 'Sensasi sudut pandang menemukan barang viral tersembunyi langsung dari rak/meja untuk efek FOMO & rasa penasaran.',
+    recommendedAngles: ['Shelf Pickup POV (Ambil dari Rak/Meja)', 'POV / Handheld (First-Person)', 'Slow Zoom-In Push (Dramatis Fokus)', 'Extreme Close-up / Macro (Tekstur & Detail)']
+  },
+  {
+    id: 'side_by_side_stress',
+    name: 'Dual-Camera Macro Stress Test (Uji Nyata)',
+    badge: 'Stress Cam',
+    description: 'Kombinasi kotak perbandingan harga/kualitas dan bidikan tripod statis untuk tes air, tisu, transfer, dan ketahanan.',
+    recommendedAngles: ['Dual-Box Price & Quality Split', 'Fixed Tripod Raw Test (Tanpa Filter & Cut)', 'Macro Droplet / Swatch Texture (Ultra Detail)', 'Dutch Angle (Tilted / Shock Dramatis)']
   }
 ];
 
@@ -1349,7 +1715,7 @@ export const VOICE_TONE_OPTIONS: VoiceToneOption[] = [
 export interface ExtendedPersonaOption {
   id: string;
   name: string;
-  genderGroup: 'Wanita' | 'Pria' | 'Niche & Profesi' | 'Semua';
+  genderGroup: 'Affiliate & Live' | 'Wanita' | 'Pria' | 'Niche & Profesi' | 'Semua';
   icon: string;
   badge: string;
   description: string;
@@ -1357,6 +1723,80 @@ export interface ExtendedPersonaOption {
 }
 
 export const EXTENDED_PERSONAS: ExtendedPersonaOption[] = [
+  // KELOMPOK AFFILIATE & LIVE (HIGH-GMV SHOPEE & TIKTOK 2026)
+  {
+    id: 'Host Live Commerce Enerjik (Flash Sale Closer)',
+    name: 'Host Live Commerce Enerjik (Flash Sale Closer)',
+    genderGroup: 'Affiliate & Live',
+    icon: '🎙️',
+    badge: 'Top Closer',
+    description: 'Vokal antusias khas host live shopping, sat-set menyorot promo, bonus bundle, voucher, dan stok tipis agar penonton langsung checkout.',
+    sampleGreeting: 'Yang kemarin kehabisan pas live, barusan etalasenya kebuka lagi lengkap sama voucher gratis ongkir!'
+  },
+  {
+    id: 'Affiliator Racun Shopee Video (Ratu Voucher)',
+    name: 'Affiliator Racun Shopee Video (Ratu Voucher)',
+    genderGroup: 'Affiliate & Live',
+    icon: '🛍️',
+    badge: 'Shopee GMV',
+    description: 'Jago racun hemat Shopee Video: jeli harga coret, cashback, gratis ongkir, ulasan bintang 5, dan alur bukti cepat.',
+    sampleGreeting: 'Fix racun Shopee minggu ini! Harga coretnya lagi miring parah plus bisa tumpuk voucher di bawah.'
+  },
+  {
+    id: 'Reviewer Jujur Anti-Endorse (Brutal Honest)',
+    name: 'Reviewer Jujur Anti-Endorse (Brutal Honest)',
+    genderGroup: 'Affiliate & Live',
+    icon: '⚖️',
+    badge: 'High Trust',
+    description: 'Berani sebut 1 kekurangan wajar di awal agar kepercayaan melonjak 3× lipat sebelum membongkar bukti kelebihan nyatanya.',
+    sampleGreeting: 'Biar adil aku spill dulu minusnya yang bikin agak kaget, baru abis itu lihat hasil uji nyatanya!'
+  },
+  {
+    id: 'Pemburu Promo & Tanggal Kembar (Smart Buyer)',
+    name: 'Pemburu Promo & Tanggal Kembar (Smart Buyer)',
+    genderGroup: 'Affiliate & Live',
+    icon: '🏷️',
+    badge: 'Deal Hunter',
+    description: 'Logika hitung-hitungan hemat biaya per hari, jago berburu bundle payday & tanggal kembar 10.10/11.11/12.12.',
+    sampleGreeting: 'Kalau dihitung cuma seribuan sehari tapi awet berbulan-bulan, mending amankan pas promo payday sekarang!'
+  },
+  {
+    id: 'Kakak Spill Barang Viral (FYP Trendsetter)',
+    name: 'Kakak Spill Barang Viral (FYP Trendsetter)',
+    genderGroup: 'Affiliate & Live',
+    icon: '🔥',
+    badge: 'Viral FYP',
+    description: 'Gaya akrab cepat & ekspresif seperti kakak/bestie yang selalu duluan nemu produk FYP sebelum sold out.',
+    sampleGreeting: 'Sumpah kenapa baru lewat FYP aku sekarang?! Udah ditanyain tiga temen gara-gara kelihatan cakep banget!'
+  },
+  {
+    id: 'Bunda Review Dapur & Rumah Tangga (Best Seller)',
+    name: 'Bunda Review Dapur & Rumah Tangga (Best Seller)',
+    genderGroup: 'Affiliate & Live',
+    icon: '🏠',
+    badge: 'Home GMV',
+    description: 'Top converter kategori home & living: fokus kepraktisan kerja rumah, rapi estetik, awet dipakai keluarga, dan ramah kantong.',
+    sampleGreeting: 'Bunda wajib punya satu di rumah! Kerja beres-beres yang tadinya bikin capek jadi kelar sat-set.'
+  },
+  {
+    id: 'Kreator Unboxing & Try-On Cepat (Multi-Varian)',
+    name: 'Kreator Unboxing & Try-On Cepat (Multi-Varian)',
+    genderGroup: 'Affiliate & Live',
+    icon: '📦',
+    badge: 'Haul Fast',
+    description: 'Pacing lincah bongkar paket lalu langsung coba beberapa varian warna/ukuran agar pembeli yakin memilih tanpa ragu.',
+    sampleGreeting: 'Aku borong tiga varian sekaligus biar kalian bisa lihat bedanya langsung sebelum checkout!'
+  },
+  {
+    id: 'Expert Perbandingan & Edukasi Bahan (Trust Closer)',
+    name: 'Expert Perbandingan & Edukasi Bahan (Trust Closer)',
+    genderGroup: 'Affiliate & Live',
+    icon: '🔬',
+    badge: 'Proof First',
+    description: 'Tenang, tajam, berbasis perbandingan spesifikasi/kandungan & hasil uji sehingga produk terasa wajib dibeli secara rasional.',
+    sampleGreeting: 'Jangan asal tergiur iklan. Yuk bandingin kandungan dan hasil tesnya langsung biar duitmu gak kebuang.'
+  },
+
   // KELOMPOK WANITA
   {
     id: 'Wanita Muda / Gen Z',
@@ -1821,4 +2261,99 @@ export const MOOD_PRESETS = [
   'Gaya teks: Neon Cyberpunk Accent. RGB biru-magenta latar meja gaming.',
   'Gaya teks: Polaroid Frame Memory. Nuansa nostalgia storytime lembut.',
   'Gaya teks: Live Commerce Price Ticker. Terang jernih, fokus detail barang.'
+];
+
+export interface GmvViralComboPreset {
+  id: string;
+  label: string;
+  platform: 'TikTok Shop' | 'Shopee Video';
+  badge: string;
+  category: string;
+  cameraAngleStyle: string;
+  persona: string;
+  tone: string;
+  targetDuration: number;
+  videoGoal: string;
+  description: string;
+}
+
+export const GMV_VIRAL_COMBO_PRESETS: GmvViralComboPreset[] = [
+  {
+    id: 'tiktok_gmv_rush',
+    label: 'TikTok GMV Rush',
+    platform: 'TikTok Shop',
+    badge: '20s • Cepat',
+    category: 'Cek Keranjang / Spill Harga Coret',
+    cameraAngleStyle: 'Checkout Rush & Voucher Pop Framing (GMV Boost)',
+    persona: 'Host Live Commerce Enerjik (Flash Sale Closer)',
+    tone: 'Live Commerce Host & FOMO Mendesak',
+    targetDuration: 20,
+    videoGoal: 'Konversi Checkout Cepat',
+    description: 'Hook harga coret 3 detik, bukti fisik makro, dan CTA keranjang cepat.'
+  },
+  {
+    id: 'shopee_ratu_voucher',
+    label: 'Shopee Racun Voucher',
+    platform: 'Shopee Video',
+    badge: '25s • Bundle',
+    category: 'Racun Bundle & Checkout Payday',
+    cameraAngleStyle: 'Quick-Haul Unboxing & Try-On Cut (Racun Massal)',
+    persona: 'Affiliator Racun Shopee Video (Ratu Voucher)',
+    tone: 'Spill Racun Enerjik & Hype (Fast-Cut FYP)',
+    targetDuration: 25,
+    videoGoal: 'Konversi Checkout Cepat',
+    description: 'Cocok untuk promo payday, tanggal kembar & tumpuk voucher gratis ongkir.'
+  },
+  {
+    id: 'honest_trust_closer',
+    label: 'Review Jujur High-Trust',
+    platform: 'TikTok Shop',
+    badge: '30s • Anti-Gimmick',
+    category: 'Anti-Gimmick / Brutal Honest Rating',
+    cameraAngleStyle: 'Fixed Tripod Honest Test (Raw Tanpa Filter)',
+    persona: 'Reviewer Jujur Anti-Endorse (Brutal Honest)',
+    tone: 'Skeptis Jadi Yakin (Review Jujur Tanpa Endorse)',
+    targetDuration: 30,
+    videoGoal: 'Edukasi & Bangun Kepercayaan',
+    description: 'Sebut 1 minus wajar di awal untuk trust tinggi lalu buktikan kualitas asli.'
+  },
+  {
+    id: 'stress_test_viral',
+    label: 'Uji Ketahanan Viral',
+    platform: 'TikTok Shop',
+    badge: '25s • Proof',
+    category: 'Uji Ketahanan & Stress Test Real',
+    cameraAngleStyle: 'Dual-Camera Macro Stress Test (Uji Nyata)',
+    persona: 'Expert Perbandingan & Edukasi Bahan (Trust Closer)',
+    tone: 'Edukatif, Kredibel & Berwibawa (Dokter / Expert)',
+    targetDuration: 25,
+    videoGoal: 'Konversi Checkout Cepat',
+    description: 'Tes air/tisu/transfer tanpa cut & tanpa filter untuk meruntuhkan keraguan.'
+  },
+  {
+    id: 'battle_worth_it',
+    label: 'Battle Harga vs Kualitas',
+    platform: 'Shopee Video',
+    badge: '30s • Komentar',
+    category: 'Battle Harga vs Kualitas (Worth It Check)',
+    cameraAngleStyle: 'Wipe / Snap Before-After Split (Bukti Instan)',
+    persona: 'Pemburu Promo & Tanggal Kembar (Smart Buyer)',
+    tone: 'Smart Buyer & Hitung-Hitungan Hemat',
+    targetDuration: 30,
+    videoGoal: 'FYP Viral / Awareness',
+    description: 'Adu produk mahal vs hemat agar komentar ramai & CTR keranjang melonjak.'
+  },
+  {
+    id: 'faceless_asmr_gmv',
+    label: 'Faceless Tangan GMV',
+    platform: 'Shopee Video',
+    badge: '25s • Tanpa Wajah',
+    category: 'Wajib Tahu Sebelum Checkout (Buyer Guide)',
+    cameraAngleStyle: 'Hands-Only / Hanya Tangan (Faceless UGC)',
+    persona: 'Kreator Faceless / Hanya Tangan (Tanpa Muka)',
+    tone: 'Santai, Mengalir & Natural (Teman Curhat)',
+    targetDuration: 25,
+    videoGoal: 'Demo Tekstur / ASMR',
+    description: '100% tangan & produk rapi di meja—aman untuk kreator tanpa tampil wajah.'
+  }
 ];

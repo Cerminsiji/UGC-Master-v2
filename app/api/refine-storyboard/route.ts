@@ -25,6 +25,7 @@ import {
   ensureVariedStoryboardScenes,
   hasSmallLabelRisk,
   formatPromptForVideoGenerator,
+  isHandsOnlySelection,
 } from '@/lib/gemini-ugc';
 import {
   buildConsistencyLockBlock,
@@ -130,9 +131,11 @@ export async function POST(req: NextRequest) {
         CONSISTENCY_LOCK_NEGATIVE_TOKENS,
     };
 
-    const isHandsOnly =
-      (project.cameraAngleStyle && /hand|tangan|faceless/i.test(project.cameraAngleStyle)) ||
-      (project.persona && /tangan|faceless/i.test(project.persona));
+    const isHandsOnly = isHandsOnlySelection({
+      cameraAngleStyle: project.cameraAngleStyle,
+      persona: project.persona,
+      creativeBrief: refinementInstruction,
+    });
 
     const currentScenesCompact = project.scenes.map((sc, idx) => ({
       order: idx + 1,
